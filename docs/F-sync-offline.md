@@ -55,13 +55,13 @@
 - 성공하면 `uploaded = true`. 실패(용량 초과, 형식 오류)하면 그 파일만 `upload_error`를 기록하고 푸시는 계속한다. 이 오류는 설정의 기기 섹션에 표시된다.
 
 ### 푸시 `POST /api/v1/sync/push`
-- 요청: `{ protocol: 2, device_id, ack_seq, ops: [...] }` (최대 500건/요청, `device_seq` 오름차순). `ack_seq`는 결과 보관까지 완료한 마지막 연속 번호다. 유형 버전을 도입할 때 프로토콜을 함께 올리고 기존 기본 노트의 미전송 변경에도 기본 버전 ID를 채운다.
+- 요청: `{ protocol: 3, device_id, ack_seq, ops: [...] }` (최대 500건/요청, `device_seq` 오름차순). `ack_seq`는 결과 보관까지 완료한 마지막 연속 번호다. 유형 버전을 도입할 때(protocol 2) 기존 기본 노트의 미전송 변경에도 기본 버전 ID를 채웠다. protocol 3은 `review`·`reset`·`undo` op payload에 기기가 만든 UUIDv7 `id`(`review_log`·`review_undo`의 기본 키, B 문서 1절)를 포함하고 서버가 이를 그대로 보존한다.
 - 서버는 `device.last_applied_seq`(B 문서)보다 작거나 같은 `device_seq`의 op를 다시 적용하지 않는다. 미확인 버전 충돌이면 보관된 거부 결과를, 그 외에는 `duplicate`를 반환한다. op를 처리하면(적용·거부 모두) 같은 트랜잭션에서 이 값을 올린다. 응답을 잃고 다시 보내도 노트 수정·삭제가 두 번 적용되지 않는다. `review_log`의 `(device_id, device_seq)` 유일 조건도 이중 안전장치로 둔다.
 - 같은 요청 안의 op는 `device_seq` 순서로 처리하고, 앞 op가 거부돼도 다음 op를 계속 처리한다.
 - 응답: 적용된 최대 `device_seq`, 서버 시각(`server_time`), op별 결과(`applied`, `duplicate`, `conflict_resolved`, `rejected`+이유). 노트 upsert 결과에는 서버가 확정한 `card_ids`를 포함한다. 클라이언트는 확인된 op를 아웃박스에서 지운다. 버전 충돌로 거부된 원문은 삭제 전에 복구함으로 옮긴다. 응답 유실 후 duplicate로 재시도하는 경우에도 서버가 같은 거부 이유를 돌려주도록 기기별 미확인 충돌 결과를 보관한다.
 
 ### 풀 `GET /api/v1/sync/pull?since=<server_seq>&epoch=<epoch>&protocol=<n>`
-- 서버의 모든 행은 쓰기 때마다 증가하는 `server_seq`를 가진다(B 문서).
+- 서버의 모든 행은 쓰기 때마다 증가하는 `server_seq`를 가진다(B 문서). 풀의 `review_log`·`review_undo` 행에는 `device_seq`를 포함한다. 서버가 기기 `id`를 보존하므로 평가한 기기는 자기 행을 같은 `id`로 덮어쓴다. 예전 버전이 남긴 로컬 중복 행(`server_seq = 0`인 임시 행과 서버가 새로 매긴 `id`의 행)은 풀 적용 트랜잭션 안에서 `(device_id, device_seq)`로 짝지어 로컬 임시 행만 지우고, 그 행을 가리키던 `review_undo.review_id`와 아웃박스 `undo` op의 `review_id`를 서버 행 `id`로 바꾼다. 서버의 `review_log`·`review_undo`는 수정·삭제하지 않는다(추가 전용).
 - `since` 이후 바뀐 행을 표별(`settings`, `deck`, `note_type`, `note_type_version`, `note`, `card`, `note_tag`, `review_log`, `review_undo`, `media`)로 반환한다(소프트 삭제 포함). 최대 2,000행, `has_more`면 계속 요청한다.
 - 다음 두 경우 서버는 `410`을 돌려주고, 클라이언트는 6절 복구(미전송 푸시 → 로컬 비움 → 전체 풀)를 한다.
   - `since`가 0이 아니고 `server_sync_state.purged_through_seq`(B 문서)보다 작음: 영구 삭제된 톰스톤을 놓친 오래된 기기(30일 이상 미동기화).
