@@ -81,6 +81,45 @@ describe('device identity (F 6절)', () => {
     expect((await engine.request('manual')).skipped).toBe(true);
   });
 
+  it('keeps the D12 decision pending across a reload (same new device id)', async () => {
+    const memory = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => void memory.set(key, value),
+      removeItem: (key: string) => void memory.delete(key)
+    };
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true
+    });
+
+    try {
+      const engine = new SyncEngine({
+        db,
+        transport: new FakeSyncServer(),
+        prefetch: false,
+        collectQueueMediaShas: async () => []
+      });
+      await applyLoginDevice(db, 'device-a', engine);
+      await addReviewedNote();
+
+      const first = await applyLoginDevice(db, 'device-b', engine);
+      expect(first.changed).toBe(true);
+
+      // A reload asks the server again with the already-saved device id.
+      const afterReload = await applyLoginDevice(db, 'device-b', engine);
+      expect(afterReload.changed).toBe(true);
+      expect(afterReload.pending).toBeGreaterThan(0);
+      expect(engine.getStatus().state).toBe('device_changed');
+
+      await adoptPendingForNewDevice(db);
+      const resolved = await applyLoginDevice(db, 'device-b', engine);
+      expect(resolved.changed).toBe(false);
+    } finally {
+      delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  });
+
   it('re-numbers pending ops from 1 for the new device', async () => {
     await addReviewedNote();
     const before = await db.outbox.orderBy('device_seq').toArray();

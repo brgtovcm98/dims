@@ -24,6 +24,22 @@ interface DiffRun {
 /** Above this many code points the DP table is skipped to bound memory use. */
 const MAX_DP_LENGTH = 1000;
 
+export interface TypeDiffRun {
+  kind: TypeDiffKind;
+  text: string;
+}
+
+/** Run list for UI rendering without re-parsing the HTML string. */
+export function typedDiffRuns(typed: string, answer: string): TypeDiffRun[] {
+  const typedChars = Array.from(typed.trim());
+  const answerChars = Array.from(answer.trim());
+  const runs =
+    typedChars.length > MAX_DP_LENGTH || answerChars.length > MAX_DP_LENGTH
+      ? linearRuns(typedChars, answerChars)
+      : lcsRuns(typedChars, answerChars);
+  return runs.map((run) => ({ kind: run.kind, text: run.text }));
+}
+
 export function diffTypedAnswer(typed: string, answer: string): TypeDiffResult {
   const typedChars = Array.from(typed.trim());
   const answerChars = Array.from(answer.trim());

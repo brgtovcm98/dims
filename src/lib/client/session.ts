@@ -4,6 +4,47 @@ import { SYNCED_TABLES } from './db/tables.js';
 import type { SyncEngine } from './sync/engine.js';
 import { getSyncState } from './sync/state.js';
 
+const PENDING_DEVICE_KEY = 'dims-device-change';
+
+interface PendingDeviceChange {
+  from: string;
+  to: string;
+}
+
+function readPendingDeviceChange(): PendingDeviceChange | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(PENDING_DEVICE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingDeviceChange;
+    return typeof parsed.from === 'string' && typeof parsed.to === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingDeviceChange(change: PendingDeviceChange): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(PENDING_DEVICE_KEY, JSON.stringify(change));
+  } catch {
+    // Storage can be unavailable in private mode; the in-memory pause still applies.
+  }
+}
+
+export function clearPendingDeviceChange(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(PENDING_DEVICE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function pendingDeviceChange(): PendingDeviceChange | null {
+  return readPendingDeviceChange();
+}
+
 export interface LoginDeviceResult {
   changed: boolean;
   storedDeviceId: string | null;
@@ -26,13 +67,27 @@ export async function applyLoginDevice(
   const pending = await db.outbox.count();
   const mediaPending = await db.media_cache.where('uploaded').equals(0).count();
 
-  if (!stored || stored === deviceId) {
+  const savedChange = readPendingDeviceChange();
+  if (stored && stored === deviceId) {
+    if (savedChange?.to === deviceId && (pending > 0 || mediaPending > 0)) {
+      engine?.pauseForDeviceChange();
+      return {
+        changed: true,
+        storedDeviceId: savedChange.from,
+        deviceId,
+        pending,
+        mediaPending
+      };
+    }
     await db.sync_state.put({ ...state, device_id: deviceId });
     return { changed: false, storedDeviceId: stored, deviceId, pending, mediaPending };
   }
 
   await db.sync_state.put({ ...state, device_id: deviceId });
-  engine?.pauseForDeviceChange();
+  if (stored && (pending > 0 || mediaPending > 0)) {
+    writePendingDeviceChange({ from: stored, to: deviceId });
+    engine?.pauseForDeviceChange();
+  }
   return { changed: true, storedDeviceId: stored, deviceId, pending, mediaPending };
 }
 
@@ -66,6 +121,7 @@ export async function adoptPendingForNewDevice(db: DimsDB): Promise<number> {
     await db.sync_state.put({ ...state, next_device_seq: next, ack_seq: 0 });
     count = ops.length;
   });
+  clearPendingDeviceChange();
   return count;
 }
 
@@ -103,6 +159,7 @@ export async function discardPendingForNewDevice(db: DimsDB): Promise<void> {
       });
     }
   );
+  clearPendingDeviceChange();
 }
 
 /** Wipes the local copy on explicit logout (F 6절). */
@@ -139,4 +196,5 @@ export async function clearLocalCopy(db: DimsDB): Promise<void> {
       await db.sync_state.clear();
     }
   );
+  clearPendingDeviceChange();
 }
