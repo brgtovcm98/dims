@@ -53,11 +53,22 @@ async function loadDeckRowsForTarget(
   return db.deck.where('group_name').equals(target.groupName).toArray();
 }
 
+/** Same ordering as IndexedDB primary-key string comparison (card IDs). */
+function compareCardIds(left: { id: string }, right: { id: string }): number {
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
 /**
- * Loads cards and notes per active deck through indexed lookups. The compound
- * `[deck_id+suspended+state+due_at]` range keeps suspended cards and other
- * decks out of the scan (J 3절, I 3절); rules like buried/deleted/note status
- * stay in `core/queue`.
+ * Loads cards and notes per active deck. Single-deck and group targets use
+ * indexed lookups: the compound `[deck_id+suspended+state+due_at]` range keeps
+ * suspended cards and other decks out of the scan (J 3절, I 3절); rules like
+ * buried/deleted/note status stay in `core/queue`.
+ *
+ * Exception for the home screen: when every active deck is a target, the
+ * whole-scope table scan (one read per table) is cheaper than hundreds of
+ * per-deck index lookups. This exception is recorded in I/J. Either way each
+ * deck partition is sorted by card ID so `core/queue` receives the same
+ * deterministic input order on all paths.
  */
 async function loadDeckPartitions(
   db: DimsDB,
@@ -65,8 +76,6 @@ async function loadDeckPartitions(
   scanAllDecks: boolean
 ): Promise<Map<string, DeckPartition>> {
   if (scanAllDecks) {
-    // Home needs every active deck: one table scan per table beats hundreds of
-    // per-deck index lookups, which dominate on IndexedDB.
     const [cardRows, noteRows] = await Promise.all([db.card.toArray(), db.note.toArray()]);
     const partitions = new Map<string, DeckPartition>(
       activeDecks.map((deck) => [deck.id, { cards: [], notes: [] }])
@@ -82,6 +91,9 @@ async function loadDeckPartitions(
       const partition = partitions.get(row.deck_id);
       if (!partition) continue;
       partition.notes.push(toStudyNote(row));
+    }
+    for (const partition of partitions.values()) {
+      partition.cards.sort(compareCardIds);
     }
     return partitions;
   }
@@ -101,7 +113,10 @@ async function loadDeckPartitions(
       return [
         deck.id,
         {
-          cards: cardRows.filter((row) => row.deleted_at === null).map(toStudyCard),
+          cards: cardRows
+            .filter((row) => row.deleted_at === null)
+            .map(toStudyCard)
+            .sort(compareCardIds),
           notes: noteRows
             .filter((row) => row.deleted_at === null && row.status === 'active')
             .map(toStudyNote)
@@ -135,8 +150,10 @@ function toQueueLogs(
 /**
  * Builds queues for many targets (home: every deck + every group) from one
  * snapshot. Cards and notes are read once per active deck and partitioned, so
- * the cost is O(total cards), not O(targets × cards). Returning results by
- * index matches `options.targets`.
+ * the cost is O(total cards), not O(targets × cards). Every target receives
+ * cards sorted by card ID (matching the previous full-table primary-key order)
+ * so same-seed shuffle results are independent of the loading path. Returning
+ * results by index matches `options.targets`.
  */
 export async function buildQueuesForTargets(
   db: DimsDB,
@@ -188,6 +205,7 @@ export async function buildQueuesForTargets(
       for (const card of partition.cards) cards.push(card);
       for (const note of partition.notes) notes.push(note);
     }
+    cards.sort(compareCardIds);
     return { cards, notes, decks: targetDecks.map(toStudyDeck), target };
   });
 

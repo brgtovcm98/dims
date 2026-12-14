@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Rating } from 'ts-fsrs';
+import { Rating, State } from 'ts-fsrs';
 import { createTestDb, createTestStore, seedBuiltinData } from '../__fixtures__/testing.js';
 import type { DimsDB } from '../db/dexie.js';
+import type { CardRow, DeckRow, NoteRow } from '../db/tables.js';
 import { saveNoteLocally } from '../write/actions/note.js';
 import { reviewCardLocally } from '../write/actions/review.js';
 import { undoLastReviewLocally } from '../write/actions/undo.js';
@@ -20,6 +21,77 @@ beforeEach(async () => {
 afterEach(async () => {
   await db.delete();
 });
+
+function deckRow(id: string, groupName = 'Group'): DeckRow {
+  return {
+    id,
+    group_name: groupName,
+    name: `Deck ${id}`,
+    description: '',
+    created_at: NOW,
+    updated_at: NOW,
+    deleted_at: null,
+    device_id: 'device-a',
+    server_seq: 1
+  };
+}
+
+function noteRow(id: string, deckId: string): NoteRow {
+  return {
+    id,
+    deck_id: deckId,
+    notetype: 'basic',
+    version_id: 'basic@1',
+    fields: { front: id, back: id },
+    sort_text: id,
+    checksum: 1,
+    status: 'active',
+    source: 'ui',
+    source_ref: null,
+    created_at: NOW,
+    updated_at: NOW,
+    deleted_at: null,
+    device_id: 'device-a',
+    server_seq: 1
+  };
+}
+
+function reviewCardRow(id: string, noteId: string, deckId: string, dueAt: number): CardRow {
+  return {
+    id,
+    note_id: noteId,
+    template_id: null,
+    card_ord: 0,
+    deck_id: deckId,
+    state: State.Review,
+    due_at: dueAt,
+    stability: null,
+    stability_fast: null,
+    difficulty: null,
+    step: 0,
+    reps: 0,
+    lapses: 0,
+    last_review_at: null,
+    suspended: 0,
+    buried_until: null,
+    model_version: 'FSRS-7',
+    created_at: NOW,
+    updated_at: NOW,
+    deleted_at: null,
+    device_id: 'device-a',
+    server_seq: 1
+  };
+}
+
+async function addDeck(id: string, groupName = 'Group'): Promise<void> {
+  await db.deck.put(deckRow(id, groupName));
+}
+
+async function addReviewCard(id: string, deckId: string, dueAt: number): Promise<void> {
+  const noteId = `note-${id}`;
+  await db.note.put(noteRow(noteId, deckId));
+  await db.card.put(reviewCardRow(id, noteId, deckId, dueAt));
+}
 
 describe('buildQueueForTarget', () => {
   it('restores the daily review quota after an undo (C 8절)', async () => {
@@ -138,5 +210,72 @@ describe('buildQueueForTarget', () => {
     }
     // Group collects both decks in the group (C 4절 test 11).
     expect(batch[3].cardIds).toHaveLength(2);
+  });
+
+  it('keeps deck queue results equal across the 7-deck / 8-deck scan threshold', async () => {
+    // Same-day reviews with due order opposite to card ID order expose input-order RNG drift.
+    await addReviewCard('card-a', 'deck-1', NOW + 300_000);
+    await addReviewCard('card-b', 'deck-1', NOW + 100_000);
+    for (let index = 2; index <= 7; index += 1) await addDeck(`deck-${index}`);
+    const sevenIds = Array.from({ length: 7 }, (_, index) => `deck-${index + 1}`);
+    const seven = await buildQueuesForTargets(db, {
+      targets: sevenIds.map((deckId) => ({ deckId })),
+      now: NOW,
+      seed: 1
+    });
+    expect(seven[0].cardIds).toHaveLength(2);
+
+    await addDeck('deck-8');
+    const eightIds = [...sevenIds, 'deck-8'];
+    const eight = await buildQueuesForTargets(db, {
+      targets: eightIds.map((deckId) => ({ deckId })),
+      now: NOW,
+      seed: 1
+    });
+    expect(eight[0]).toEqual(seven[0]);
+  });
+
+  it('matches batch and single-deck cardIds when due order is opposite to card ID order', async () => {
+    await addReviewCard('card-a', 'deck-1', NOW + 300_000);
+    await addReviewCard('card-b', 'deck-1', NOW + 100_000);
+    const deckIds = Array.from({ length: 8 }, (_, index) => `deck-${index + 1}`);
+    for (const deckId of deckIds.slice(1)) await addDeck(deckId);
+
+    const batch = await buildQueuesForTargets(db, {
+      targets: deckIds.map((deckId) => ({ deckId })),
+      now: NOW,
+      seed: 1
+    });
+    const single = await buildQueueForTarget(db, {
+      target: { deckId: 'deck-1' },
+      now: NOW,
+      seed: 1
+    });
+    expect(single.cardIds).toHaveLength(2);
+    expect(batch[0].cardIds).toEqual(single.cardIds);
+    expect(batch[0]).toEqual(single);
+  });
+
+  it('matches batch and single-group cardIds across decks with opposite due/ID order', async () => {
+    await addReviewCard('card-a', 'deck-1', NOW + 300_000);
+    await addReviewCard('card-b', 'deck-1', NOW + 100_000);
+    await addReviewCard('card-c', 'deck-2', NOW + 300_000);
+    await addReviewCard('card-d', 'deck-2', NOW + 100_000);
+    const deckIds = Array.from({ length: 8 }, (_, index) => `deck-${index + 1}`);
+    for (const deckId of deckIds.slice(1)) await addDeck(deckId);
+
+    const batch = await buildQueuesForTargets(db, {
+      targets: [...deckIds.map((deckId) => ({ deckId })), { groupName: 'Group' }],
+      now: NOW,
+      seed: 1
+    });
+    const singleGroup = await buildQueueForTarget(db, {
+      target: { groupName: 'Group' },
+      now: NOW,
+      seed: 1
+    });
+    expect(singleGroup.cardIds).toHaveLength(4);
+    expect(batch[deckIds.length].cardIds).toEqual(singleGroup.cardIds);
+    expect(batch[deckIds.length]).toEqual(singleGroup);
   });
 });

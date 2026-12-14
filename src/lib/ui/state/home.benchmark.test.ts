@@ -1,29 +1,57 @@
 import 'fake-indexeddb/auto';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { State } from 'ts-fsrs';
 import { getDimsDB, type CardRow, type DeckRow, type NoteRow } from '#lib/client/index.js';
 import { defaultSettingsRow, INITIAL_SYNC_STATE } from '#lib/client/db/mappers.js';
 import { buildQueueForTarget } from '#lib/client/repo/index.js';
-import { State } from 'ts-fsrs';
 import { homeState } from './home.svelte.js';
 
-const DECKS = 250;
-const GROUPS = 10;
-const CARDS_PER_DECK = 200;
-const TOTAL_CARDS = DECKS * CARDS_PER_DECK;
-const REVIEW = 80;
-const LEARNING = 20;
-const NEW = 80;
-const SUSPENDED = 10;
+const NOW = Date.parse('2026-06-15T12:00:00.000Z');
 const DAY = 86_400_000;
+const NEW_PER_DAY = 20;
+const REVIEWS_PER_DAY = 200;
 const BENCH = process.env.DIMS_BENCH === '1';
+
+interface SeedOptions {
+  now: number;
+  decks: number;
+  groups: number;
+  review: number;
+  learning: number;
+  newCards: number;
+  suspended: number;
+  buried: number;
+}
+
+const SMALL_SEED: SeedOptions = {
+  now: NOW,
+  decks: 10,
+  groups: 2,
+  review: 10,
+  learning: 5,
+  newCards: 2,
+  suspended: 10,
+  buried: 3
+};
+
+const LARGE_SEED: SeedOptions = {
+  now: NOW,
+  decks: 250,
+  groups: 10,
+  review: 80,
+  learning: 20,
+  newCards: 80,
+  suspended: 10,
+  buried: 10
+};
 
 interface SeedSummary {
   db: ReturnType<typeof getDimsDB>;
   now: number;
 }
 
-async function seedFiftyThousand(): Promise<SeedSummary> {
-  const now = Date.now();
+async function seedData(options: SeedOptions): Promise<SeedSummary> {
+  const now = options.now;
   const db = getDimsDB();
   await db.delete();
   await db.open();
@@ -32,17 +60,20 @@ async function seedFiftyThousand(): Promise<SeedSummary> {
     ...defaultSettingsRow(now),
     timezone: 'UTC',
     day_start_hour: 0,
-    new_per_day: 20,
-    reviews_per_day: 200
+    new_per_day: NEW_PER_DAY,
+    reviews_per_day: REVIEWS_PER_DAY
   };
 
   const decks: DeckRow[] = [];
   const notes: NoteRow[] = [];
   const cards: CardRow[] = [];
+  const decksPerGroup = options.decks / options.groups;
+  const cardsPerDeck =
+    options.review + options.learning + options.newCards + options.suspended + options.buried;
 
   let noteSeq = 0;
-  for (let groupIndex = 0; groupIndex < GROUPS; groupIndex += 1) {
-    for (let deckIndex = 0; deckIndex < DECKS / GROUPS; deckIndex += 1) {
+  for (let groupIndex = 0; groupIndex < options.groups; groupIndex += 1) {
+    for (let deckIndex = 0; deckIndex < decksPerGroup; deckIndex += 1) {
       const deckId = `deck-${groupIndex}-${deckIndex}`;
       decks.push({
         id: deckId,
@@ -56,7 +87,7 @@ async function seedFiftyThousand(): Promise<SeedSummary> {
         server_seq: 1
       });
 
-      for (let offset = 0; offset < CARDS_PER_DECK; offset += 1) {
+      for (let offset = 0; offset < cardsPerDeck; offset += 1) {
         const noteId = `note-${String(noteSeq).padStart(8, '0')}`;
         noteSeq += 1;
         notes.push({
@@ -68,7 +99,7 @@ async function seedFiftyThousand(): Promise<SeedSummary> {
           sort_text: noteId,
           checksum: noteSeq,
           status: 'active',
-          source: 'manual',
+          source: 'ui',
           source_ref: null,
           created_at: now,
           updated_at: now,
@@ -82,15 +113,18 @@ async function seedFiftyThousand(): Promise<SeedSummary> {
         let suspended: 0 | 1 = 0;
         let buriedUntil: number | null = null;
 
-        if (offset < REVIEW) {
+        if (offset < options.review) {
           state = State.Review;
           dueAt = now - 2 * DAY;
-        } else if (offset < REVIEW + LEARNING) {
+        } else if (offset < options.review + options.learning) {
           state = State.Learning;
           dueAt = now - 5 * 60_000;
-        } else if (offset < REVIEW + LEARNING + NEW) {
+        } else if (offset < options.review + options.learning + options.newCards) {
           state = State.New;
-        } else if (offset < REVIEW + LEARNING + NEW + SUSPENDED) {
+        } else if (
+          offset <
+          options.review + options.learning + options.newCards + options.suspended
+        ) {
           state = State.New;
           suspended = 1;
         } else {
@@ -138,108 +172,200 @@ async function seedFiftyThousand(): Promise<SeedSummary> {
   return { db, now };
 }
 
+function expectedDeckCounts(options: SeedOptions) {
+  const reviewCount = Math.min(REVIEWS_PER_DAY, options.review);
+  const newCapacity = Math.min(NEW_PER_DAY, Math.max(0, REVIEWS_PER_DAY - reviewCount));
+  const newCount = Math.min(options.newCards, newCapacity);
+  return {
+    newCount,
+    learningCount: options.learning,
+    reviewCount,
+    total: newCount + options.learning + reviewCount
+  };
+}
+
+function expectedGroupCounts(options: SeedOptions) {
+  const decksPerGroup = options.decks / options.groups;
+  const reviewCount = Math.min(REVIEWS_PER_DAY, decksPerGroup * options.review);
+  const newCapacity = Math.min(NEW_PER_DAY, Math.max(0, REVIEWS_PER_DAY - reviewCount));
+  const newCount = Math.min(decksPerGroup * options.newCards, newCapacity);
+  const learningCount = decksPerGroup * options.learning;
+  return {
+    newCount,
+    learningCount,
+    reviewCount,
+    total: newCount + learningCount + reviewCount
+  };
+}
+
+async function reloadHomeAt(now: number): Promise<void> {
+  const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    await homeState.reload();
+  } finally {
+    nowSpy.mockRestore();
+  }
+}
+
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)];
 }
 
-describe('50k-card home and study queue benchmark', () => {
-  let seeded: SeedSummary | undefined;
+function assertHomeSummaries(options: SeedOptions): void {
+  const deckCounts = expectedDeckCounts(options);
+  const groupCounts = expectedGroupCounts(options);
+  const home = homeState;
+  expect(home.error).toBe('');
+  expect(home.decks).toHaveLength(options.decks);
+  expect(home.groups).toHaveLength(options.groups);
+  for (const deck of home.decks) {
+    expect(deck).toMatchObject({ ...deckCounts, done: false });
+  }
+  for (const group of home.groups) {
+    expect(group).toMatchObject(groupCounts);
+  }
+  expect(home.today).toEqual({ reviewed: 0, studyMs: 0, retention: null });
+  expect(home.limitWarning).toBe(options.decks * deckCounts.reviewCount > NEW_PER_DAY * 10);
+}
 
-  afterAll(async () => {
-    if (seeded) await seeded.db.delete();
+function assertStudyQueues(options: SeedOptions, db: SeedSummary['db']): Promise<void> {
+  return (async () => {
+    const deckCounts = expectedDeckCounts(options);
+    const groupCounts = expectedGroupCounts(options);
+    const deckQueue = await buildQueueForTarget(db, {
+      target: { deckId: 'deck-0-0' },
+      now: NOW,
+      seed: 1
+    });
+    expect(deckQueue.counts).toEqual({
+      learningToday: deckCounts.learningCount,
+      dayLearning: 0,
+      reviews: deckCounts.reviewCount,
+      new: deckCounts.newCount
+    });
+    expect(deckQueue.cardIds).toHaveLength(deckCounts.total);
+
+    const groupQueue = await buildQueueForTarget(db, {
+      target: { groupName: 'group-0' },
+      now: NOW,
+      seed: 1
+    });
+    expect(groupQueue.counts).toEqual({
+      learningToday: groupCounts.learningCount,
+      dayLearning: 0,
+      reviews: groupCounts.reviewCount,
+      new: groupCounts.newCount
+    });
+    expect(groupQueue.cardIds).toHaveLength(groupCounts.total);
+  })();
+}
+
+afterAll(async () => {
+  await getDimsDB().delete();
+});
+
+describe('home and study queue integrity (small fixture)', () => {
+  it('keeps home and study queue counts correct with a small fixed-time fixture', async () => {
+    const { db } = await seedData(SMALL_SEED);
+    expect(await db.card.count()).toBe(
+      SMALL_SEED.decks *
+        (SMALL_SEED.review +
+          SMALL_SEED.learning +
+          SMALL_SEED.newCards +
+          SMALL_SEED.suspended +
+          SMALL_SEED.buried)
+    );
+
+    await reloadHomeAt(NOW);
+    assertHomeSummaries(SMALL_SEED);
+    await assertStudyQueues(SMALL_SEED, db);
   });
+});
 
-  it('keeps counts correct and meets the timing goals when DIMS_BENCH=1', async () => {
-    seeded = await seedFiftyThousand();
-    const { db } = seeded;
-    expect(await db.card.count()).toBe(TOTAL_CARDS);
+/**
+ * fake-indexeddb benchmark only (DIMS_BENCH=1). These timings are for
+ * regression tracking, not the A 4절 browser target; actual Chromium
+ * measurement is a follow-up and 200ms/100ms assertions are intentionally not
+ * made here (docs/A 9절 "M3 Wave 2 결정").
+ */
+describe.skipIf(!BENCH)('50k-card home and study queue benchmark', () => {
+  const REGRESSION_LIMIT_MS = 1000;
+
+  it('logs measured medians and stays under loose regression bounds', async () => {
+    const { db } = await seedData(LARGE_SEED);
+    const totalCards =
+      LARGE_SEED.decks *
+      (LARGE_SEED.review +
+        LARGE_SEED.learning +
+        LARGE_SEED.newCards +
+        LARGE_SEED.suspended +
+        LARGE_SEED.buried);
+    expect(await db.card.count()).toBe(totalCards);
 
     // Warm up Intl/day helpers and the IndexedDB connection before timing.
     await buildQueueForTarget(db, {
       target: { deckId: 'deck-0-0' },
-      now: Date.now(),
+      now: NOW,
       seed: 1
     });
 
     const homeRuns: number[] = [];
     for (let run = 0; run < 3; run += 1) {
       const started = performance.now();
-      await homeState.reload();
+      await reloadHomeAt(NOW);
       homeRuns.push(performance.now() - started);
     }
+    assertHomeSummaries(LARGE_SEED);
 
-    const home = homeState;
-    expect(home.error).toBe('');
-    expect(home.decks).toHaveLength(DECKS);
-    expect(home.groups).toHaveLength(GROUPS);
-    for (const deck of home.decks) {
-      expect(deck).toMatchObject({
-        newCount: 20,
-        learningCount: LEARNING,
-        reviewCount: REVIEW,
-        total: 20 + LEARNING + REVIEW,
-        done: false
-      });
-    }
-    for (const group of home.groups) {
-      expect(group).toMatchObject({
-        newCount: 0,
-        learningCount: (DECKS / GROUPS) * LEARNING,
-        reviewCount: 200,
-        total: (DECKS / GROUPS) * LEARNING + 200
-      });
-    }
-    expect(home.today).toEqual({ reviewed: 0, studyMs: 0, retention: null });
-    expect(home.limitWarning).toBe(true);
-
+    const deckCounts = expectedDeckCounts(LARGE_SEED);
     const deckRuns: number[] = [];
     for (let run = 0; run < 3; run += 1) {
       const started = performance.now();
       const deckQueue = await buildQueueForTarget(db, {
         target: { deckId: 'deck-0-0' },
-        now: Date.now(),
+        now: NOW,
         seed: 1
       });
       deckRuns.push(performance.now() - started);
       expect(deckQueue.counts).toEqual({
-        learningToday: LEARNING,
+        learningToday: deckCounts.learningCount,
         dayLearning: 0,
-        reviews: REVIEW,
-        new: 20
+        reviews: deckCounts.reviewCount,
+        new: deckCounts.newCount
       });
-      expect(deckQueue.cardIds).toHaveLength(LEARNING + REVIEW + 20);
+      expect(deckQueue.cardIds).toHaveLength(deckCounts.total);
     }
 
+    const groupCounts = expectedGroupCounts(LARGE_SEED);
     const groupRuns: number[] = [];
     for (let run = 0; run < 3; run += 1) {
       const started = performance.now();
       const groupQueue = await buildQueueForTarget(db, {
         target: { groupName: 'group-0' },
-        now: Date.now(),
+        now: NOW,
         seed: 1
       });
       groupRuns.push(performance.now() - started);
       expect(groupQueue.counts).toEqual({
-        learningToday: (DECKS / GROUPS) * LEARNING,
+        learningToday: groupCounts.learningCount,
         dayLearning: 0,
-        reviews: 200,
-        new: 0
+        reviews: groupCounts.reviewCount,
+        new: groupCounts.newCount
       });
-      expect(groupQueue.cardIds).toHaveLength((DECKS / GROUPS) * LEARNING + 200);
+      expect(groupQueue.cardIds).toHaveLength(groupCounts.total);
     }
 
     const homeMedian = median(homeRuns);
     const deckMedian = median(deckRuns);
     const groupMedian = median(groupRuns);
-    if (BENCH) {
-      console.info(
-        `[DIMS_BENCH] 50k cards / ${DECKS} decks: home=${homeMedian.toFixed(1)}ms ` +
-          `groupQueue=${groupMedian.toFixed(1)}ms deckQueue=${deckMedian.toFixed(1)}ms`
-      );
-      expect(homeMedian).toBeLessThanOrEqual(200);
-      expect(groupMedian).toBeLessThanOrEqual(200);
-      expect(deckMedian).toBeLessThanOrEqual(100);
-    }
+    console.info(
+      `[DIMS_BENCH] 50k cards / ${LARGE_SEED.decks} decks (fake-indexeddb): ` +
+        `home=${homeMedian.toFixed(1)}ms groupQueue=${groupMedian.toFixed(1)}ms ` +
+        `deckQueue=${deckMedian.toFixed(1)}ms`
+    );
+    expect(homeMedian).toBeLessThanOrEqual(REGRESSION_LIMIT_MS);
+    expect(groupMedian).toBeLessThanOrEqual(REGRESSION_LIMIT_MS);
+    expect(deckMedian).toBeLessThanOrEqual(REGRESSION_LIMIT_MS);
   }, 120_000);
 });
