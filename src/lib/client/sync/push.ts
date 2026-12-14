@@ -174,8 +174,25 @@ export async function reconcileServerCardIds(
       const row = existingById.get(id);
       const info = meta.get(id);
       if (row) {
-        if (row.deleted_at !== null) {
-          await db.card.put({ ...row, deleted_at: null, deck_id: note.deck_id, updated_at: now });
+        const templateId = info ? info.templateId : row.template_id;
+        const cardOrd = info ? info.cardOrd : row.card_ord;
+        const revive = row.deleted_at !== null;
+        if (
+          revive ||
+          row.deck_id !== note.deck_id ||
+          row.template_id !== templateId ||
+          row.card_ord !== cardOrd
+        ) {
+          // Same card id keeps its schedule; metadata follows the version's
+          // template order and the note's deck cache (F 5절).
+          await db.card.put({
+            ...row,
+            deleted_at: revive ? null : row.deleted_at,
+            deck_id: note.deck_id,
+            template_id: templateId,
+            card_ord: cardOrd,
+            updated_at: now
+          });
         }
         continue;
       }

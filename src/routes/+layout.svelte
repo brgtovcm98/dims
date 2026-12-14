@@ -22,6 +22,8 @@
   const isLogin = $derived(path === '/login');
   const isProbe = $derived(path.startsWith('/m0'));
   const isStudy = $derived(path.startsWith('/study'));
+  // H 2절: phone P09 edit sub-screens hide the bottom tabs.
+  const isNoteTypeEdit = $derived(path.startsWith('/note-types/'));
   const showNav = $derived(mounted && !isLogin && !isProbe && !isStudy);
 
   function updateDevice(): void {
@@ -60,7 +62,7 @@
     {@render children()}
   </main>
 
-  {#if showNav && phone}
+  {#if showNav && phone && !isNoteTypeEdit}
     <AppNav {phone} />
   {/if}
 </div>

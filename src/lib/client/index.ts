@@ -28,9 +28,16 @@ export {
   normalizeGroupName,
   saveNoteTypeLocally,
   setNoteStatusLocally,
+  updateNoteTypeMetadataLocally,
   upsertDeckLocally,
   upsertSettingsLocally
 } from './write/actions/entities.js';
+export {
+  applyNoteVersionLocally,
+  planNoteVersionLocally,
+  type ApplyNoteVersionInput,
+  type ApplyNoteVersionResult
+} from './write/actions/version.js';
 export {
   buildQueueForTarget,
   buildQueuesForTargets,

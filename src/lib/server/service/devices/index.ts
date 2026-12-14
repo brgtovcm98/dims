@@ -57,6 +57,11 @@ export function listDevices(ctx: ServiceContext, currentDeviceId: string): Devic
 }
 
 export function revokeDevice(ctx: ServiceContext, deviceId: string): DeviceSummary {
+  if (ctx.deviceId && ctx.deviceId === deviceId) {
+    throw new DomainError('conflict', 'cannot revoke the current device', {
+      reason: 'current_device'
+    });
+  }
   const row = ctx.db.select().from(device).where(eq(device.id, deviceId)).get();
   if (!row) {
     throw new DomainError('not_found', `device not found: ${deviceId}`);

@@ -68,6 +68,45 @@ const BLOCK_STYLES = new Set(['title', 'body', 'secondary']);
 const FORBIDDEN_NAME_PREFIXES = ['#', '^', '/', '@'];
 const MEDIA_PATH = /^\/media\/[0-9a-f]{64}$/i;
 
+/**
+ * Validates a field display name against D 1절 rules (trimmed non-empty,
+ * unique among the existing fields, no `{`/`}`, no forbidden prefix). Used by
+ * the D10 field-add dialog before a new field id is allocated.
+ */
+export function validateFieldName(
+  name: string,
+  fields: readonly NoteTypeField[],
+  excludeFieldId?: string
+): NoteTypeValidationIssue[] {
+  const errors: NoteTypeValidationIssue[] = [];
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+
+  if (trimmed.length === 0) {
+    errors.push({ code: 'field_name_empty', message: 'field name must not be empty' });
+    return errors;
+  }
+
+  if (fields.some((field) => field.id !== excludeFieldId && field.name.trim() === trimmed)) {
+    errors.push({
+      code: 'field_name_duplicate',
+      message: `duplicate field name "${trimmed}"`
+    });
+  }
+  if (trimmed.includes('{') || trimmed.includes('}')) {
+    errors.push({
+      code: 'field_name_invalid_character',
+      message: `field name "${trimmed}" must not contain "{" or "}"`
+    });
+  }
+  if (FORBIDDEN_NAME_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
+    errors.push({
+      code: 'field_name_invalid_prefix',
+      message: `field name "${trimmed}" must not start with #, ^, / or @`
+    });
+  }
+  return errors;
+}
+
 function textSize(text: string): number {
   return new TextEncoder().encode(text).length;
 }
@@ -183,7 +222,14 @@ function validateSortField(
   }
 }
 
-function warnHtml(html: string, templateId: string, warnings: NoteTypeValidationIssue[]) {
+/**
+ * D 4절 3단계 정제에서 제거될 HTML 태그·속성·주소를 경고로 돌려준다.
+ * `validateNoteTypeDefinition`과 편집기 줄 번호 경고 목록이 같은 규칙을 쓴다.
+ */
+export function htmlSanitizeWarnings(html: string, templateId?: string): NoteTypeValidationIssue[] {
+  const warnings: NoteTypeValidationIssue[] = [];
+  const withTemplate = (issue: NoteTypeValidationIssue): NoteTypeValidationIssue =>
+    templateId === undefined ? issue : { ...issue, templateId };
   const tagPatterns: Array<[RegExp, string]> = [
     [/<script\b/gi, '<script> is removed by sanitizing'],
     [/<iframe\b/gi, '<iframe> is removed by sanitizing'],
@@ -192,65 +238,80 @@ function warnHtml(html: string, templateId: string, warnings: NoteTypeValidation
     [/<form\b/gi, '<form> is removed by sanitizing'],
     [/<style\b/gi, '<style> is removed by sanitizing'],
     [/<link\b/gi, '<link> is removed by sanitizing'],
-    [/<meta\b/gi, '<meta> is removed by sanitizing']
+    [/<meta\b/gi, '<meta> is removed by sanitizing'],
+    [/<input\b/gi, '<input> is removed by sanitizing'],
+    [/<button\b/gi, '<button> is removed by sanitizing'],
+    [/<textarea\b/gi, '<textarea> is removed by sanitizing'],
+    [/<select\b/gi, '<select> is removed by sanitizing']
   ];
 
   for (const [pattern, message] of tagPatterns) {
     for (const match of html.matchAll(pattern)) {
-      warnings.push({
-        code: 'sanitize_tag',
-        message,
-        line: lineOfMatch(html, match.index ?? 0),
-        templateId
-      });
+      warnings.push(
+        withTemplate({
+          code: 'sanitize_tag',
+          message,
+          line: lineOfMatch(html, match.index ?? 0)
+        })
+      );
     }
   }
 
   for (const match of html.matchAll(/\son[a-z]+\s*=/gi)) {
-    warnings.push({
-      code: 'sanitize_attribute',
-      message: 'event handler attributes are removed by sanitizing',
-      line: lineOfMatch(html, match.index ?? 0),
-      templateId
-    });
+    warnings.push(
+      withTemplate({
+        code: 'sanitize_attribute',
+        message: 'event handler attributes are removed by sanitizing',
+        line: lineOfMatch(html, match.index ?? 0)
+      })
+    );
   }
 
   for (const match of html.matchAll(/\sstyle\s*=/gi)) {
-    warnings.push({
-      code: 'sanitize_attribute',
-      message: 'style attributes are removed by sanitizing',
-      line: lineOfMatch(html, match.index ?? 0),
-      templateId
-    });
+    warnings.push(
+      withTemplate({
+        code: 'sanitize_attribute',
+        message: 'style attributes are removed by sanitizing',
+        line: lineOfMatch(html, match.index ?? 0)
+      })
+    );
   }
 
   for (const match of html.matchAll(/javascript\s*:/gi)) {
-    warnings.push({
-      code: 'sanitize_url',
-      message: 'javascript: URLs are removed by sanitizing',
-      line: lineOfMatch(html, match.index ?? 0),
-      templateId
-    });
+    warnings.push(
+      withTemplate({
+        code: 'sanitize_url',
+        message: 'javascript: URLs are removed by sanitizing',
+        line: lineOfMatch(html, match.index ?? 0)
+      })
+    );
   }
 
   for (const match of html.matchAll(/<(img|audio)\b[^>]*\bsrc\s*=\s*("[^"]*"|'[^']*')/gi)) {
     const value = match[2].slice(1, -1);
     if (!MEDIA_PATH.test(value)) {
-      warnings.push({
-        code: 'sanitize_url',
-        message: `<${match[1].toLowerCase()}> src is limited to /media/<sha256>`,
-        line: lineOfMatch(html, match.index ?? 0),
-        templateId
-      });
+      warnings.push(
+        withTemplate({
+          code: 'sanitize_url',
+          message: `<${match[1].toLowerCase()}> src is limited to /media/<sha256>`,
+          line: lineOfMatch(html, match.index ?? 0)
+        })
+      );
     }
   }
+  return warnings;
 }
 
-function warnCss(css: string, warnings: NoteTypeValidationIssue[]) {
+/**
+ * D 4절 5단계 CSS 정제에서 제거될 지시어·외부 url()을 경고로 돌려준다.
+ */
+export function cssSanitizeWarnings(css: string): NoteTypeValidationIssue[] {
+  const warnings: NoteTypeValidationIssue[] = [];
   const directivePatterns: Array<[RegExp, string]> = [
     [/@import\b/gi, '@import is removed from card CSS'],
     [/@namespace\b/gi, '@namespace is removed from card CSS'],
     [/@font-face\b/gi, '@font-face is removed from card CSS'],
+    [/@charset\b/gi, '@charset is removed from card CSS'],
     [/expression\s*\(/gi, 'expression() is removed from card CSS'],
     [/behavior\s*:/gi, 'behavior is removed from card CSS'],
     [/-moz-binding\s*:/gi, '-moz-binding is removed from card CSS'],
@@ -276,6 +337,7 @@ function warnCss(css: string, warnings: NoteTypeValidationIssue[]) {
       });
     }
   }
+  return warnings;
 }
 
 function validateBlocksTemplate(
@@ -383,7 +445,7 @@ function validateHtmlTemplate(
       });
     }
 
-    warnHtml(html, templateId, warnings);
+    warnings.push(...htmlSanitizeWarnings(html, templateId));
   }
 }
 
@@ -449,7 +511,7 @@ export function validateNoteTypeDefinition(
       message: `type CSS exceeds ${NOTE_TYPE_CSS_MAX_BYTES} bytes`
     });
   }
-  warnCss(css, warnings);
+  warnings.push(...cssSanitizeWarnings(css));
 
   return { errors, warnings };
 }
