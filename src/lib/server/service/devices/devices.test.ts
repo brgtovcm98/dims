@@ -92,6 +92,20 @@ describe('devices service (F 6절, I 5절)', () => {
     ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
   });
 
+  it('rejects revoking the current device with conflict without auditing or revoking it', async () => {
+    const { db, ctx } = await setup();
+    expect(() => revokeDevice(ctx, 'device-a')).toThrow(
+      expect.objectContaining({ code: 'conflict', status: 409 })
+    );
+    expect(
+      db.db.select().from(device).where(eq(device.id, 'device-a')).get()?.revokedAt
+    ).toBeNull();
+    expect(db.db.select().from(auditLog).all()).toHaveLength(0);
+
+    // Another device can still be revoked by the current session.
+    expect(revokeDevice(ctx, 'device-b').revokedAt).toBe(NOW);
+  });
+
   it('answers not_found for an unknown device', async () => {
     const { ctx } = await setup();
     expect(() => revokeDevice(ctx, 'missing')).toThrow(

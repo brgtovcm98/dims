@@ -399,7 +399,13 @@ export function handleNoteUpsert(
   const modelVersion = settingsRow?.model ?? 'FSRS-7';
 
   const existingCards = tx
-    .select({ id: card.id, deletedAt: card.deletedAt })
+    .select({
+      id: card.id,
+      deletedAt: card.deletedAt,
+      deckId: card.deckId,
+      templateId: card.templateId,
+      cardOrd: card.cardOrd
+    })
     .from(card)
     .where(eq(card.noteId, payload.id))
     .all();
@@ -413,21 +419,7 @@ export function handleNoteUpsert(
   );
 
   const computedById = new Map(prepared.cards.map((computed) => [computed.id, computed]));
-
-  // Deck moves update the `card.deck_id` cache for every existing card.
-  for (const row of existingCards) {
-    const existingCard = tx.select().from(card).where(eq(card.id, row.id)).get();
-    if (!existingCard || existingCard.deckId === payload.deck_id) continue;
-    tx.update(card)
-      .set({
-        deckId: payload.deck_id,
-        updatedAt: ctx.now,
-        deviceId: ctx.deviceId,
-        serverSeq: nextServerSeq(tx)
-      })
-      .where(eq(card.id, row.id))
-      .run();
-  }
+  const existingCardById = new Map(existingCards.map((row) => [row.id, row]));
 
   for (const id of diff.create) {
     const computed = computedById.get(id);
@@ -461,10 +453,14 @@ export function handleNoteUpsert(
   }
 
   for (const id of diff.revive) {
+    const computed = computedById.get(id);
+    if (!computed) continue;
     tx.update(card)
       .set({
         deletedAt: null,
         deckId: payload.deck_id,
+        templateId: computed.templateId,
+        cardOrd: computed.cardOrd,
         updatedAt: ctx.now,
         deviceId: ctx.deviceId,
         serverSeq: nextServerSeq(tx)
@@ -483,6 +479,32 @@ export function handleNoteUpsert(
       })
       .where(eq(card.id, id))
       .run();
+  }
+
+  // Kept cards retain their schedule and review history, but version changes
+  // can reorder templates (`card_ord`) and deck moves update the cached
+  // `card.deck_id` (same rule as `service/notes`).
+  for (const id of diff.keep) {
+    const computed = computedById.get(id);
+    const existingCard = existingCardById.get(id);
+    if (!computed || !existingCard) continue;
+    if (
+      existingCard.deckId !== payload.deck_id ||
+      existingCard.templateId !== computed.templateId ||
+      existingCard.cardOrd !== computed.cardOrd
+    ) {
+      tx.update(card)
+        .set({
+          deckId: payload.deck_id,
+          templateId: computed.templateId,
+          cardOrd: computed.cardOrd,
+          updatedAt: ctx.now,
+          deviceId: ctx.deviceId,
+          serverSeq: nextServerSeq(tx)
+        })
+        .where(eq(card.id, id))
+        .run();
+    }
   }
 
   tx.run(sql`DELETE FROM note_fts WHERE note_id = ${payload.id}`);
