@@ -119,7 +119,7 @@ CSP는 SvelteKit `csp` 설정으로 넣고(G 6절), 나머지 보안 헤더(`X-C
 ### 스케줄러 (`core/scheduler`)
 - `createScheduler(settings)`: C 2절대로 `defineScheduler({ model: FSRS7Model, chrono: dateChrono })`에 미들웨어를 붙이고 `.create({ config })`로 만든다. `config`는 `settings`의 `desired_retention`, `learning_steps`, `relearning_steps`, `maximum_interval`, `enable_fuzz`, `weights`에서 만든다. 설정 키 이름과 미들웨어 구성은 M0에서 ts-fsrs 6 문서로 확인한다.
 - 설정 행의 `updated_at`이 바뀔 때만 인스턴스를 다시 만들도록 `(updated_at) → scheduler`를 캐시한다.
-- `review(card, rating, now, settings) → { card, log }`: 결과를 그대로 `card` 열과 `review_log` 행으로 옮긴다. `review_log`의 `*_before` 열은 입력 카드에서 채운다.
+- `review(card, rating, now, settings) → { card, log }`: 결과를 그대로 `card` 열과 `review_log` 행으로 옮긴다. `review_log`의 `*_before` 열은 입력 카드에서 채운다. 카드 행에는 `scheduleStatus`·`scheduledDays` 열이 없으므로 스케줄러 입력은 `state`에서 유도하고(`New → 'new'`, `Learning`·`Relearning → 'learning'`, `Review → 'review'`) `scheduled_days`는 `(due_at − last_review_at) / 1일`(소수 허용, `last_review_at`이 없으면 0)로 계산한다.
 - `previewIntervals(card, now)`: 평가 버튼 4개에 표시할 다음 간격(C 2절).
 - `replay(card0, logs, undos, settings) → card`: C 9절. 대상은 생성 또는 마지막 `reset` 이후, `review_undo`에 없는 로그를 `review_time` 순으로. 로그의 `weights_version`이 현재와 다르면 `due_at`은 유지하고 기억 상태만 갱신한다.
 - `checkLeech(before, after, settings) → { leech: boolean, notify: boolean }`: `lapses`가 임계값에 도달하거나 그 뒤 절반 간격마다 `notify`(C 7절). 거머리 op 생성은 클라이언트가 한다(J 문서 5절).
@@ -133,7 +133,7 @@ CSP는 SvelteKit `csp` 설정으로 넣고(G 6절), 나머지 보안 헤더(`X-C
 - 서버는 학습 큐를 만들지 않는다. 서버가 큐를 쓰는 곳은 MCP `get_stats`와 `list_decks`의 남은 수 계산뿐이다.
 
 ### 카드 생성 (`core/cardgen`)
-- `computeCards(note, version) → Array<{ id, template_id, card_ord }>`: B 4절 규칙. 기본 유형은 필드 값, 사용자 정의는 D 1절 "양쪽 모두 비어 있지 않은 블록" 판정(HTML 방식은 참조 필드 판정, `{{@앞면}}`은 앞면 판정 상속).
+- `computeCards(note, version) → Promise<Array<{ id, template_id, card_ord }>>`: B 4절 규칙. 카드 ID가 UUIDv5(`crypto.subtle`)라 비동기다. 기본 유형은 필드 값, 사용자 정의는 D 1절 "양쪽 모두 비어 있지 않은 블록" 판정(HTML 방식은 참조 필드 판정, `{{@앞면}}`은 앞면 판정 상속).
 - `diffCards(existing, computed) → { create, revive, softDelete, keep }`: 같은 ID가 소프트 삭제 상태면 `revive`(B 4절).
 - 서버 `notes` 서비스와 브라우저 로컬 쓰기가 같은 함수를 부른다. 결과가 다르면 서버 결과가 이긴다(F 5절).
 
@@ -152,6 +152,8 @@ DOM 없이 문자열만 다룬다. 정제와 DOM 작업은 브라우저 `CardVie
 - `media-ref.ts`: `[sound:<sha256>]` → `<audio controls src="/media/<sha256>">`, 필드 값에서 참조 `sha256` 목록 추출(미리 받기, 유효성 검사용).
 
 ### 텍스트 (`core/text`)
+- `scanCloze(text) → { tokens, nested }`: `{{cN::정답::힌트}}` 토큰 규칙의 원천이다. `core/cardgen`(카드 `card_ord` 판정)과 `core/render`(치환)가 같은 해석을 쓴다. 정답·힌트에 홑중괄호는 허용하고, `{{c<숫자>`로 중첩되면 그 열린 쪽을 토큰으로 보지 않고 `nested`로 알린다(D 2절).
+- `hasFieldValue(value)`: D 1절의 값 판정(공백·서식만 제외, 유효 미디어 참조는 값으로 인정). 카드 생성과 렌더 조합이 같은 판정을 쓴다.
 - `plainText(markdown)`: 마크다운·클로즈 구문 제거. `sort_text`, 검색 색인, 중복 검사에 같은 함수를 쓴다(E 2절 "브라우저와 서버가 같은 노트를 찾도록").
 - `checksum(sortText)`: 정규화(NFC, 앞뒤 공백 제거, 연속 공백 하나로, 소문자) 후 SHA-256 앞 8바이트를 부호 있는 정수로. SQLite `integer`와 IndexedDB `number`에 같이 들어가도록 53비트로 자른다.
 - `normalizeTag(tag)`: 소문자, 앞뒤 공백 제거, 공백을 `_`로, `::` 앞뒤 공백 제거.
@@ -252,6 +254,9 @@ kind별 처리기:
 - `decks.create(ctx, input)`: 이름 충돌은 MCP에서는 오류로 돌려준다(동기화가 아니므로 ` (2)`를 붙이지 않는다).
 
 ### study
+- `study.buildQueue(ctx, target)`: 오늘 큐. 대상(덱 또는 그룹)의 활성 카드를 모아 `core/queue`로 순서·한도를 정한다(C 4절). 한도 차감은 대상과 무관하게 오늘의 유효한 복습 로그(`review_undo`에 없는 것)를 센다.
+- `study.recordReview(ctx, input)`: `core/scheduler.review`로 평가를 계산해 `review_log`를 추가하고 카드를 갱신한다. 같은 트랜잭션에서 `checkLeech`로 거머리를 다시 판정해 `leech` 태그와 `tag_and_suspend`면 카드 보류를 적용한다. 판정이 결정론적(`lapses` 기반)이므로 클라이언트 op와 중복 적용돼도 멱등이다(C 7절).
+- `study.undoLastReview(ctx, cardId)`: `review_undo` 행 추가, `*_before` 복원, 형제 매장 해제(C 8절). 상한은 같은 카드의 `review_undo` 누적 10회. 동기화 연결 시 되돌린 복습이 서버 기준 마지막 유효 복습인지 검사하는 분기와 `review_id` 지정은 M2에서 보강한다(C 8절, F 5절).
 - `study.replayCard(tx, cardId)`: 해당 카드의 로그·되돌리기를 읽어 `core/scheduler.replay` 결과로 스케줄 열을 덮는다. 푸시 처리기와 데이터 검증 작업이 쓴다.
 - `study.stats(ctx)`: MCP `get_stats`와 같은 계산. 실제 기억률은 지난 30일 `review_log`에서 `state_before = Review`인 평가 중 `rating ≠ 1` 비율(C 10절).
 
@@ -322,7 +327,7 @@ kind별 처리기:
 
 ## 11. 테스트 배치
 
-A 8절 전략을 파일 위치로 나눈다. 실행 명령은 M0에서 `package.json` 스크립트가 생기면 AGENTS.md에 적는다.
+A 8절 전략을 파일 위치로 나눈다. 실행 명령은 M0에서 `package.json` 스크립트가 생기면 AGENTS.md에 적는다. 골든 파일은 `UPDATE_GOLDEN=1 npx vitest run`으로만 갱신하고 플래그 없이 재실행해 비교를 통과시킨다.
 
 | 대상 | 종류 | 위치 | 근거 목록 |
 |---|---|---|---|
