@@ -26,6 +26,7 @@ import {
   serverSyncState
 } from '../../src/lib/server/db/schema.js';
 import { nextServerSeq } from '../../src/lib/server/db/seq.js';
+import { SYNC_PROTOCOL } from '../../src/lib/shared/limits.js';
 import type { NoteTypeDefinition } from '../../src/lib/shared/types.js';
 
 export { TEST_PASSWORD };
@@ -338,35 +339,38 @@ export async function waitForLocalCopy(page: Page): Promise<void> {
 /** First pull also sends `epoch`; empty epoch is rejected by the pull schema. */
 export async function primeServerEpoch(page: Page, epoch: string): Promise<void> {
   await waitForDimsDb(page);
-  await page.evaluate(async (value) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('dims');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('sync_state', 'readwrite');
-      const store = tx.objectStore('sync_state');
-      const read = store.get('singleton');
-      read.onsuccess = () => {
-        store.put({
-          id: 'singleton',
-          device_id: '',
-          next_device_seq: 1,
-          ack_seq: 0,
-          last_server_seq: 0,
-          last_backup_at: null,
-          clock_offset_ms: 0,
-          protocol: 2,
-          ...(read.result ?? {}),
-          server_epoch: value
-        });
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  }, epoch);
+  await page.evaluate(
+    async ({ value, protocol }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('dims');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('sync_state', 'readwrite');
+        const store = tx.objectStore('sync_state');
+        const read = store.get('singleton');
+        read.onsuccess = () => {
+          store.put({
+            id: 'singleton',
+            device_id: '',
+            next_device_seq: 1,
+            ack_seq: 0,
+            last_server_seq: 0,
+            last_backup_at: null,
+            clock_offset_ms: 0,
+            protocol,
+            ...(read.result ?? {}),
+            server_epoch: value
+          });
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    },
+    { value: epoch, protocol: SYNC_PROTOCOL }
+  );
 }
 
 export async function waitForDimsDb(page: Page): Promise<void> {
@@ -382,30 +386,33 @@ export async function waitForDimsDb(page: Page): Promise<void> {
 
 export async function seedLocalDevice(page: Page, deviceId: string): Promise<void> {
   await waitForDimsDb(page);
-  await page.evaluate(async (id) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('dims');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('sync_state', 'readwrite');
-      tx.objectStore('sync_state').put({
-        id: 'singleton',
-        device_id: id,
-        next_device_seq: 1,
-        ack_seq: 0,
-        last_server_seq: 0,
-        server_epoch: '',
-        last_backup_at: null,
-        clock_offset_ms: 0,
-        protocol: 2
+  await page.evaluate(
+    async ({ id, protocol }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('dims');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
       });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  }, deviceId);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('sync_state', 'readwrite');
+        tx.objectStore('sync_state').put({
+          id: 'singleton',
+          device_id: id,
+          next_device_seq: 1,
+          ack_seq: 0,
+          last_server_seq: 0,
+          server_epoch: '',
+          last_backup_at: null,
+          clock_offset_ms: 0,
+          protocol
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    },
+    { id: deviceId, protocol: SYNC_PROTOCOL }
+  );
 }
 
 export async function login(page: Page, password = TEST_PASSWORD): Promise<void> {
@@ -423,7 +430,7 @@ export async function login(page: Page, password = TEST_PASSWORD): Promise<void>
 export async function prepareLogin(page: Page): Promise<void> {
   await page.goto('/login');
   await waitForDimsDb(page);
-  await page.evaluate(async () => {
+  await page.evaluate(async (protocol) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('dims');
       request.onsuccess = () => resolve(request.result);
@@ -441,7 +448,7 @@ export async function prepareLogin(page: Page): Promise<void> {
           last_server_seq: 0,
           last_backup_at: null,
           clock_offset_ms: 0,
-          protocol: 2
+          protocol
         };
         if (!row.device_id) {
           store.put({ ...row, device_id: `e2e-${crypto.randomUUID()}` });
@@ -451,7 +458,7 @@ export async function prepareLogin(page: Page): Promise<void> {
       tx.onerror = () => reject(tx.error);
     });
     db.close();
-  });
+  }, SYNC_PROTOCOL);
   await primeServerEpoch(page, await serverEpoch());
 }
 

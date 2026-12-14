@@ -71,6 +71,17 @@ describe('sync pull scenarios (F 8절, server side)', () => {
     expectDomainError(() => pull(db, { protocol: 999 }), 'upgrade_required');
   });
 
+  it('rejects previous protocol 2 with 426 (protocol 3)', () => {
+    const db = setup();
+    let thrown: unknown;
+    try {
+      pull(db, { protocol: 2 });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toMatchObject({ code: 'upgrade_required', status: 426 });
+  });
+
   it('paginates at 2,000 rows and only counts on the last page (F 8.17)', () => {
     const db = setup();
     const startSeq = 100_000;

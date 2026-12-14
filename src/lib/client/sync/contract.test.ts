@@ -178,6 +178,8 @@ describe('client op payloads vs server wire zod (F 3~4절)', () => {
       ops: wireOps
     };
 
+    expect(request.protocol).toBe(SYNC_PROTOCOL);
+    expect(SYNC_PROTOCOL).toBe(3);
     const requestParsed = pushRequestSchema.safeParse(request);
     if (!requestParsed.success) {
       throw new Error(`push request failed zod: ${requestParsed.error.message}`);

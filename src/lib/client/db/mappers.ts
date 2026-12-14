@@ -6,6 +6,7 @@ import type {
   StudyNote,
   StudySettings
 } from '../../core/study/types.js';
+import { SYNC_PROTOCOL } from '../../shared/limits.js';
 import type {
   CardRow,
   DeckRow,
@@ -24,7 +25,7 @@ export const INITIAL_SYNC_STATE: SyncStateRow = {
   server_epoch: '',
   last_backup_at: null,
   clock_offset_ms: 0,
-  protocol: 2
+  protocol: SYNC_PROTOCOL
 };
 
 export function toStudySettings(row: SettingsRow): StudySettings {

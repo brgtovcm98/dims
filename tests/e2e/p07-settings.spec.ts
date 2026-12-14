@@ -18,6 +18,7 @@ import {
   withDb
 } from './helpers';
 import { SESSION_COOKIE } from '../../src/lib/server/auth/session.js';
+import { SYNC_PROTOCOL } from '../../src/lib/shared/limits.js';
 import {
   session as sessionTable,
   settings as settingsTable
@@ -339,12 +340,15 @@ test('P07 settings: revokes another device, refuses current-device revoke button
   const cookie = `${SESSION_COOKIE}=${other.token}`;
   const pushResponse = await request.post(`${BASE_URL}/api/v1/sync/push`, {
     headers: { cookie, origin: BASE_URL, 'content-type': 'application/json' },
-    data: { protocol: 2, device_id: other.deviceId, ack_seq: 0, ops: [] }
+    data: { protocol: SYNC_PROTOCOL, device_id: other.deviceId, ack_seq: 0, ops: [] }
   });
   expect(pushResponse.status()).toBe(403);
-  const pullResponse = await request.get(`${BASE_URL}/api/v1/sync/pull?protocol=2&since=0`, {
-    headers: { cookie, origin: BASE_URL }
-  });
+  const pullResponse = await request.get(
+    `${BASE_URL}/api/v1/sync/pull?protocol=${SYNC_PROTOCOL}&since=0`,
+    {
+      headers: { cookie, origin: BASE_URL }
+    }
+  );
   expect(pullResponse.status()).toBe(403);
 
   const selfRevoke = await request.post(`${BASE_URL}/api/v1/devices/${current.deviceId}/revoke`, {
