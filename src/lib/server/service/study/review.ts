@@ -3,7 +3,7 @@ import type { Grade } from 'ts-fsrs';
 import { uuidv7 } from '../../../core/ids/uuidv7.js';
 import { replayCard } from '../../../core/scheduler/replay.js';
 import { nextDayStart } from '../../../core/time/day.js';
-import { planUndo, MAX_UNDO_STREAK } from '../../../core/study/undo.js';
+import { planUndo, isEarlierThanReset, MAX_UNDO_STREAK } from '../../../core/study/undo.js';
 import { createResetLog, resetCardState } from '../../../core/study/reset.js';
 import { planReview } from '../../../core/study/review.js';
 import type { ReviewLogRecord, StudyCard } from '../../../core/study/types.js';
@@ -191,6 +191,17 @@ export function undoLastReview(
       throw new Error('no review to undo');
     }
 
+    // C 8절: a review earlier than the card's last reset cannot be undone.
+    const lastReset = tx
+      .select({ reviewTime: reviewLog.reviewTime })
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, input.cardId), eq(reviewLog.kind, 'reset')))
+      .orderBy(desc(reviewLog.reviewTime))
+      .get();
+    if (isEarlierThanReset(log, lastReset?.reviewTime ?? null)) {
+      throw new Error('already_reset');
+    }
+
     const undoSeq = nextServerSeq(tx);
     tx.insert(reviewUndo)
       .values({
@@ -235,6 +246,12 @@ export function undoLastReview(
         })
         .where(eq(card.id, unburied.id))
         .run();
+    }
+
+    // C 8절: on a deleted card the undo is only logged; the card row stays
+    // untouched (same as reviews that arrive after a delete).
+    if (cardRow.deletedAt !== null) {
+      return { card: toStudyCard(cardRow), log, unburiedCards };
     }
 
     if (!isLatest) {

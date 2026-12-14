@@ -139,7 +139,31 @@ async function putRow(db: DimsDB, entity: SyncEntity, row: Record<string, unknow
   const table = db.table(entity) as unknown as {
     put(value: unknown): Promise<unknown>;
   };
-  await table.put(row);
+  await table.put(toLocalRow(entity, row));
+}
+
+/**
+ * Server wire rows carry real booleans (drizzle `integer({ mode: 'boolean' })`
+ * columns: card `suspended`, settings `mcp_notes_as_draft`/`enable_fuzz`/
+ * `bury_siblings`), while IndexedDB rows store 0/1. Convert before storing so
+ * the local mappers (`=== 1`) keep working after a pull.
+ */
+function toLocalRow(entity: string, row: Record<string, unknown>): Record<string, unknown> {
+  if (entity === 'card' && typeof row.suspended === 'boolean') {
+    return { ...row, suspended: row.suspended ? 1 : 0 };
+  }
+  if (entity === 'settings') {
+    let out = row;
+    for (const key of ['mcp_notes_as_draft', 'enable_fuzz', 'bury_siblings'] as const) {
+      const value = row[key];
+      if (typeof value === 'boolean') {
+        if (out === row) out = { ...row };
+        out[key] = value ? 1 : 0;
+      }
+    }
+    return out;
+  }
+  return row;
 }
 
 function rowKey(entity: SyncEntity, row: Record<string, unknown>): string | null {

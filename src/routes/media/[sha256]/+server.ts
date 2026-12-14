@@ -6,10 +6,13 @@ import { openMedia } from '#lib/server/service/media/index.js';
 import type { RequestHandler } from './$types.js';
 
 export const GET: RequestHandler = async (event) => {
-  const deviceId = (event.locals as { deviceId?: unknown }).deviceId;
-  if (typeof deviceId !== 'string' || deviceId.length === 0) {
+  if (!event.locals.deviceId) {
     return fail('unauthorized', 'session required');
   }
+  if (event.locals.deviceRevoked) {
+    return fail('forbidden', 'This device was revoked');
+  }
+  const deviceId = event.locals.deviceId;
 
   try {
     const result = await openMedia(

@@ -9,6 +9,18 @@ export function assertUndoAllowed(undoCountInSession: number): void {
   }
 }
 
+/**
+ * C 8절: a review earlier than the card's last reset cannot be undone — the
+ * reset is an intentional wipe, so restoring an older snapshot must not roll
+ * it back. Callers reject with the `already_reset` reason.
+ */
+export function isEarlierThanReset(
+  target: Pick<ReviewLogRecord, 'reviewTime'>,
+  lastResetTime: number | null
+): boolean {
+  return lastResetTime !== null && target.reviewTime < lastResetTime;
+}
+
 /** Restores the card columns snapshot captured before the review. */
 export function restoreCardFromLog(card: StudyCard, log: ReviewLogRecord, now: number): StudyCard {
   if (log.kind !== 'review') {

@@ -10,7 +10,11 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { uuidv7 } from '../../../core/ids/uuidv7.js';
 import { reviewCard } from '../../../core/scheduler/review.js';
-import { restoreCardFromLog, MAX_UNDO_STREAK } from '../../../core/study/undo.js';
+import {
+  isEarlierThanReset,
+  restoreCardFromLog,
+  MAX_UNDO_STREAK
+} from '../../../core/study/undo.js';
 import { createResetLog, resetCardState } from '../../../core/study/reset.js';
 import type { ReviewLogSeed, StudyCard, StudySettings } from '../../../core/study/types.js';
 import { nextDayStart } from '../../../core/time/day.js';
@@ -103,10 +107,14 @@ function buryCards(
   ctx: SyncContext,
   settingsRow: SettingsRow,
   cardIds: readonly string[],
-  reviewedCardId: string | null
+  reviewedCardId: string | null,
+  reviewTime: number
 ): void {
   if (cardIds.length === 0) return;
-  const until = nextDayStart(ctx.now, settingsRow.timezone, settingsRow.dayStartHour);
+  // F 5절 5단: the bury horizon follows the review time, not the server
+  // receive time, so a late offline review buries siblings exactly as the
+  // device did.
+  const until = nextDayStart(reviewTime, settingsRow.timezone, settingsRow.dayStartHour);
   for (const id of new Set(cardIds)) {
     if (id === reviewedCardId) continue;
     const row = tx.select().from(card).where(eq(card.id, id)).get();
@@ -241,13 +249,13 @@ export function handleReview(
       persist: true,
       deviceId: ctx.deviceId
     });
-    buryCards(tx, ctx, settingsRow, payload.buried_card_ids, payload.card_id);
+    buryCards(tx, ctx, settingsRow, payload.buried_card_ids, payload.card_id, payload.review_time);
     return { status: 'applied' };
   }
 
   insertLog(tx, ctx, deviceSeq, createdLog);
   updateCardFromResult(tx, ctx, resultCard);
-  buryCards(tx, ctx, settingsRow, payload.buried_card_ids, payload.card_id);
+  buryCards(tx, ctx, settingsRow, payload.buried_card_ids, payload.card_id, payload.review_time);
   return { status: 'applied' };
 }
 
@@ -266,6 +274,12 @@ export function handleReset(
   const before = toStudyCard(cardRow);
   const reviewTime = payload.review_time ?? ctx.now;
   const resetLogId = insertLog(tx, ctx, deviceSeq, createResetLog(before, reviewTime, study));
+
+  // C 8절: on a deleted card the reset is only logged (same as reviews that
+  // arrive after a delete); schedule columns are untouched.
+  if (cardRow.deletedAt !== null) {
+    return { status: 'applied' };
+  }
 
   // A reset that arrives late does not erase reviews that happened after it.
   const undone = undoneReviewIds(tx, payload.card_id);
@@ -335,6 +349,17 @@ export function handleUndo(
     return { status: 'rejected', reason: 'already_undone' };
   }
 
+  // C 8절: a review earlier than the card's last reset cannot be undone.
+  const lastReset = tx
+    .select({ reviewTime: reviewLog.reviewTime })
+    .from(reviewLog)
+    .where(and(eq(reviewLog.cardId, payload.card_id), eq(reviewLog.kind, 'reset')))
+    .orderBy(desc(reviewLog.reviewTime))
+    .get();
+  if (isEarlierThanReset(target, lastReset?.reviewTime ?? null)) {
+    return { status: 'rejected', reason: 'already_reset' };
+  }
+
   const seq = nextServerSeq(tx);
   tx.insert(reviewUndo)
     .values({
@@ -362,6 +387,12 @@ export function handleUndo(
       })
       .where(eq(card.id, id))
       .run();
+  }
+
+  // C 8절: on a deleted card the undo is only logged (same as reviews that
+  // arrive after a delete); the card row itself stays untouched.
+  if (cardRow.deletedAt !== null) {
+    return { status: 'applied' };
   }
 
   const isLatest = !logs.some(

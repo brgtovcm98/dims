@@ -21,26 +21,33 @@ export async function buildQueueForTarget(
   const settingsRow = await getSettings(db);
   if (!settingsRow) throw new Error('settings row is missing');
   const settings = toStudySettings(settingsRow);
-  const [deckRows, noteRows, cardRows, logRows] = await Promise.all([
+  const [deckRows, noteRows, cardRows, logRows, undoRows] = await Promise.all([
     db.deck.toArray(),
     db.note.toArray(),
     db.card.toArray(),
     db.review_log
       .where('review_time')
       .aboveOrEqual(dayStart(options.now, settings.timezone, settings.dayStartHour))
-      .toArray()
+      .toArray(),
+    db.review_undo.toArray()
   ]);
+
+  // C 8절: undone reviews do not count against the daily limits, matching the
+  // server queue (`service/study/queue.ts`).
+  const undoneIds = new Set(undoRows.map((row) => row.review_id));
 
   return buildQueue({
     cards: cardRows.map(toStudyCard),
     notes: noteRows.map(toStudyNote),
     decks: deckRows.map(toStudyDeck),
     settings,
-    logsToday: logRows.map((row) => ({
-      cardId: row.card_id,
-      kind: row.kind,
-      stateBefore: row.state_before
-    })),
+    logsToday: logRows
+      .filter((row) => !undoneIds.has(row.id))
+      .map((row) => ({
+        cardId: row.card_id,
+        kind: row.kind,
+        stateBefore: row.state_before
+      })),
     now: options.now,
     seed: options.seed,
     target: options.target

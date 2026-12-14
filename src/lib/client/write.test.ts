@@ -198,4 +198,46 @@ describe('note and study actions', () => {
     await buryCardsLocally(store, { cardIds: [other.id], now: NOW + 6 });
     expect((await db.card.get(other.id))?.buried_until).not.toBeNull();
   });
+
+  it('refuses to undo a review older than the last reset (C 8절)', async () => {
+    await createBasicNote();
+    const card = (await db.card.where('note_id').equals('note-1').first())!;
+    await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 100,
+      now: NOW + 10
+    });
+    await resetCardLocally(store, { cardId: card.id, now: NOW + 20 });
+
+    await expect(undoLastReviewLocally(store, { cardId: card.id, now: NOW + 30 })).rejects.toThrow(
+      'already_reset'
+    );
+    expect(await db.review_undo.count()).toBe(0);
+    expect((await db.outbox.toArray()).some((op) => op.kind === 'undo')).toBe(false);
+  });
+
+  it('logs an undo on a deleted card without changing it (C 8절)', async () => {
+    await createBasicNote();
+    const card = (await db.card.where('note_id').equals('note-1').first())!;
+    await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 100,
+      now: NOW + 10
+    });
+
+    // Soft-deleted card (equivalent of the note-delete cascade).
+    await db.card.put({ ...card, deleted_at: NOW + 15, updated_at: NOW + 15 });
+    const before = (await db.card.get(card.id))!;
+
+    await undoLastReviewLocally(store, { cardId: card.id, now: NOW + 20 });
+    expect(await db.review_undo.count()).toBe(1);
+    expect((await db.outbox.toArray()).some((op) => op.kind === 'undo')).toBe(true);
+
+    const after = (await db.card.get(card.id))!;
+    expect(after.state).toBe(before.state);
+    expect(after.due_at).toBe(before.due_at);
+    expect(after.updated_at).toBe(before.updated_at);
+  });
 });

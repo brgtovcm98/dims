@@ -16,6 +16,7 @@ import {
 import { pushSync } from './push.js';
 import { toStudyCard, toStudySettings } from '../study/mappers.js';
 import { reviewCard } from '../../../core/scheduler/review.js';
+import { nextDayStart } from '../../../core/time/day.js';
 import type { SyncOp } from '../../../shared/schema/sync.js';
 import { SYNC_PROTOCOL } from '../../../shared/limits.js';
 import { nextTestSeq } from '../study/testing.js';
@@ -742,5 +743,110 @@ describe('sync push scenarios (F 8절, server side)', () => {
     const discarded = await push(db, 'device-3', []);
     expect(discarded.results).toEqual([]);
     expect(db.db.select({ value: count() }).from(reviewLog).get()?.value).toBe(before);
+  });
+
+  it('buries siblings from the review time, not the receive time (F 5절 5단)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' })]);
+    await push(db, 'device-1', [
+      noteOp(nextSeq(), {
+        id: 'note-1',
+        deckId: 'deck-1',
+        fields: { text: '{{c1::a}} {{c2::b}}' },
+        notetype: 'cloze'
+      })
+    ]);
+    const cards = db.db.select().from(card).where(eq(card.noteId, 'note-1')).all();
+    expect(cards).toHaveLength(2);
+    const target = cards.find((row) => row.cardOrd === 1)!;
+    const sibling = cards.find((row) => row.cardOrd === 2)!;
+
+    // Reviewed at 03:00 UTC — before the 04:00 day start — and pushed at
+    // 10:00. The bury horizon must follow the review time like the device.
+    const reviewTime = Date.parse('2026-05-01T03:00:00.000Z');
+    const response = await push(db, 'device-1', [
+      reviewOp(nextSeq(), target, {
+        rating: Rating.Good,
+        reviewTime,
+        buriedCardIds: [sibling.id]
+      })
+    ]);
+    expect(response.results[0].status).toBe('applied');
+
+    const expected = nextDayStart(reviewTime, 'UTC', 4);
+    expect(expected).toBeLessThan(nextDayStart(SYNC_NOW, 'UTC', 4));
+    expect(cardRowOf(db, sibling.id).buriedUntil).toBe(expected);
+  });
+
+  it('rejects an undo of a review older than the last reset (C 8절)', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+    const cardRow = db.db.select().from(card).all()[0];
+
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), cardRow, { rating: Rating.Good, reviewTime: SYNC_NOW + 60_000 })
+    ]);
+    await push(db, 'device-1', [resetOp(nextSeq(), cardRow.id, SYNC_NOW + 120_000)]);
+
+    const reviewRow = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, cardRow.id), eq(reviewLog.kind, 'review')))
+      .get();
+    if (!reviewRow) throw new Error('review log missing');
+
+    const response = await push(db, 'device-1', [
+      undoOp(nextSeq(), cardRow.id, { reviewId: reviewRow.id, createdAt: SYNC_NOW + 180_000 })
+    ]);
+    expect(response.results[0].status).toBe('rejected');
+    expect(response.results[0].reason).toBe('already_reset');
+    expect(db.db.select({ value: count() }).from(reviewUndo).get()?.value).toBe(0);
+  });
+
+  it('logs an undo and a reset on a deleted card without changing it (C 8절)', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+    const cardRow = db.db.select().from(card).all()[0];
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), cardRow, { rating: Rating.Good, reviewTime: SYNC_NOW + 60_000 })
+    ]);
+    await push(db, 'device-1', [deleteNoteOp(nextSeq(), 'note-1', SYNC_NOW + 70_000)]);
+    const before = cardRowOf(db, cardRow.id);
+    expect(before.deletedAt).not.toBeNull();
+
+    const reviewRow = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, cardRow.id), eq(reviewLog.kind, 'review')))
+      .get();
+    if (!reviewRow) throw new Error('review log missing');
+
+    const undoResponse = await push(db, 'device-1', [
+      undoOp(nextSeq(), cardRow.id, { reviewId: reviewRow.id, createdAt: SYNC_NOW + 80_000 })
+    ]);
+    expect(undoResponse.results[0].status).toBe('applied');
+    expect(db.db.select({ value: count() }).from(reviewUndo).get()?.value).toBe(1);
+    const afterUndo = cardRowOf(db, cardRow.id);
+    expect(afterUndo.state).toBe(before.state);
+    expect(afterUndo.dueAt).toBe(before.dueAt);
+    expect(afterUndo.updatedAt).toBe(before.updatedAt);
+
+    const resetResponse = await push(db, 'device-1', [
+      resetOp(nextSeq(), cardRow.id, SYNC_NOW + 90_000)
+    ]);
+    expect(resetResponse.results[0].status).toBe('applied');
+    expect(
+      db.db
+        .select({ value: count() })
+        .from(reviewLog)
+        .where(and(eq(reviewLog.cardId, cardRow.id), eq(reviewLog.kind, 'reset')))
+        .get()?.value
+    ).toBe(1);
+    const afterReset = cardRowOf(db, cardRow.id);
+    expect(afterReset.state).toBe(afterUndo.state);
+    expect(afterReset.dueAt).toBe(afterUndo.dueAt);
+    expect(afterReset.updatedAt).toBe(afterUndo.updatedAt);
   });
 });

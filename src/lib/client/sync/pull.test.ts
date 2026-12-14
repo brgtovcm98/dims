@@ -8,6 +8,7 @@ import { saveNoteLocally } from '../write/actions/note.js';
 import { reviewCardLocally } from '../write/actions/review.js';
 import { applyPullPage } from './pull.js';
 import { getSyncState } from './state.js';
+import { toStudyCard, toStudySettings } from '../db/mappers.js';
 import type { PullPage } from './protocol.js';
 
 const NOW = 1_700_000_000_000;
@@ -158,5 +159,36 @@ describe('applyPullPage', () => {
     expect((await db.note.get('note-1'))?.sort_text).toBe(local.sort_text);
     expect((await getSyncState(db)).server_epoch).toBe('epoch-1');
     expect((await getSyncState(db)).last_backup_at).toBe(123);
+  });
+
+  it('converts server wire booleans into local 0/1 rows (F 8.15)', async () => {
+    await addNote();
+    const before = (await db.card.where('note_id').equals('note-1').first())!;
+    const settingsBefore = (await db.settings.get('singleton'))!;
+
+    // Server rows: drizzle `integer({ mode: 'boolean' })` columns arrive as
+    // real booleans on the wire.
+    const serverCard = { ...before, suspended: true, server_seq: 50, updated_at: NOW - 1000 };
+    const serverSettings = {
+      ...settingsBefore,
+      enable_fuzz: false,
+      mcp_notes_as_draft: false,
+      bury_siblings: true,
+      server_seq: 51,
+      updated_at: NOW - 1000
+    };
+
+    await applyPullPage(db, page({ card: [serverCard], settings: [serverSettings] }));
+
+    const card = (await db.card.get(before.id))!;
+    expect(card.suspended).toBe(1);
+    const settings = (await db.settings.get('singleton'))!;
+    expect(settings.enable_fuzz).toBe(0);
+    expect(settings.mcp_notes_as_draft).toBe(0);
+    expect(settings.bury_siblings).toBe(1);
+    // The mappers keep reading the local rows correctly after the pull.
+    expect(toStudyCard(card).suspended).toBe(true);
+    expect(toStudySettings(settings).enableFuzz).toBe(false);
+    expect(toStudySettings(settings).burySiblings).toBe(true);
   });
 });
