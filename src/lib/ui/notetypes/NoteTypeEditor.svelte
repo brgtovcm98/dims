@@ -19,6 +19,7 @@
   import type { FieldKind, NoteTypeDefinition, NoteTypeField } from '../../shared/types.js';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import TextField from '../components/TextField.svelte';
+  import BlockTemplateEditor from '../note-types/BlockTemplateEditor.svelte';
   import { getRuntime } from '../runtime.js';
   import {
     buildBlankDefinition,
@@ -458,22 +459,32 @@
     {/if}
 
     {#if activeTab === 'templates'}
-      <section class="dims-card placeholder" aria-label="카드 템플릿">
-        <h2>카드 템플릿</h2>
-        <p>카드 템플릿 편집은 다음 단계에서 제공됩니다.</p>
-        <p class="muted">
-          현재 템플릿 {draft.templates.length}개와 유형 CSS는 저장할 때 그대로 보존됩니다.
-        </p>
-        {#if draft.templates.length > 0}
-          <ul class="template-list">
-            {#each draft.templates as template (template.id)}
-              <li>
-                <span class="template-name">{templateLabel(template)}</span>
-                <span class="pill soft">{template.mode === 'blocks' ? '블록' : 'HTML/CSS'}</span>
-              </li>
+      <section class="dims-card templates-panel" aria-label="카드 템플릿">
+        <div class="templates-toolbar">
+          <div>
+            <h2>카드 템플릿</h2>
+            <p class="muted small">
+              방향별로 필드를 앞면·뒷면에 배치하고 텍스트 스타일을 정합니다. 저장하지 않은 변경은 새
+              버전 저장 확인창에 반영됩니다.
+            </p>
+          </div>
+        </div>
+        {#if validationErrors.length > 0 && showErrors}
+          <ul class="error-list" role="alert">
+            {#each validationErrors as message, index (index)}
+              <li>{message}</li>
             {/each}
           </ul>
         {/if}
+        <BlockTemplateEditor
+          definition={draft}
+          readonly={readOnly}
+          onChange={(next) => {
+            if (readOnly) return;
+            touch();
+            draft = next;
+          }}
+        />
       </section>
     {:else}
       <section class="fields-panel" aria-label="필드 관리">
@@ -768,12 +779,6 @@
     font-weight: 600;
   }
 
-  .pill.soft {
-    color: var(--dims-ink-muted);
-    background: var(--dims-soft);
-    border: 1px solid var(--dims-border);
-  }
-
   .primary,
   .secondary {
     display: inline-flex;
@@ -945,28 +950,18 @@
     color: var(--dims-danger);
   }
 
-  .placeholder {
+  .templates-panel {
     display: grid;
-    gap: var(--dims-space-1);
+    gap: var(--dims-space-2);
     padding: var(--dims-space-3);
   }
 
-  .template-list {
-    list-style: none;
-    margin: var(--dims-space-1) 0 0;
-    padding: 0;
-    display: grid;
-    gap: 6px;
-  }
-
-  .template-list li {
+  .templates-toolbar {
     display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-  }
-
-  .template-name {
-    font-weight: 600;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--dims-space-2);
+    flex-wrap: wrap;
   }
 
   .dialog-field {

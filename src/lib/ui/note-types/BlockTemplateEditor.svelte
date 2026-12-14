@@ -349,6 +349,28 @@
               oninput={handleRenameTemplate}
             />
           </label>
+          <div class="mode-field">
+            <span class="field-label">템플릿 방식</span>
+            <div class="mode-switch" role="group" aria-label="템플릿 방식">
+              <button
+                type="button"
+                class:active={activeTemplate.mode === 'blocks'}
+                aria-pressed={activeTemplate.mode === 'blocks'}
+                disabled
+              >
+                블록
+              </button>
+              <button
+                type="button"
+                class:active={activeTemplate.mode === 'html'}
+                aria-pressed={activeTemplate.mode === 'html'}
+                disabled
+                title="HTML/CSS 편집은 다음 단계에서 제공됩니다"
+              >
+                HTML/CSS <span class="soon">다음 단계</span>
+              </button>
+            </div>
+          </div>
           <div class="template-actions">
             <Button variant="secondary" disabled={readonly} onclick={handleDuplicateTemplate}>
               복제
@@ -755,6 +777,58 @@
   .template-actions {
     display: flex;
     gap: var(--dims-space-1);
+  }
+
+  .mode-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    color: var(--dims-ink-muted);
+  }
+
+  .mode-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
+  }
+
+  .mode-switch button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: var(--dims-field-compact-h);
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    cursor: default;
+  }
+
+  .mode-switch button.active {
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+  }
+
+  .mode-switch button:not(.active) {
+    opacity: 0.65;
+  }
+
+  .soon {
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--dims-active);
+    font-size: 10px;
+    font-weight: 500;
   }
 
   .field-row {
