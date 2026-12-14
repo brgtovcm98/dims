@@ -310,6 +310,40 @@ describe('study service', () => {
     expect(cardRow(db, 'card-2')?.buriedUntil).not.toBeNull();
   });
 
+  it('replays instead of restoring when an older review is undone by id (C 8절)', () => {
+    const db = setup();
+    insertNote(db.db, { id: 'note-1', deckId: 'deck-1' });
+    insertCard(db.db, { id: 'card-1', noteId: 'note-1', deckId: 'deck-1' });
+
+    recordReview(context(db, TEST_NOW, 1), {
+      cardId: 'card-1',
+      rating: Rating.Good,
+      durationMs: 500
+    });
+    const firstLog = db.db.select().from(reviewLog).where(eq(reviewLog.cardId, 'card-1')).get();
+    if (!firstLog) throw new Error('first log missing');
+
+    recordReview(context(db, TEST_NOW + 60_000, 2), {
+      cardId: 'card-1',
+      rating: Rating.Easy,
+      durationMs: 500
+    });
+
+    undoLastReview(context(db, TEST_NOW + 120_000, 3), {
+      cardId: 'card-1',
+      reviewId: firstLog.id
+    });
+
+    const afterUndo = cardRow(db, 'card-1');
+    // The snapshot of the first review would reset reps to 0; replaying the
+    // remaining second review keeps its row: reps 1 and its review time.
+    expect(afterUndo?.reps).toBe(1);
+    expect(afterUndo?.lastReviewAt).toBe(TEST_NOW + 60_000);
+    expect(
+      db.db.select().from(reviewUndo).where(eq(reviewUndo.reviewId, firstLog.id)).get()
+    ).toBeDefined();
+  });
+
   it('serves a group queue across decks', () => {
     const db = setup();
     insertDeck(db.db, { id: 'deck-2', groupName: null });
