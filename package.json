@@ -38,6 +38,8 @@
     "@sveltejs/adapter-node": "6.0.7",
     "@sveltejs/kit": "3.5.2",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/svelte": "5.4.2",
     "@types/better-sqlite3": "9.6.0",
     "@types/jsdom": "30.0.0",
     "@types/node": "26.6.12",

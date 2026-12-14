@@ -1,0 +1,64 @@
+<script lang="ts">
+  /** 16px line icons from the design system ("Icon/Default/*"). */
+  type IconName =
+    | 'home'
+    | 'plus'
+    | 'notes'
+    | 'settings'
+    | 'chevron'
+    | 'pencil'
+    | 'trash'
+    | 'undo'
+    | 'bury'
+    | 'suspend'
+    | 'more'
+    | 'help'
+    | 'lock'
+    | 'close'
+    | 'check'
+    | 'back'
+    | 'sync'
+    | 'clock'
+    | 'external';
+
+  let { name, size = 16, label }: { name: IconName; size?: number; label?: string } = $props();
+
+  const paths: Record<IconName, string> = {
+    home: 'M3 11.5 12 4l9 7.5M5 10v10h14V10',
+    plus: 'M12 5v14M5 12h14',
+    notes: 'M6 3h9l3 3v15H6zM14 3v4h4M9 12h6M9 16h6',
+    settings:
+      'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z',
+    chevron: 'm8 10 4 4 4-4',
+    pencil: 'M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4',
+    trash: 'M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6',
+    undo: 'M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12',
+    bury: 'M5 12h14M12 5v14',
+    suspend: 'M8 5v14M16 5v14',
+    more: 'M6 12h.01M12 12h.01M18 12h.01',
+    help: 'M9.5 9a2.5 2.5 0 1 1 4 2c-.9.7-1.5 1.2-1.5 2.5M12 17h.01',
+    lock: 'M6 10h12v10H6zM9 10V7a3 3 0 0 1 6 0v3',
+    close: 'M6 6l12 12M18 6 6 18',
+    check: 'm5 12 5 5L20 7',
+    back: 'M19 12H5M11 6l-6 6 6 6',
+    sync: 'M20 7v5h-5M4 17v-5h5M6.5 9a7 7 0 0 1 11.5-2L20 12M4 12l2 5a7 7 0 0 0 11.5-2',
+    clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2',
+    external: 'M14 4h6v6M20 4l-9 9M19 14v5H5V5h5'
+  };
+</script>
+
+<svg
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.7"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden={label ? undefined : 'true'}
+  aria-label={label}
+  role={label ? 'img' : undefined}
+>
+  <path d={paths[name]} />
+</svg>
