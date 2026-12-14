@@ -21,7 +21,7 @@ import {
   type DeviceItem,
   type RevokeOutcome
 } from './api.js';
-import { localDeviceName } from './model.js';
+import { localDeviceName, type PersistedStorageState } from './model.js';
 
 export interface FailedMediaItem {
   sha256: string;
@@ -40,7 +40,12 @@ export class SettingsState {
   );
   pendingChanges = $state(0);
   pendingMedia = $state(0);
+  mediaCacheBytes = $state(0);
   failedMedia = $state<FailedMediaItem[]>([]);
+  storageEstimateSupported = $state(true);
+  storageUsageBytes = $state<number | null>(null);
+  storageQuotaBytes = $state<number | null>(null);
+  persistedStorage = $state<PersistedStorageState>('unknown');
   clockOffsetMs = $state(0);
   lastSyncedAt = $state<number | null>(null);
   countMismatch = $state<SyncStatus['countMismatch']>(null);
@@ -60,14 +65,9 @@ export class SettingsState {
   start(): void {
     if (this.unsubscribe) return;
     void this.reload(true);
-    this.unsubscribe = getRuntime().bus.subscribe((message) => {
-      if (
-        message.tables.some((table) =>
-          ['settings', 'outbox', 'media_cache', 'sync_state'].includes(table)
-        )
-      ) {
-        void this.reload();
-      }
+    void this.refreshStorage();
+    this.unsubscribe = getRuntime().bus.subscribe(() => {
+      void this.reload();
     });
   }
 
@@ -95,6 +95,7 @@ export class SettingsState {
       this.row = row ?? null;
       this.pendingChanges = pending;
       this.pendingMedia = mediaRows.filter((item) => item.uploaded === 0).length;
+      this.mediaCacheBytes = mediaRows.reduce((total, item) => total + item.size, 0);
       this.failedMedia = mediaRows
         .filter((item) => item.upload_error !== null)
         .map((item) => ({ sha256: item.sha256, error: item.upload_error ?? '업로드 실패' }));
@@ -118,6 +119,47 @@ export class SettingsState {
     }
   }
 
+  /** Freshly reads pending outbox/media counts (D05 confirmation checks). */
+  async refreshPending(): Promise<{ changes: number; media: number }> {
+    const { db } = getRuntime();
+    const [changes, media] = await Promise.all([
+      db.outbox.count(),
+      db.media_cache.where('uploaded').equals(0).count()
+    ]);
+    this.pendingChanges = changes;
+    this.pendingMedia = media;
+    return { changes, media };
+  }
+
+  private async refreshStorage(): Promise<void> {
+    const storage = typeof navigator !== 'undefined' ? navigator.storage : undefined;
+    if (!storage || typeof storage.estimate !== 'function') {
+      this.storageEstimateSupported = false;
+      this.storageUsageBytes = null;
+      this.storageQuotaBytes = null;
+    } else {
+      try {
+        const estimate = await storage.estimate();
+        this.storageEstimateSupported = true;
+        this.storageUsageBytes = estimate.usage ?? null;
+        this.storageQuotaBytes = estimate.quota ?? null;
+      } catch {
+        this.storageEstimateSupported = false;
+        this.storageUsageBytes = null;
+        this.storageQuotaBytes = null;
+      }
+    }
+    if (!storage || typeof storage.persisted !== 'function') {
+      this.persistedStorage = 'unsupported';
+      return;
+    }
+    try {
+      this.persistedStorage = (await storage.persisted()) ? 'persisted' : 'not_persisted';
+    } catch {
+      this.persistedStorage = 'unknown';
+    }
+  }
+
   async saveSettings(patch: Partial<SettingsRow>): Promise<SettingsRow | null> {
     if (Object.keys(patch).length === 0) return null;
     const row = await upsertSettingsLocally(getRuntime().store, patch);
@@ -134,6 +176,7 @@ export class SettingsState {
   async syncNow(): Promise<SyncRunResult> {
     const result = await getRuntime().engine.request('manual', { counts: true });
     await this.reload();
+    void this.refreshStorage();
     return result;
   }
 
@@ -143,15 +186,21 @@ export class SettingsState {
     runtime.engine.resume();
     const result = await runtime.engine.request('startup', { counts: true });
     await this.reload();
+    void this.refreshStorage();
     return result;
+  }
+
+  clearDevicesOffline(): void {
+    if (this.devicesLoading) this.devicesRequest += 1;
+    this.devices = [];
+    this.devicesLoaded = false;
+    this.devicesLoading = false;
+    this.devicesError = '';
   }
 
   async loadDevices(): Promise<DevicesOutcome | null> {
     if (!app.online) {
-      this.devices = [];
-      this.devicesLoaded = false;
-      this.devicesLoading = false;
-      this.devicesError = '';
+      this.clearDevicesOffline();
       return null;
     }
     const request = ++this.devicesRequest;

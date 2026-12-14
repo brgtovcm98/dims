@@ -5,6 +5,7 @@
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import StatusPill from '../components/StatusPill.svelte';
   import TextField from '../components/TextField.svelte';
+  import { MEDIA_CACHE_LIMIT_BYTES } from '#lib/client/index.js';
   import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
   import { createHttpLoginTransport } from '../auth.js';
@@ -19,10 +20,14 @@
     TIMEZONE_SUGGESTIONS,
     buildSettingsPatch,
     defaultSettingsForm,
+    formatBytes,
     formatClockOffset,
+    mergeSettingsForm,
+    persistedStorageLabel,
     settingsFormFromRow,
     settingsFormsEqual,
     shortSha,
+    storageUsageLabel,
     validateSettingsForm,
     type SettingsFieldKey,
     type SettingsForm,
@@ -36,8 +41,9 @@
 
   const settingsState = new SettingsState();
   let form = $state<SettingsForm>(defaultSettingsForm());
+  let baseline = $state<SettingsForm>(defaultSettingsForm());
+  let baselineLoaded = $state(false);
   let fieldErrors = $state<Partial<Record<SettingsFieldKey, string>>>({});
-  let syncedUpdatedAt = $state<number | null>(null);
   let showSkeleton = $state(false);
   let saving = $state(false);
 
@@ -47,9 +53,11 @@
   let resetBusy = $state(false);
   let revokeTarget = $state<DeviceItem | null>(null);
   let revokeBusy = $state(false);
+  let logoutWarningSnapshot = '0:0';
+  let resetWarningSnapshot = '0:0';
+  let tabList: HTMLDivElement | undefined = $state();
 
-  const originalForm = $derived(settingsState.row ? settingsFormFromRow(settingsState.row) : null);
-  const isDirty = $derived(originalForm !== null && !settingsFormsEqual(form, originalForm));
+  const isDirty = $derived(!settingsFormsEqual(form, baseline));
   const warnings = $derived(validateSettingsForm(form).warnings);
   const needsLogoutWarning = $derived(
     settingsState.pendingChanges > 0 || settingsState.pendingMedia > 0
@@ -59,21 +67,32 @@
   $effect(() => {
     const row = settingsState.row;
     if (!row) return;
-    if (syncedUpdatedAt === null) {
-      form = settingsFormFromRow(row);
-      syncedUpdatedAt = row.updated_at;
+    const incoming = settingsFormFromRow(row);
+    if (!baselineLoaded) {
+      form = incoming;
+      baseline = incoming;
+      baselineLoaded = true;
       return;
     }
-    if (row.updated_at !== syncedUpdatedAt && !isDirty) {
-      form = settingsFormFromRow(row);
-      syncedUpdatedAt = row.updated_at;
-    }
+    if (settingsFormsEqual(incoming, baseline)) return;
+    form = mergeSettingsForm(form, baseline, incoming);
+    baseline = incoming;
   });
 
   $effect(() => {
+    if (tab !== 'devices') return;
+    if (!app.online) {
+      if (
+        settingsState.devices.length > 0 ||
+        settingsState.devicesLoaded ||
+        settingsState.devicesLoading ||
+        settingsState.devicesError
+      ) {
+        settingsState.clearDevicesOffline();
+      }
+      return;
+    }
     if (
-      tab === 'devices' &&
-      app.online &&
       !settingsState.devicesLoading &&
       !settingsState.devicesLoaded &&
       !settingsState.devicesError
@@ -100,10 +119,7 @@
       app.toast('입력값을 확인하세요.');
       return;
     }
-    const patch = buildSettingsPatch(settingsState.row, form);
-    // Theme is applied and saved immediately by the theme control (app.setTheme)
-    // so it is not part of the form-save patch.
-    delete patch.theme;
+    const patch = buildSettingsPatch(baseline, form);
     if (Object.keys(patch).length === 0) {
       app.toast('변경된 설정이 없습니다.');
       return;
@@ -112,8 +128,10 @@
     try {
       const saved = await settingsState.saveSettings(patch);
       if (saved) {
-        form = settingsFormFromRow(saved);
-        syncedUpdatedAt = saved.updated_at;
+        const next = settingsFormFromRow(saved);
+        form = next;
+        baseline = next;
+        baselineLoaded = true;
       }
       app.toast('설정을 저장했습니다.');
     } catch (cause) {
@@ -126,8 +144,6 @@
   async function changeTheme(theme: ThemePreference): Promise<void> {
     try {
       await settingsState.setTheme(theme);
-      form = { ...form, theme };
-      syncedUpdatedAt = settingsState.row?.updated_at ?? syncedUpdatedAt;
     } catch (cause) {
       app.toast(cause instanceof Error ? cause.message : '테마를 변경하지 못했습니다.');
     }
@@ -144,10 +160,40 @@
     else app.toast('동기화하지 못했습니다.');
   }
 
+  function pendingSignature(pending: { changes: number; media: number }): string {
+    return `${pending.changes}:${pending.media}`;
+  }
+
+  async function openLogout(): Promise<void> {
+    try {
+      const pending = await settingsState.refreshPending();
+      logoutWarningSnapshot = pendingSignature(pending);
+      logoutOpen = true;
+    } catch (cause) {
+      app.toast(cause instanceof Error ? cause.message : '로그아웃 확인을 열지 못했습니다.');
+    }
+  }
+
+  async function openReset(): Promise<void> {
+    try {
+      const pending = await settingsState.refreshPending();
+      resetWarningSnapshot = pendingSignature(pending);
+      resetOpen = true;
+    } catch (cause) {
+      app.toast(cause instanceof Error ? cause.message : '초기화 확인을 열지 못했습니다.');
+    }
+  }
+
   async function confirmLogout(): Promise<void> {
     if (logoutBusy) return;
     logoutBusy = true;
     try {
+      const pending = await settingsState.refreshPending();
+      const signature = pendingSignature(pending);
+      if ((pending.changes > 0 || pending.media > 0) && signature !== logoutWarningSnapshot) {
+        logoutWarningSnapshot = signature;
+        return;
+      }
       const transport = createHttpLoginTransport();
       await finishLogout({
         db: getRuntime().db,
@@ -157,9 +203,10 @@
         navigate: (path) => window.location.assign(path)
       });
     } catch (cause) {
-      logoutBusy = false;
       logoutOpen = false;
       app.toast(cause instanceof Error ? cause.message : '로그아웃하지 못했습니다.');
+    } finally {
+      logoutBusy = false;
     }
   }
 
@@ -167,6 +214,12 @@
     if (resetBusy) return;
     resetBusy = true;
     try {
+      const pending = await settingsState.refreshPending();
+      const signature = pendingSignature(pending);
+      if ((pending.changes > 0 || pending.media > 0) && signature !== resetWarningSnapshot) {
+        resetWarningSnapshot = signature;
+        return;
+      }
       const result = await settingsState.resetDevice();
       resetOpen = false;
       if (result.state === 'idle') app.toast('이 기기를 초기화하고 서버와 다시 동기화했습니다.');
@@ -178,6 +231,26 @@
     } finally {
       resetBusy = false;
     }
+  }
+
+  function onTabKeydown(event: KeyboardEvent, index: number): void {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+    } else if (event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % SETTINGS_TABS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = SETTINGS_TABS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = SETTINGS_TABS[nextIndex];
+    if (!nextTab) return;
+    ontabchange(nextTab.id);
+    const buttons = tabList?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    buttons?.[nextIndex]?.focus();
   }
 
   async function confirmRevoke(): Promise<void> {
@@ -212,28 +285,25 @@
     <p class="muted sub">일반·학습 설정과 이 기기의 동기화 상태를 관리합니다.</p>
   </header>
 
-  <div class="tabs" role="tablist" aria-label="설정 섹션">
-    {#each SETTINGS_TABS as item (item.id)}
+  <div class="tabs" role="tablist" aria-label="설정 섹션" bind:this={tabList}>
+    {#each SETTINGS_TABS as item, index (item.id)}
       <button
         type="button"
         role="tab"
         id={`settings-tab-${item.id}`}
         aria-selected={tab === item.id}
-        aria-controls={`settings-panel-${item.id}`}
+        aria-controls="settings-panel"
+        tabindex={tab === item.id ? 0 : -1}
         class:active={tab === item.id}
         onclick={() => ontabchange(item.id)}
+        onkeydown={(event) => onTabKeydown(event, index)}
       >
         {item.label}
       </button>
     {/each}
   </div>
 
-  <div
-    id={`settings-panel-${tab}`}
-    class="panel"
-    role="tabpanel"
-    aria-labelledby={`settings-tab-${tab}`}
-  >
+  <div id="settings-panel" class="panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`}>
     {#if showSkeleton && settingsState.loading && !settingsState.loadedAt}
       <div class="skeleton-block skeleton" aria-hidden="true"></div>
     {:else if settingsState.error && !settingsState.row}
@@ -410,7 +480,7 @@
               <h2>로그아웃</h2>
               <p class="muted small">이 기기의 로컬 사본을 삭제하고 로그인 화면으로 이동합니다.</p>
             </div>
-            <Button variant="secondary" onclick={() => (logoutOpen = true)}>로그아웃</Button>
+            <Button variant="secondary" onclick={() => void openLogout()}>로그아웃</Button>
           </section>
         </form>
       {/if}
@@ -459,6 +529,28 @@
               <dt>시계 오차</dt>
               <dd>{formatClockOffset(settingsState.clockOffsetMs)}</dd>
             </div>
+            <div class="row">
+              <dt>저장소 사용량</dt>
+              <dd>
+                {storageUsageLabel(
+                  settingsState.storageEstimateSupported,
+                  settingsState.storageUsageBytes,
+                  settingsState.storageQuotaBytes
+                )}
+              </dd>
+            </div>
+            <div class="row">
+              <dt>지속 저장</dt>
+              <dd>{persistedStorageLabel(settingsState.persistedStorage)}</dd>
+            </div>
+            <div class="row">
+              <dt>미디어 캐시 상한</dt>
+              <dd>
+                {formatBytes(MEDIA_CACHE_LIMIT_BYTES)} · 현재 {formatBytes(
+                  settingsState.mediaCacheBytes
+                )}
+              </dd>
+            </div>
           </dl>
 
           {#if settingsState.failedMedia.length > 0}
@@ -499,7 +591,7 @@
             >
               지금 동기화
             </Button>
-            <Button variant="secondary" disabled={!app.online} onclick={() => (resetOpen = true)}>
+            <Button variant="secondary" disabled={!app.online} onclick={() => void openReset()}>
               이 기기 초기화
             </Button>
           </div>
@@ -548,7 +640,13 @@
                     </div>
                   </div>
                   {#if !device.current && device.revokedAt === null}
-                    <Button variant="reject" onclick={() => (revokeTarget = device)}>폐기</Button>
+                    <Button
+                      variant="reject"
+                      ariaLabel={`${device.name} 폐기`}
+                      onclick={() => (revokeTarget = device)}
+                    >
+                      폐기
+                    </Button>
                   {/if}
                 </li>
               {/each}

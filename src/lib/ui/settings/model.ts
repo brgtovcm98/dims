@@ -79,14 +79,9 @@ export const TIMEZONE_SUGGESTIONS = [
   'Europe/Berlin'
 ] as const;
 
-export const DAILY_LIMIT_MAX = 99_999;
-export const MAXIMUM_INTERVAL_MAX = 36_500;
-export const LEECH_THRESHOLD_MAX = 9_999;
-
 export interface SettingsForm {
   timezone: string;
   dayStartHour: number;
-  theme: ThemePreference;
   frequency: RetentionLevelId;
   newPerDay: string;
   reviewsPerDay: string;
@@ -107,15 +102,10 @@ export interface SettingsValidation {
   warnings: string[];
 }
 
-function isTheme(value: string): value is ThemePreference {
-  return value === 'system' || value === 'light' || value === 'dark';
-}
-
 export function settingsFormsEqual(left: SettingsForm, right: SettingsForm): boolean {
   return (
     left.timezone === right.timezone &&
     left.dayStartHour === right.dayStartHour &&
-    left.theme === right.theme &&
     left.frequency === right.frequency &&
     left.newPerDay === right.newPerDay &&
     left.reviewsPerDay === right.reviewsPerDay &&
@@ -134,7 +124,6 @@ export function settingsFormFromRow(row: SettingsRow): SettingsForm {
   return {
     timezone: row.timezone,
     dayStartHour: row.day_start_hour,
-    theme: isTheme(row.theme) ? row.theme : 'system',
     frequency: frequencyFromRetention(row.desired_retention),
     newPerDay: String(row.new_per_day),
     reviewsPerDay: String(row.reviews_per_day),
@@ -153,6 +142,51 @@ export function defaultSettingsForm(): SettingsForm {
   return settingsFormFromRow(defaultSettingsRow(0));
 }
 
+/** Merges external row changes into fields the user has not edited since the baseline. */
+export function mergeSettingsForm(
+  current: SettingsForm,
+  baseline: SettingsForm,
+  incoming: SettingsForm
+): SettingsForm {
+  return {
+    timezone: current.timezone === baseline.timezone ? incoming.timezone : current.timezone,
+    dayStartHour:
+      current.dayStartHour === baseline.dayStartHour ? incoming.dayStartHour : current.dayStartHour,
+    frequency: current.frequency === baseline.frequency ? incoming.frequency : current.frequency,
+    newPerDay: current.newPerDay === baseline.newPerDay ? incoming.newPerDay : current.newPerDay,
+    reviewsPerDay:
+      current.reviewsPerDay === baseline.reviewsPerDay
+        ? incoming.reviewsPerDay
+        : current.reviewsPerDay,
+    learningSteps:
+      current.learningSteps === baseline.learningSteps
+        ? incoming.learningSteps
+        : current.learningSteps,
+    relearningSteps:
+      current.relearningSteps === baseline.relearningSteps
+        ? incoming.relearningSteps
+        : current.relearningSteps,
+    maximumInterval:
+      current.maximumInterval === baseline.maximumInterval
+        ? incoming.maximumInterval
+        : current.maximumInterval,
+    enableFuzz:
+      current.enableFuzz === baseline.enableFuzz ? incoming.enableFuzz : current.enableFuzz,
+    burySiblings:
+      current.burySiblings === baseline.burySiblings ? incoming.burySiblings : current.burySiblings,
+    leechThreshold:
+      current.leechThreshold === baseline.leechThreshold
+        ? incoming.leechThreshold
+        : current.leechThreshold,
+    leechAction:
+      current.leechAction === baseline.leechAction ? incoming.leechAction : current.leechAction,
+    mcpNotesAsDraft:
+      current.mcpNotesAsDraft === baseline.mcpNotesAsDraft
+        ? incoming.mcpNotesAsDraft
+        : current.mcpNotesAsDraft
+  };
+}
+
 export function isValidTimezone(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed) return false;
@@ -164,11 +198,11 @@ export function isValidTimezone(value: string): boolean {
   }
 }
 
-function parseIntegerInRange(value: string, min: number, max: number): number | null {
+function parseInteger(value: string): number | null {
   const trimmed = value.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
+  if (!/^-?\d+$/.test(trimmed)) return null;
   const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) return null;
+  if (!Number.isInteger(parsed)) return null;
   return parsed;
 }
 
@@ -217,35 +251,34 @@ export function validateSettingsForm(form: SettingsForm): SettingsValidation {
     errors.dayStartHour = '하루 시작 시각은 0~23시 사이여야 합니다.';
   }
 
-  if (parseIntegerInRange(form.newPerDay, 0, DAILY_LIMIT_MAX) === null) {
-    errors.newPerDay = `0~${DAILY_LIMIT_MAX} 사이의 정수로 입력하세요.`;
+  if (parseInteger(form.newPerDay) === null) {
+    errors.newPerDay = '정수로 입력하세요.';
   }
-  if (parseIntegerInRange(form.reviewsPerDay, 0, DAILY_LIMIT_MAX) === null) {
-    errors.reviewsPerDay = `0~${DAILY_LIMIT_MAX} 사이의 정수로 입력하세요.`;
+  if (parseInteger(form.reviewsPerDay) === null) {
+    errors.reviewsPerDay = '정수로 입력하세요.';
   }
 
   for (const key of ['learningSteps', 'relearningSteps'] as const) {
     try {
-      parseSteps(form[key]);
+      if (parseSteps(form[key]).length === 0) {
+        errors[key] = '단계를 하나 이상 입력하세요.';
+      }
     } catch {
       errors[key] = "단계는 '1m 10m'처럼 m/h/d 단위(예: 10m, 1h, 1d)로 입력하세요.";
     }
   }
 
-  if (parseIntegerInRange(form.maximumInterval, 1, MAXIMUM_INTERVAL_MAX) === null) {
-    errors.maximumInterval = `1~${MAXIMUM_INTERVAL_MAX} 사이의 정수로 입력하세요.`;
+  if (parseInteger(form.maximumInterval) === null) {
+    errors.maximumInterval = '정수로 입력하세요.';
   }
-  if (parseIntegerInRange(form.leechThreshold, 1, LEECH_THRESHOLD_MAX) === null) {
-    errors.leechThreshold = `1~${LEECH_THRESHOLD_MAX} 사이의 정수로 입력하세요.`;
+  if (parseInteger(form.leechThreshold) === null) {
+    errors.leechThreshold = '정수로 입력하세요.';
   }
   if (!LEECH_ACTIONS.some((action) => action.id === form.leechAction)) {
     errors.leechAction = '거머리 동작을 선택하세요.';
   }
   if (!RETENTION_LEVELS.some((level) => level.id === form.frequency)) {
     errors.frequency = '복습 빈도를 선택하세요.';
-  }
-  if (!isTheme(form.theme)) {
-    errors.theme = '화면 테마를 선택하세요.';
   }
 
   if (hasLongStep(form.learningSteps)) {
@@ -262,49 +295,57 @@ export function validateSettingsForm(form: SettingsForm): SettingsValidation {
   return { errors, warnings };
 }
 
-/** Builds the `upsertSettingsLocally` patch from only the changed fields. */
-export function buildSettingsPatch(row: SettingsRow, form: SettingsForm): Partial<SettingsRow> {
+/** Builds the `upsertSettingsLocally` patch from fields the user changed from the baseline. */
+export function buildSettingsPatch(
+  baseline: SettingsForm,
+  form: SettingsForm
+): Partial<SettingsRow> {
   const patch: Partial<SettingsRow> = {};
 
   const timezone = form.timezone.trim();
-  if (timezone !== row.timezone) patch.timezone = timezone;
-  if (form.dayStartHour !== row.day_start_hour) patch.day_start_hour = form.dayStartHour;
-  if (form.theme !== row.theme) patch.theme = form.theme;
+  if (timezone !== baseline.timezone.trim()) patch.timezone = timezone;
+  if (form.dayStartHour !== baseline.dayStartHour) patch.day_start_hour = form.dayStartHour;
 
-  const retention = retentionFromFrequency(form.frequency);
-  if (retention !== row.desired_retention) patch.desired_retention = retention;
+  if (form.frequency !== baseline.frequency) {
+    patch.desired_retention = retentionFromFrequency(form.frequency);
+  }
 
-  const newPerDay = parseIntegerInRange(form.newPerDay, 0, DAILY_LIMIT_MAX);
-  if (newPerDay !== null && newPerDay !== row.new_per_day) patch.new_per_day = newPerDay;
-  const reviewsPerDay = parseIntegerInRange(form.reviewsPerDay, 0, DAILY_LIMIT_MAX);
-  if (reviewsPerDay !== null && reviewsPerDay !== row.reviews_per_day) {
+  const newPerDay = parseInteger(form.newPerDay);
+  if (newPerDay !== null && newPerDay !== parseInteger(baseline.newPerDay)) {
+    patch.new_per_day = newPerDay;
+  }
+  const reviewsPerDay = parseInteger(form.reviewsPerDay);
+  if (reviewsPerDay !== null && reviewsPerDay !== parseInteger(baseline.reviewsPerDay)) {
     patch.reviews_per_day = reviewsPerDay;
   }
 
   const learningSteps = normalizeSteps(form.learningSteps);
-  if (learningSteps !== row.learning_steps) patch.learning_steps = learningSteps;
+  if (learningSteps !== normalizeSteps(baseline.learningSteps)) {
+    patch.learning_steps = learningSteps;
+  }
   const relearningSteps = normalizeSteps(form.relearningSteps);
-  if (relearningSteps !== row.relearning_steps) patch.relearning_steps = relearningSteps;
+  if (relearningSteps !== normalizeSteps(baseline.relearningSteps)) {
+    patch.relearning_steps = relearningSteps;
+  }
 
-  const maximumInterval = parseIntegerInRange(form.maximumInterval, 1, MAXIMUM_INTERVAL_MAX);
-  if (maximumInterval !== null && maximumInterval !== row.maximum_interval) {
+  const maximumInterval = parseInteger(form.maximumInterval);
+  if (maximumInterval !== null && maximumInterval !== parseInteger(baseline.maximumInterval)) {
     patch.maximum_interval = maximumInterval;
   }
 
   const enableFuzz = form.enableFuzz ? 1 : 0;
-  if (enableFuzz !== row.enable_fuzz) patch.enable_fuzz = enableFuzz;
+  if (form.enableFuzz !== baseline.enableFuzz) patch.enable_fuzz = enableFuzz;
   const burySiblings = form.burySiblings ? 1 : 0;
-  if (burySiblings !== row.bury_siblings) patch.bury_siblings = burySiblings;
+  if (form.burySiblings !== baseline.burySiblings) patch.bury_siblings = burySiblings;
 
-  const leechThreshold = parseIntegerInRange(form.leechThreshold, 1, LEECH_THRESHOLD_MAX);
-  if (leechThreshold !== null && leechThreshold !== row.leech_threshold) {
+  const leechThreshold = parseInteger(form.leechThreshold);
+  if (leechThreshold !== null && leechThreshold !== parseInteger(baseline.leechThreshold)) {
     patch.leech_threshold = leechThreshold;
   }
-  if (form.leechAction !== row.leech_action) patch.leech_action = form.leechAction;
+  if (form.leechAction !== baseline.leechAction) patch.leech_action = form.leechAction;
 
-  const mcpNotesAsDraft = form.mcpNotesAsDraft ? 1 : 0;
-  if (mcpNotesAsDraft !== row.mcp_notes_as_draft) {
-    patch.mcp_notes_as_draft = mcpNotesAsDraft;
+  if (form.mcpNotesAsDraft !== baseline.mcpNotesAsDraft) {
+    patch.mcp_notes_as_draft = form.mcpNotesAsDraft ? 1 : 0;
   }
 
   return patch;
@@ -345,4 +386,45 @@ export function formatClockOffset(ms: number): string {
 
 export function shortSha(sha256: string): string {
   return sha256.length > 10 ? `${sha256.slice(0, 10)}…` : sha256;
+}
+
+export type PersistedStorageState = 'persisted' | 'not_persisted' | 'unsupported' | 'unknown';
+
+export function formatBytes(bytes: number | null): string {
+  if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return '확인할 수 없음';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
+  let value = bytes;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+  if (unitIndex === 0) return `${Math.round(value)}B`;
+  const rounded =
+    value >= 10 || Number.isInteger(value) ? Math.round(value) : Number(value.toFixed(1));
+  return `${rounded}${units[unitIndex]}`;
+}
+
+export function persistedStorageLabel(state: PersistedStorageState): string {
+  switch (state) {
+    case 'persisted':
+      return '지속 저장 사용 중';
+    case 'not_persisted':
+      return '지속 저장 미요청';
+    case 'unsupported':
+      return '지원하지 않음';
+    default:
+      return '확인 중';
+  }
+}
+
+export function storageUsageLabel(
+  supported: boolean,
+  usageBytes: number | null,
+  quotaBytes: number | null
+): string {
+  if (!supported || usageBytes === null) return '지원하지 않음';
+  const used = formatBytes(usageBytes);
+  if (quotaBytes === null) return used;
+  return `${used} / ${formatBytes(quotaBytes)}`;
 }
