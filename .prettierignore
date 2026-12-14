@@ -1,0 +1,13 @@
+node_modules/
+.svelte-kit/
+build/
+coverage/
+data/
+drizzle/
+test-results/
+playwright-report/
+blob-report/
+package-lock.json
+docs/
+AGENTS.md
+CLAUDE.md
