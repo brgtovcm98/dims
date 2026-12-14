@@ -14,13 +14,10 @@ import { defineConfig } from '@playwright/test';
 
 const port = Number(process.env.E2E_PORT ?? 4173);
 const baseURL = `http://127.0.0.1:${port}`;
-const webServerCommand = process.env.E2E_WEB_SERVER_COMMAND ?? 'node build';
 
 // 이 config는 worker에서도 다시 평가될 수 있다. 그때 새 임시 디렉터리를 만들면
 // 테스트가 서버와 다른 경로를 검사하므로, 이미 정해진 임시 경로는 그대로 쓴다.
-const dataDir = resolve(
-  process.env.E2E_DATA_DIR ?? mkdtempSync(join(tmpdir(), 'dims-e2e-')),
-);
+const dataDir = resolve(process.env.E2E_DATA_DIR ?? mkdtempSync(join(tmpdir(), 'dims-e2e-')));
 if (dataDir === resolve('/data') || !dataDir.startsWith(resolve(tmpdir()) + sep)) {
   throw new Error(`E2E DATA_DIR must be a temp directory, got ${dataDir}`);
 }
@@ -34,28 +31,21 @@ export default defineConfig({
   retries: 0,
   workers: process.env.CI ? 2 : undefined,
   reporter: process.env.CI
-    ? [
-        ['list'],
-        ['github'],
-        ['html', { open: 'never', outputFolder: 'playwright-report' }],
-      ]
-    : [
-        ['list'],
-        ['html', { open: 'never', outputFolder: 'playwright-report' }],
-      ],
+    ? [['list'], ['github'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
+    : [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   use: {
     baseURL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: 'retain-on-failure'
   },
   projects: [
     {
       name: 'desktop-chromium',
       use: {
         browserName: 'chromium',
-        viewport: { width: 1280, height: 800 },
-      },
+        viewport: { width: 1280, height: 800 }
+      }
     },
     {
       name: 'phone-chromium',
@@ -64,12 +54,12 @@ export default defineConfig({
         viewport: { width: 360, height: 800 },
         screen: { width: 360, height: 800 },
         hasTouch: true,
-        isMobile: true,
-      },
-    },
+        isMobile: true
+      }
+    }
   ],
   webServer: {
-    command: webServerCommand,
+    command: 'node build',
     url: `${baseURL}/healthz`,
     timeout: 120_000,
     // 기존 서버에 붙지 않는다. 이 실행이 띄운 임시 DATA_DIR 서버만 검증한다.
@@ -78,7 +68,7 @@ export default defineConfig({
       PORT: String(port),
       HOST: '127.0.0.1',
       ORIGIN: baseURL,
-      DATA_DIR: dataDir,
-    },
-  },
+      DATA_DIR: dataDir
+    }
+  }
 });

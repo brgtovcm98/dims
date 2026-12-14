@@ -17,8 +17,7 @@ import { expect, test } from '@playwright/test';
  */
 
 // `printf 'dims-m0' | shasum -a 256`
-const EXPECTED_DIMS_M0_SHA256 =
-  '262f91efd65485dedff95ba90a9e9bdafb34492b4d397674e9bd701c92d736ee';
+const EXPECTED_DIMS_M0_SHA256 = '262f91efd65485dedff95ba90a9e9bdafb34492b4d397674e9bd701c92d736ee';
 
 test('server uses an isolated temporary data directory', async ({ request }) => {
   const health = await request.get('/healthz');
@@ -31,19 +30,17 @@ test('server uses an isolated temporary data directory', async ({ request }) => 
   }
 
   const resolved = resolve(dataDir);
-  expect(resolved, 'E2E must never open the production /data directory').not.toBe(
-    resolve('/data'),
-  );
+  expect(resolved, 'E2E must never open the production /data directory').not.toBe(resolve('/data'));
   expect(resolved.startsWith(resolve(tmpdir()) + sep)).toBe(true);
   expect(
     existsSync(join(resolved, 'srs.db')),
-    'the server must create srs.db inside the temporary DATA_DIR',
+    'the server must create srs.db inside the temporary DATA_DIR'
   ).toBe(true);
 });
 
 test('local routes navigate client-side after the network is blocked', async ({
   page,
-  context,
+  context
 }) => {
   await test.step('pre-visit both local routes while online', async () => {
     const probe = await page.goto('/m0');
@@ -60,28 +57,34 @@ test('local routes navigate client-side after the network is blocked', async ({
   await test.step('localhost crypto.subtle matches the dims-m0 digest', async () => {
     await page.goto('/m0');
     await expect(page.getByTestId('crypto-status')).toHaveText('ok');
-    await expect(page.getByTestId('crypto-digest')).toHaveText(
-      EXPECTED_DIMS_M0_SHA256,
-    );
+    await expect(page.getByTestId('crypto-digest')).toHaveText(EXPECTED_DIMS_M0_SHA256);
   });
 
   await test.step('block the network and navigate /m0 -> /m0/next', async () => {
     await page.goto('/m0');
     await page.evaluate(() => {
-      (window as Window & { __dimsE2eNoReload?: string }).__dimsE2eNoReload =
-        'client-navigation';
+      (window as Window & { __dimsE2eNoReload?: string }).__dimsE2eNoReload = 'client-navigation';
     });
 
     await context.setOffline(true);
+    const networkReachable = await page.evaluate(async () => {
+      try {
+        await fetch('/healthz', { cache: 'no-store' });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    expect(networkReachable).toBe(false);
 
     await page.getByTestId('m0-next-link').click();
     await expect(page).toHaveURL(/\/m0\/next$/);
     await expect(page.getByTestId('m0-next-title')).toHaveText('Second local route');
     expect(
       await page.evaluate(
-        () => (window as Window & { __dimsE2eNoReload?: string }).__dimsE2eNoReload,
+        () => (window as Window & { __dimsE2eNoReload?: string }).__dimsE2eNoReload
       ),
-      'navigating to /m0/next must not reload the document while offline',
+      'navigating to /m0/next must not reload the document while offline'
     ).toBe('client-navigation');
   });
 
@@ -91,9 +94,9 @@ test('local routes navigate client-side after the network is blocked', async ({
     await expect(page.getByTestId('m0-title')).toHaveText('Dims M0 local probe');
     expect(
       await page.evaluate(
-        () => (window as Window & { __dimsE2eNoReload?: string }).__dimsE2eNoReload,
+        () => (window as Window & { __dimsE2eNoReload?: string }).__dimsE2eNoReload
       ),
-      'navigating back to /m0 must not reload the document while offline',
+      'navigating back to /m0 must not reload the document while offline'
     ).toBe('client-navigation');
   });
 });

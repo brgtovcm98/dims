@@ -4,8 +4,7 @@ Dims는 FSRS 기반의 1인용 간격 반복(SRS) 학습 웹 앱입니다(Svelte
 
 ## 현재 상태
 
-- 저장소에는 설계 문서(`docs/A`~`H`)와 구현 상세 문서(`docs/I`·`J`)만 있습니다. `package.json`, 소스 코드, 스크립트, Git 저장소는 아직 없습니다(로드맵 M0 이전).
-- 아래 "검증 기준"의 명령은 M0에서 `package.json`이 생긴 뒤 실제 스크립트 이름으로 이 문서를 갱신합니다. 그 전에는 명령을 지어내지 않습니다.
+- 저장소에는 설계 문서(`docs/A`~`H`), 구현 상세 문서(`docs/I`·`J`), M0 기반 코드와 검증 스크립트가 있습니다. 단계별 완료 여부는 `docs/A` 5절의 기준으로 판단합니다.
 
 ## 기본 원칙
 
@@ -88,7 +87,9 @@ Dims는 FSRS 기반의 1인용 간격 반복(SRS) 학습 웹 앱입니다(Svelte
 - **문서 변경 시**: 문서 간 참조(`B 문서 3절` 등), 용어, 상태 값(`draft`, `pending_delete` 등), 오류 코드·HTTP 상태(`401`/`403`/`410`/`426`), API 경로 표, 화면 번호(`P`/`D`/`C`)가 A~J 문서 사이에서 어긋나지 않는지 교차 확인합니다(I·J는 A~H와 어긋나면 A~H에 맞춥니다). 결정 사항을 바꿨다면 `docs/A` 9절 개편 기록에도 남깁니다.
 - **코드 변경 시**: 프로젝트의 실제 린트·포맷·타입 검사·빌드·단위/통합/E2E 테스트를 실행해 확인합니다. 테스트 범위는 `docs/A` 8절을 따릅니다(단위: Vitest로 `core`, 통합: 임시 SQLite로 `service`, E2E: Playwright 폰·데스크톱 뷰포트).
   - 빌드·실행: `npm run build && node build` (`docs/A` M0 완료 기준)
-  - 린트·타입 검사·테스트 명령: M0에서 `package.json` 스크립트가 정해지면 여기에 적습니다.
+  - 린트·포맷·타입 검사: `npm run lint`, `npm run format:check`, `npm run check`
+  - Vitest 단위·통합 테스트: `npm test`
+  - Playwright E2E: `npm run build`, `npx playwright install chromium`, `npm run test:e2e`
   - 각 단계의 테스트 목록은 해당 문서의 테스트 절(`docs/C` 11절, `docs/D` 6절, `docs/F` 8절 등)을 기준으로 합니다.
 - 빌드 캐시로 건너뛴 결과(예: cached, skipped)와 실제 새로 실행한 결과를 구분해 보고합니다.
 - MCP 동작은 MCP Inspector로 확인했는지, 단위 테스트로만 확인했는지 구분해 보고합니다.
