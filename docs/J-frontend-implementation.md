@@ -306,6 +306,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 | 대상 | 종류 | 근거 |
 |---|---|---|
 | `client/write`, `client/sync`의 아웃박스·재적용·복구 | 단위(Vitest)와 IndexedDB 대체 구현(A 8절, 구현 선택은 M2) | F 8절 2, 13, 14, 16, 17, 20, 22, 23 |
+| `client/sync/contract.test.ts` — 클라이언트가 만드는 각 종류의 op payload가 서버 zod(`shared/schema/sync.ts`)를 통과하는 왕복 계약 | 단위(Vitest) | F 3·4절 payload·응답 표 |
 | `CardView` 정제·Shadow DOM·CSS 격리 | 브라우저 테스트(Playwright) | D 6절 HTML/CSS 정제, G 6절 |
 | 화면 시나리오 | E2E(Playwright) 360px·1280px | H 9절 1~17 |
 | 오프라인 | Playwright 네트워크 차단 | H 9절 8, 9 |

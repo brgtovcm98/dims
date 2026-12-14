@@ -1,0 +1,92 @@
+/** Client public surface (M2 local copy, writes, sync, media). */
+export { createLocalBus, type LocalBus, type LocalDbMessage } from './bus.js';
+export { DimsDB, createDimsDB, getDimsDB } from './db/dexie.js';
+export {
+  INITIAL_SYNC_STATE,
+  cardSchedulePatch,
+  defaultSettingsRow,
+  toReviewLogRecord,
+  toStudyCard,
+  toStudyDeck,
+  toStudyNote,
+  toStudySettings
+} from './db/mappers.js';
+export * from './db/tables.js';
+export { createClientStore, type ClientStore } from './write/context.js';
+export {
+  createLocalWrite,
+  type LocalWrite,
+  type LocalWriteContext,
+  type LocalWriteOptions
+} from './write/local-write.js';
+export { reviewCardLocally, type LocalReviewInput } from './write/actions/review.js';
+export { undoLastReviewLocally } from './write/actions/undo.js';
+export { resetCardLocally } from './write/actions/reset.js';
+export { buryCardsLocally, setCardSuspendedLocally } from './write/actions/card.js';
+export { normalizeTags, saveNoteLocally, type SaveNoteInput } from './write/actions/note.js';
+export {
+  normalizeGroupName,
+  saveNoteTypeLocally,
+  setNoteStatusLocally,
+  upsertDeckLocally,
+  upsertSettingsLocally
+} from './write/actions/entities.js';
+export {
+  buildQueueForTarget,
+  collectTodayQueueMediaShas,
+  countActiveRows,
+  getSettings
+} from './repo/index.js';
+export {
+  MEDIA_CACHE_LIMIT_BYTES,
+  enforceMediaCacheLimit,
+  getMediaCacheRow,
+  markMediaUsed,
+  prefetchMedia
+} from './media/cache.js';
+export { attachMedia, MEDIA_MAX_BYTES, MEDIA_PENDING_LIMIT_BYTES } from './media/attach.js';
+export {
+  browserObjectUrls,
+  resolveMediaBlobUrl,
+  revokeMediaUrls,
+  type ObjectUrlAdapter
+} from './media/resolve.js';
+export {
+  SYNC_PROTOCOL,
+  PUSH_BATCH_SIZE,
+  type MediaUploadResponse,
+  type PullPage,
+  type PullParams,
+  type PullResponse,
+  type PushRequest,
+  type PushResponse,
+  type SyncCounts,
+  type SyncOp,
+  type SyncOpResult,
+  type SyncTable,
+  type SyncTransport,
+  type TransportResult
+} from './sync/protocol.js';
+export { createHttpTransport } from './sync/http.js';
+export { createSerialLock, navigatorLock, type SyncLock } from './sync/lock.js';
+export {
+  SyncEngine,
+  type Counts,
+  type SyncEngineOptions,
+  type SyncEngineState,
+  type SyncRunResult,
+  type SyncStatus
+} from './sync/engine.js';
+export { createSyncTriggers, type SyncTriggers, type TimerApi } from './sync/triggers.js';
+export { applyPullPage, type ApplyPullOptions, type PullApplyResult } from './sync/pull.js';
+export { pushOutbox, reconcileServerCardIds } from './sync/push.js';
+export { uploadPendingMedia } from './sync/media-upload.js';
+export { applyOutboxOpLocally } from './sync/reapply.js';
+export { getSyncState, patchSyncState } from './sync/state.js';
+export {
+  adoptPendingForNewDevice,
+  applyLoginDevice,
+  clearLocalCopy,
+  discardPendingForNewDevice,
+  type LoginDeviceResult
+} from './session.js';
