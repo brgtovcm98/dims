@@ -14,7 +14,7 @@
   import { uuidv7 } from '../../core/ids/uuidv7.js';
   import { isBuiltinNoteTypeId } from '../../core/notetype/builtins.js';
   import { renderFaces } from '../../core/render/index.js';
-  import { sanitizeHtml } from '../../core/render/sanitize.js';
+  import type { RenderMode } from '../../core/render/types.js';
   import type { BuiltinNoteTypeId } from '../../core/render/types.js';
   import { checksum } from '../../core/text/normalize.js';
   import type { NoteTypeDefinition } from '../../shared/types.js';
@@ -23,6 +23,7 @@
     emptyFields,
     fieldKind,
     insertText,
+    isRequiredField,
     mediaReference,
     missingRequiredFields,
     nestedClozeFields,
@@ -35,7 +36,7 @@
   import { attachEditorFile } from './media.js';
   import { getNoteScreenStore } from './store.js';
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
-  import CardPreview from './CardPreview.svelte';
+  import CardView from '../components/CardView.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
 
   let {
@@ -57,6 +58,8 @@
     label: string;
     front: string;
     back: string;
+    mode: RenderMode;
+    css: string;
   }
 
   const store = getNoteScreenStore();
@@ -95,7 +98,6 @@
   let confirmOpen = $state(false);
 
   let textareas: Record<string, HTMLTextAreaElement | undefined> = {};
-  let previewUrls: string[] = [];
   let fieldMediaUrls: string[] = [];
   let previewTimer: ReturnType<typeof setTimeout> | undefined;
   let previewSeq = 0;
@@ -112,7 +114,6 @@
 
   onDestroy(() => {
     if (previewTimer) clearTimeout(previewTimer);
-    revokePreviewUrls();
     revokeFieldMediaUrls();
   });
 
@@ -305,25 +306,6 @@
     fieldMediaUrls = [];
   }
 
-  function revokePreviewUrls() {
-    for (const url of previewUrls) URL.revokeObjectURL(url);
-    previewUrls = [];
-  }
-
-  async function resolveMedia(html: string, urls: string[]): Promise<string> {
-    const shas = [...html.matchAll(/\/media\/([0-9a-f]{64})/g)].map((match) => match[1]);
-    if (shas.length === 0) return html;
-    const map: Record<string, string> = {};
-    for (const sha of new Set(shas)) {
-      const cached = await store.db.media_cache.get(sha);
-      if (!cached) continue;
-      const url = URL.createObjectURL(cached.blob);
-      urls.push(url);
-      map[sha] = url;
-    }
-    return html.replace(/\/media\/([0-9a-f]{64})/g, (all, sha: string) => map[sha] ?? all);
-  }
-
   function cardLabel(input: { cardOrd: number; templateId: string | null }): string {
     if (selectedTypeId === 'reversed') {
       return input.cardOrd === 1 ? '뒤 → 앞' : '앞 → 뒤';
@@ -347,7 +329,7 @@
       return;
     }
 
-    missing = missingRequiredFields(definition, fields);
+    missing = missingRequiredFields(selectedTypeId, definition, fields);
     nested = nestedClozeFields(definition, fields);
     duplicate = null;
 
@@ -368,7 +350,6 @@
 
     if (seq !== previewSeq) return;
 
-    const localUrls: string[] = [];
     const next: PreviewCard[] = [];
     for (const card of computed) {
       const input = isBuiltinNoteTypeId(selectedTypeId)
@@ -387,23 +368,21 @@
             deckName: deckLabelValue,
             tags
           };
+      // CardView sanitizes and isolates both modes (D 4절, J 7절), so the
+      // preview renders exactly like the study screen — Shadow DOM and type
+      // CSS included.
       const rendered = renderFaces(input);
-      const front = await resolveMedia(sanitizeHtml(rendered.front, rendered.mode), localUrls);
-      const back = await resolveMedia(sanitizeHtml(rendered.back, rendered.mode), localUrls);
       next.push({
         key: card.id,
         label: cardLabel(card),
-        front,
-        back
+        front: rendered.front,
+        back: rendered.back,
+        mode: rendered.mode,
+        // Type CSS applies to custom types only (StudyScreen does the same).
+        css: isBuiltinNoteTypeId(selectedTypeId) ? '' : definition.css
       });
     }
 
-    if (seq !== previewSeq) {
-      for (const url of localUrls) URL.revokeObjectURL(url);
-      return;
-    }
-    revokePreviewUrls();
-    previewUrls = localUrls;
     activePreview = Math.min(activePreview, Math.max(next.length - 1, 0));
     previewCards = next;
   }
@@ -544,7 +523,7 @@
           <div class="field">
             <label for={`field-${field.id}`}>
               <span>{field.name}</span>
-              {#if field.required}<span class="required">필수</span>{/if}
+              {#if isRequiredField(selectedTypeId, field)}<span class="required">필수</span>{/if}
               <span class="kind">
                 {kind === 'markdown' ? 'Markdown' : kind === 'image' ? '이미지' : '오디오'}
               </span>
@@ -704,11 +683,23 @@
           <div class="faces">
             <div>
               <h3>앞면</h3>
-              <CardPreview html={previewCards[activePreview]?.front ?? ''} label="앞면 미리보기" />
+              <CardView
+                html={previewCards[activePreview]?.front ?? ''}
+                mode={previewCards[activePreview]?.mode ?? 'blocks'}
+                face="front"
+                css={previewCards[activePreview]?.css ?? ''}
+                db={store.db}
+              />
             </div>
             <div>
               <h3>뒷면</h3>
-              <CardPreview html={previewCards[activePreview]?.back ?? ''} label="뒷면 미리보기" />
+              <CardView
+                html={previewCards[activePreview]?.back ?? ''}
+                mode={previewCards[activePreview]?.mode ?? 'blocks'}
+                face="back"
+                css={previewCards[activePreview]?.css ?? ''}
+                db={store.db}
+              />
             </div>
           </div>
         {/if}

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { builtinNoteType } from '../../core/notetype/builtins.js';
+import { computeCards } from '../../core/cardgen/compute.js';
 import type { NoteTypeDefinition } from '../../shared/types.js';
 import {
   emptyFields,
   insertText,
+  isRequiredField,
   mediaReference,
   missingRequiredFields,
   nestedClozeFields,
@@ -42,11 +45,57 @@ describe('field state', () => {
   });
 
   it('reports missing required fields using the shared value judgment', () => {
-    expect(missingRequiredFields(definition, { front: 'a', back: '  ' })).toEqual(['back']);
-    expect(missingRequiredFields(definition, { front: 'a', back: '**' })).toEqual(['back']);
+    expect(missingRequiredFields('custom-1', definition, { front: 'a', back: '  ' })).toEqual([
+      'back'
+    ]);
+    expect(missingRequiredFields('custom-1', definition, { front: 'a', back: '**' })).toEqual([
+      'back'
+    ]);
     expect(
-      missingRequiredFields(definition, { front: 'a', back: '![](/media/' + 'a'.repeat(64) + ')' })
+      missingRequiredFields('custom-1', definition, {
+        front: 'a',
+        back: '![](/media/' + 'a'.repeat(64) + ')'
+      })
     ).toEqual([]);
+  });
+
+  it('gates built-in types by the B 4절 direction rules, not the definition required flags', () => {
+    const basic = builtinNoteType('basic')!.definition;
+    // `basic` with only the front filled saves (back/memo optional).
+    expect(missingRequiredFields('basic', basic, { front: 'hello', back: '' })).toEqual([]);
+    expect(missingRequiredFields('basic', basic, { front: '', back: 'world' })).toEqual(['front']);
+
+    const type = builtinNoteType('type')!.definition;
+    expect(missingRequiredFields('type', type, { front: 'q', answer: '' })).toEqual(['answer']);
+    expect(missingRequiredFields('type', type, { front: 'q', answer: 'a', memo: '' })).toEqual([]);
+
+    const cloze = builtinNoteType('cloze')!.definition;
+    expect(missingRequiredFields('cloze', cloze, { text: '', memo: 'x' })).toEqual(['text']);
+    expect(missingRequiredFields('cloze', cloze, { text: 'A {{c1::b}}' })).toEqual([]);
+
+    // `reversed`: each face only gates its own direction; the 0-card check
+    // blocks the save when both are empty.
+    const reversed = builtinNoteType('reversed')!.definition;
+    expect(missingRequiredFields('reversed', reversed, { front: 'a', back: '' })).toEqual([]);
+    expect(missingRequiredFields('reversed', reversed, { front: '', back: '' })).toEqual([]);
+  });
+
+  it('allows saving a basic note without a back side (B 4절)', async () => {
+    const basic = builtinNoteType('basic')!;
+    const fields = { front: 'hello', back: '', memo: '' };
+    expect(missingRequiredFields('basic', basic.definition, fields)).toEqual([]);
+    const cards = await computeCards(
+      { id: 'note-x', notetype: 'basic', fields },
+      { id: basic.versionId, typeId: 'basic', definition: basic.definition }
+    );
+    expect(cards).toHaveLength(1);
+  });
+
+  it('marks the 필수 badge by the same gate (built-ins by direction rule)', () => {
+    const basic = builtinNoteType('basic')!.definition;
+    expect(isRequiredField('basic', basic.fields[0]!)).toBe(true); // front
+    expect(isRequiredField('basic', basic.fields[1]!)).toBe(false); // back
+    expect(isRequiredField('custom-1', definition.fields[1]!)).toBe(true);
   });
 
   it('reports nested cloze only in markdown fields', () => {

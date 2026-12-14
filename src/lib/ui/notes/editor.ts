@@ -1,5 +1,6 @@
 /** P05 note editor helpers (H P05, D 1~4절). Pure transformations and checks. */
 import { scanCloze } from '../../core/text/cloze.js';
+import { isBuiltinNoteTypeId } from '../../core/notetype/builtins.js';
 import { normalizeTag } from '../../core/text/normalize.js';
 import { hasFieldValue } from '../../core/text/plain.js';
 import type { FieldKind, NoteTypeDefinition } from '../../shared/types.js';
@@ -36,13 +37,43 @@ export function normalizeFieldValues(
   return fields;
 }
 
+/**
+ * B 4절: built-in save gates follow the per-direction generation rules, not
+ * the definition's `required` flags (those gate custom types only). For
+ * `reversed` each face only gates its own direction, so no field is
+ * globally required — a note with a single filled face still saves one card.
+ */
+export function builtinRequiredFieldIds(typeId: string): readonly string[] {
+  switch (typeId) {
+    case 'basic':
+      return ['front'];
+    case 'type':
+      return ['front', 'answer'];
+    case 'cloze':
+      return ['text'];
+    default:
+      return [];
+  }
+}
+
 export function missingRequiredFields(
+  typeId: string,
   definition: NoteTypeDefinition,
   fields: Record<string, string>
 ): string[] {
+  if (isBuiltinNoteTypeId(typeId)) {
+    return builtinRequiredFieldIds(typeId).filter((fieldId) => !hasFieldValue(fields[fieldId]));
+  }
   return definition.fields
     .filter((field) => field.required && !hasFieldValue(fields[field.id]))
     .map((field) => field.id);
+}
+
+/** Save-gate view of a field's requiredness (drives the 필수 badge). */
+export function isRequiredField(typeId: string, field: { id: string; required: boolean }): boolean {
+  return isBuiltinNoteTypeId(typeId)
+    ? builtinRequiredFieldIds(typeId).includes(field.id)
+    : field.required;
 }
 
 /** Markdown fields whose cloze syntax is nested (D 2절 save warning). */
