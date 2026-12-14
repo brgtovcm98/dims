@@ -10,7 +10,7 @@ import { mount, tick, unmount } from 'svelte';
 import { Rating } from 'ts-fsrs';
 import { getRuntime } from '../runtime.js';
 import { seedBuiltinData } from '../../client/__fixtures__/testing.js';
-import { saveNoteTypeLocally } from '../../client/write/actions/entities.js';
+import { saveNoteTypeLocally, upsertDeckLocally } from '../../client/write/actions/entities.js';
 import { saveNoteLocally } from '../../client/write/actions/note.js';
 import { reviewCardLocally } from '../../client/write/actions/review.js';
 import { customCardId } from '../../core/ids/uuidv5.js';
@@ -197,6 +197,49 @@ describe('NoteEditor D11 version apply (P05)', () => {
       .filter((op) => op.entity === 'note')
       .at(-1)!;
     expect(noteOp.payload).toMatchObject({
+      version_id: 'v2',
+      original_version_id: 'v1'
+    });
+  });
+
+  it('persists deck and tag edits made in the editor when applying a new version', async () => {
+    const { runtime, t1Id } = await seed(v2);
+    await upsertDeckLocally(runtime.store, {
+      id: 'deck-2',
+      groupName: 'Group',
+      name: 'Deck 2',
+      now: NOW + 300
+    });
+    const target = mountEditor();
+
+    await waitFor(() => target.textContent?.includes('새 버전 적용') ?? false);
+    const deckSelect = target.querySelectorAll<HTMLSelectElement>('select')[1]!;
+    deckSelect.value = 'deck-2';
+    deckSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    const tagInput = target.querySelector<HTMLInputElement>('input[placeholder^="태그 입력"]')!;
+    tagInput.value = 'foo';
+    tagInput.dispatchEvent(new Event('input', { bubbles: true }));
+    tagInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await waitFor(() => target.textContent?.includes('foo') ?? false);
+
+    buttonByText(target, '새 버전 적용').click();
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    buttonByText(document.querySelector('.dialog') as HTMLElement, '적용').click();
+    await waitFor(async () => (await runtime.db.note.get('note-1'))?.version_id === 'v2');
+
+    const note = (await runtime.db.note.get('note-1'))!;
+    expect(note.deck_id).toBe('deck-2');
+    expect((await runtime.db.card.get(t1Id))?.deck_id).toBe('deck-2');
+    const tags = await runtime.db.note_tag.where('note_id').equals('note-1').toArray();
+    expect(tags.filter((row) => row.deleted_at === null).map((row) => row.tag)).toEqual(['foo']);
+    const ops = await runtime.db.outbox.orderBy('device_seq').toArray();
+    expect(
+      ops.some(
+        (op) => op.kind === 'upsert' && op.entity === 'note_tag' && op.entity_id === 'note-1:foo'
+      )
+    ).toBe(true);
+    expect(ops.filter((op) => op.entity === 'note').at(-1)?.payload).toMatchObject({
+      deck_id: 'deck-2',
       version_id: 'v2',
       original_version_id: 'v1'
     });

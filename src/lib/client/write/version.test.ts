@@ -6,7 +6,11 @@ import type { DimsDB } from '../db/dexie.js';
 import type { ClientStore } from './context.js';
 import { saveNoteLocally } from './actions/note.js';
 import { reviewCardLocally } from './actions/review.js';
-import { saveNoteTypeLocally, updateNoteTypeMetadataLocally } from './actions/entities.js';
+import {
+  saveNoteTypeLocally,
+  updateNoteTypeMetadataLocally,
+  upsertDeckLocally
+} from './actions/entities.js';
 import { applyNoteVersionLocally, planNoteVersionLocally } from './actions/version.js';
 import { customCardId } from '../../core/ids/uuidv5.js';
 import { notePayloadSchema, noteTypePayloadSchema } from '../../shared/schema/sync.js';
@@ -156,6 +160,61 @@ describe('D11 apply note version', () => {
       fields: { f1: 'apple', f2: '사과', f4: '' }
     });
     expect(notePayloadSchema.safeParse(noteOp.payload).success).toBe(true);
+  });
+
+  it('saves editor tag and deck changes in the same D11 transaction and outbox', async () => {
+    await seedCustomNote();
+    await upsertDeckLocally(store, {
+      id: 'deck-2',
+      groupName: 'Group',
+      name: 'Deck 2',
+      now: NOW + 50
+    });
+    await saveNoteTypeLocally(store, {
+      typeId: 'custom',
+      name: '단어',
+      definition: v2,
+      versionId: 'v2',
+      parentId: 'v1',
+      now: NOW + 200
+    });
+    const outboxBefore = await db.outbox.count();
+
+    const result = await applyNoteVersionLocally(store, {
+      noteId: 'note-1',
+      toVersionId: 'v2',
+      deckId: 'deck-2',
+      tags: ['foo', 'bar'],
+      now: NOW + 300
+    });
+
+    expect(result.note.deck_id).toBe('deck-2');
+    const cards = await db.card.where('note_id').equals('note-1').toArray();
+    expect(
+      cards.filter((card) => card.deleted_at === null).every((card) => card.deck_id === 'deck-2')
+    ).toBe(true);
+    const tags = await db.note_tag.where('note_id').equals('note-1').toArray();
+    expect(
+      tags
+        .filter((row) => row.deleted_at === null)
+        .map((row) => row.tag)
+        .sort()
+    ).toEqual(['bar', 'foo']);
+    expect(tags.find((row) => row.tag === 'english')?.deleted_at).not.toBeNull();
+
+    const addedOps = (await db.outbox.orderBy('device_seq').toArray()).slice(outboxBefore);
+    expect(addedOps.map((op) => `${op.kind}:${op.entity}:${op.entity_id}`)).toEqual([
+      'upsert:note_tag:note-1:bar',
+      'upsert:note_tag:note-1:foo',
+      'delete:note_tag:note-1:english',
+      'upsert:note:note-1'
+    ]);
+    expect(addedOps.at(-1)?.payload).toMatchObject({
+      id: 'note-1',
+      deck_id: 'deck-2',
+      version_id: 'v2',
+      original_version_id: 'v1'
+    });
   });
 
   it('blocks missing required values and lets editor-provided values satisfy them', async () => {

@@ -476,7 +476,9 @@
       const result = await applyNoteVersionLocally(store, {
         noteId: original.id,
         toVersionId: targetVersionId,
-        fields: editedFields
+        fields: editedFields,
+        deckId,
+        tags
       });
       original = result.note;
       loadedVersionId = targetVersionId;

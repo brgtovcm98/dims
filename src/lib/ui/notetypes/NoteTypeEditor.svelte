@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto, type BeforeNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { saveNoteTypeLocally } from '../../client/write/actions/entities.js';
   import type {
@@ -96,6 +96,12 @@
   } | null>(null);
 
   let leaveOpen = $state(false);
+  let pendingLeave = $state<{
+    href: string;
+    type: BeforeNavigate['type'];
+    delta?: number;
+  } | null>(null);
+  let allowLeave = false;
 
   let readOnly = $derived(builtin || archived);
   let validationErrors = $derived(draft && !readOnly ? prepareDefinitionForSave(draft).errors : []);
@@ -124,6 +130,25 @@
       event.preventDefault();
     }
   }
+
+  // H 2절: guard internal SPA navigation (sidebar, links, browser back/forward);
+  // full document unload stays on beforeunload above.
+  beforeNavigate((navigation) => {
+    if (allowLeave) {
+      allowLeave = false;
+      return;
+    }
+    if (readOnly || !dirty) return;
+    if (navigation.willUnload || navigation.type === 'leave') return;
+    navigation.cancel();
+    const target = navigation.to?.url;
+    pendingLeave = {
+      href: target ? `${target.pathname}${target.search}${target.hash}` : '',
+      type: navigation.type,
+      ...(navigation.type === 'popstate' ? { delta: navigation.delta } : {})
+    };
+    leaveOpen = true;
+  });
 
   async function load() {
     loading = true;
@@ -319,8 +344,10 @@
           parentId: null,
           now
         });
+        allowLeave = true;
         await goto(resolve('/(local)/note-types/[id]', { id: createdId }));
       } catch (cause) {
+        allowLeave = false;
         error = cause instanceof Error ? cause.message : '저장하지 못했습니다.';
       } finally {
         busy = false;
@@ -342,16 +369,16 @@
 
     const activeNotes = notes.filter((note) => note.deleted_at === null);
     const now = Date.now();
-    if (activeNotes.length === 0) {
-      await saveNewVersion(prepared.definition, uuidv7(now), typeRow.current_version_id);
-      return;
-    }
-
     const diff = diffVersions(originalDefinition, prepared.definition);
     if (!diff.changed) {
       notice = '변경 사항이 없습니다.';
       return;
     }
+    if (activeNotes.length === 0) {
+      await saveNewVersion(prepared.definition, uuidv7(now), typeRow.current_version_id);
+      return;
+    }
+
     const summary = summarizeVersionDiff(diff, originalDefinition, prepared.definition);
     const noteIds = activeNotes.map((note) => note.id);
     const cards: CardRow[] =
@@ -479,10 +506,40 @@
 
   function goBack() {
     if (!readOnly && dirty) {
+      pendingLeave = {
+        href: resolve('/(local)/note-types'),
+        type: 'goto'
+      };
       leaveOpen = true;
       return;
     }
     void goto(resolve('/(local)/note-types'));
+  }
+
+  function confirmLeave() {
+    const pending = pendingLeave;
+    pendingLeave = null;
+    leaveOpen = false;
+    if (!pending) return;
+    allowLeave = true;
+    if (pending.type === 'popstate' && pending.delta !== undefined) {
+      window.history.go(pending.delta);
+      return;
+    }
+    if (pending.href) {
+      // Dynamic target captured from beforeNavigate/back button.
+      // eslint-disable-next-line svelte/no-navigation-without-resolve
+      void goto(pending.href).catch(() => {
+        allowLeave = false;
+      });
+      return;
+    }
+    allowLeave = false;
+  }
+
+  function cancelLeave() {
+    pendingLeave = null;
+    leaveOpen = false;
   }
 </script>
 
@@ -747,6 +804,7 @@
                       <button
                         type="button"
                         class="link-button danger"
+                        aria-label={`${field.name || '필드'} 삭제`}
                         onclick={() => removeField(field)}
                       >
                         삭제
@@ -880,11 +938,8 @@
   description="저장하지 않은 변경 사항이 있습니다. 나가면 변경 내용이 사라집니다."
   confirmLabel="나가기"
   tone="danger"
-  onconfirm={() => {
-    leaveOpen = false;
-    void goto(resolve('/(local)/note-types'));
-  }}
-  oncancel={() => (leaveOpen = false)}
+  onconfirm={confirmLeave}
+  oncancel={cancelLeave}
 />
 
 <style>
