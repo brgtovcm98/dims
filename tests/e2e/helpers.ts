@@ -1,0 +1,662 @@
+/**
+ * Shared E2E helpers (docs/H 9절).
+ *
+ * The app server owns the temp `E2E_DATA_DIR`. Tests seed the same SQLite file
+ * after the webServer is ready, then either attach a seeded session cookie or
+ * walk the real login form. Nothing here touches the production `/data`.
+ */
+import { join } from 'node:path';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { computeCards, extractSortText } from '../../src/lib/core/cardgen/index.js';
+import { uuidv7 } from '../../src/lib/core/ids/uuidv7.js';
+import { builtinNoteType, type BuiltinNoteTypeId } from '../../src/lib/core/notetype/index.js';
+import { checksum, normalizeTag } from '../../src/lib/core/text/normalize.js';
+import { seedTestSession, TEST_PASSWORD } from '../../src/lib/server/auth/testing.js';
+import { SESSION_COOKIE } from '../../src/lib/server/auth/session.js';
+import { openDatabase, type AppDatabase } from '../../src/lib/server/db/client.js';
+import {
+  card,
+  deck,
+  media,
+  note,
+  noteTag,
+  noteType,
+  noteTypeVersion,
+  reviewLog,
+  serverSyncState
+} from '../../src/lib/server/db/schema.js';
+import { nextServerSeq } from '../../src/lib/server/db/seq.js';
+import type { NoteTypeDefinition } from '../../src/lib/shared/types.js';
+
+export { TEST_PASSWORD };
+
+const dataDirEnv = process.env.E2E_DATA_DIR;
+if (!dataDirEnv) {
+  throw new Error('E2E_DATA_DIR is not set by playwright.config.ts');
+}
+
+export const BASE_URL = `http://127.0.0.1:${process.env.E2E_PORT ?? 4173}`;
+export const DATA_DIR: string = dataDirEnv;
+let sequence = 0;
+
+export function unique(prefix: string): string {
+  sequence += 1;
+  return `${prefix} ${Date.now().toString(36)}-${sequence}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export async function withDb<T>(fn: (db: AppDatabase) => Promise<T> | T): Promise<T> {
+  const opened = openDatabase(join(DATA_DIR, 'srs.db'));
+  try {
+    return await fn(opened.db);
+  } finally {
+    opened.sqlite.close();
+  }
+}
+
+export interface SeedSessionOptions {
+  deviceId?: string;
+  name?: string;
+  revokedAt?: number | null;
+}
+
+export async function seedSession(options: SeedSessionOptions = {}) {
+  return withDb((db) =>
+    seedTestSession(db, {
+      deviceId: options.deviceId,
+      name: options.name ?? 'E2E device',
+      revokedAt: options.revokedAt ?? null,
+      now: Date.now()
+    })
+  );
+}
+
+export async function serverEpoch(): Promise<string> {
+  return withDb((db) => {
+    const row = db.select().from(serverSyncState).get();
+    if (!row) throw new Error('server_sync_state is not initialized');
+    return row.epoch;
+  });
+}
+
+export async function serverCounts(): Promise<{
+  notes: number;
+  cards: number;
+  media: number;
+  reviews: number;
+}> {
+  return withDb((db) => ({
+    notes: db.select().from(note).all().length,
+    cards: db.select().from(card).all().length,
+    media: db.select().from(media).all().length,
+    reviews: db.select().from(reviewLog).all().length
+  }));
+}
+
+export async function serverNoteCount(notetype: string): Promise<number> {
+  return withDb(
+    (db) =>
+      db
+        .select()
+        .from(note)
+        .all()
+        .filter((row) => row.notetype === notetype).length
+  );
+}
+
+export async function attachSession(context: BrowserContext, token: string): Promise<void> {
+  await context.addCookies([
+    {
+      name: SESSION_COOKIE,
+      value: token,
+      url: BASE_URL,
+      httpOnly: true,
+      secure: true,
+      sameSite: 'Lax'
+    }
+  ]);
+}
+
+export async function seedDeck(input: {
+  id?: string;
+  name: string;
+  groupName?: string | null;
+}): Promise<string> {
+  const id = input.id ?? uuidv7(Date.now());
+  await withDb((db) => {
+    db.transaction((tx) => {
+      tx.insert(deck)
+        .values({
+          id,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          deletedAt: null,
+          deviceId: null,
+          serverSeq: nextServerSeq(tx),
+          groupName: input.groupName ?? null,
+          name: input.name,
+          description: ''
+        })
+        .run();
+    });
+  });
+  return id;
+}
+
+export async function seedCustomType(input: {
+  name: string;
+  definition: NoteTypeDefinition;
+}): Promise<{ typeId: string; versionId: string }> {
+  const typeId = `zz-${uuidv7(Date.now())}`;
+  const versionId = uuidv7(Date.now());
+  await withDb((db) => {
+    db.transaction((tx) => {
+      tx.insert(noteType)
+        .values({
+          id: typeId,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          deletedAt: null,
+          deviceId: null,
+          serverSeq: nextServerSeq(tx),
+          name: input.name,
+          currentVersionId: versionId,
+          archivedAt: null
+        })
+        .run();
+      tx.insert(noteTypeVersion)
+        .values({
+          id: versionId,
+          typeId,
+          parentId: null,
+          definition: input.definition,
+          createdAt: Date.now(),
+          deviceId: null,
+          serverSeq: nextServerSeq(tx)
+        })
+        .run();
+    });
+  });
+  return { typeId, versionId };
+}
+
+export interface SeedNoteInput {
+  deckId: string;
+  notetype: BuiltinNoteTypeId | string;
+  fields: Record<string, string>;
+  versionId?: string;
+  definition?: NoteTypeDefinition;
+  tags?: string[];
+  status?: string;
+  cardOverrides?: Partial<{
+    state: number;
+    suspended: boolean;
+    lapses: number;
+    dueAt: number;
+  }>;
+}
+
+export async function seedNote(input: SeedNoteInput): Promise<{
+  noteId: string;
+  cardIds: string[];
+}> {
+  const builtin = input.definition === undefined ? builtinNoteType(input.notetype) : undefined;
+  const versionId = input.versionId ?? builtin?.versionId;
+  const definition = input.definition ?? builtin?.definition;
+  if (!versionId || !definition) {
+    throw new Error(`missing version/definition for ${input.notetype}`);
+  }
+
+  const noteId = uuidv7(Date.now());
+  const cards = await computeCards(
+    { id: noteId, notetype: input.notetype, fields: input.fields },
+    { id: versionId, typeId: input.notetype, definition }
+  );
+  const sortText = extractSortText(
+    { id: noteId, notetype: input.notetype, fields: input.fields },
+    { id: versionId, typeId: input.notetype, definition }
+  );
+  const noteChecksum = await checksum(sortText);
+  const now = Date.now();
+
+  await withDb((db) => {
+    db.transaction((tx) => {
+      tx.insert(note)
+        .values({
+          id: noteId,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+          deviceId: null,
+          serverSeq: nextServerSeq(tx),
+          deckId: input.deckId,
+          notetype: input.notetype,
+          versionId,
+          fields: input.fields,
+          sortText,
+          checksum: noteChecksum,
+          status: input.status ?? 'active',
+          source: 'ui',
+          sourceRef: null
+        })
+        .run();
+
+      for (const computed of cards) {
+        tx.insert(card)
+          .values({
+            id: computed.id,
+            createdAt: now,
+            updatedAt: now,
+            deletedAt: null,
+            deviceId: null,
+            serverSeq: nextServerSeq(tx),
+            noteId,
+            templateId: computed.templateId,
+            cardOrd: computed.cardOrd,
+            deckId: input.deckId,
+            state: input.cardOverrides?.state ?? 0,
+            dueAt: input.cardOverrides?.dueAt ?? now,
+            stability: null,
+            stabilityFast: null,
+            difficulty: null,
+            step: 0,
+            reps: 0,
+            lapses: input.cardOverrides?.lapses ?? 0,
+            lastReviewAt: null,
+            suspended: input.cardOverrides?.suspended ?? false,
+            buriedUntil: null,
+            modelVersion: 'FSRS-7'
+          })
+          .run();
+      }
+
+      for (const tag of new Set((input.tags ?? []).map(normalizeTag).filter(Boolean))) {
+        tx.insert(noteTag)
+          .values({
+            noteId,
+            tag,
+            createdAt: now,
+            updatedAt: now,
+            deletedAt: null,
+            deviceId: null,
+            serverSeq: nextServerSeq(tx)
+          })
+          .run();
+      }
+    });
+  });
+
+  return { noteId, cardIds: cards.map((item) => item.id) };
+}
+
+/** Seeded session + cookie + first pull. Use when the login form is not under test. */
+export async function openWithSession(
+  context: BrowserContext,
+  options: { path?: string } = {}
+): Promise<Page> {
+  const session = await seedSession();
+  await attachSession(context, session.token);
+  const page = await context.newPage();
+
+  // The (local) layout gates on the local `sync_state.device_id`, not on the
+  // session cookie. `/login` creates the Dexie schema without the gate, so we
+  // can seed the device id there and then enter the offline route group.
+  await page.goto('/login');
+  await seedLocalDevice(page, session.deviceId);
+  await primeServerEpoch(page, await serverEpoch());
+  await page.goto('/');
+  await waitForLocalCopy(page);
+  // A first load can race the initial pull; a second navigation with the
+  // cursor already persisted renders home/study against the finished copy.
+  await page.goto('/notes');
+  await page.waitForTimeout(1_500);
+  await page.goto(options.path ?? '/');
+  return page;
+}
+
+export async function waitForLocalCopy(page: Page): Promise<void> {
+  await page.waitForFunction(
+    async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('dims');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const count = await new Promise<number>((resolve, reject) => {
+        const tx = db.transaction('settings', 'readonly');
+        const request = tx.objectStore('settings').count();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      db.close();
+      return count > 0;
+    },
+    undefined,
+    { timeout: 20_000 }
+  );
+}
+
+/** First pull also sends `epoch`; empty epoch is rejected by the pull schema. */
+export async function primeServerEpoch(page: Page, epoch: string): Promise<void> {
+  await waitForDimsDb(page);
+  await page.evaluate(async (value) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('dims');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('sync_state', 'readwrite');
+      const store = tx.objectStore('sync_state');
+      const read = store.get('singleton');
+      read.onsuccess = () => {
+        store.put({
+          id: 'singleton',
+          device_id: '',
+          next_device_seq: 1,
+          ack_seq: 0,
+          last_server_seq: 0,
+          last_backup_at: null,
+          clock_offset_ms: 0,
+          protocol: 2,
+          ...(read.result ?? {}),
+          server_epoch: value
+        });
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }, epoch);
+}
+
+export async function waitForDimsDb(page: Page): Promise<void> {
+  await page.waitForFunction(
+    async () => {
+      const databases = await indexedDB.databases();
+      return databases.some((database) => database.name === 'dims');
+    },
+    undefined,
+    { timeout: 10_000 }
+  );
+}
+
+export async function seedLocalDevice(page: Page, deviceId: string): Promise<void> {
+  await waitForDimsDb(page);
+  await page.evaluate(async (id) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('dims');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('sync_state', 'readwrite');
+      tx.objectStore('sync_state').put({
+        id: 'singleton',
+        device_id: id,
+        next_device_seq: 1,
+        ack_seq: 0,
+        last_server_seq: 0,
+        server_epoch: '',
+        last_backup_at: null,
+        clock_offset_ms: 0,
+        protocol: 2
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }, deviceId);
+}
+
+export async function login(page: Page, password = TEST_PASSWORD): Promise<void> {
+  await prepareLogin(page);
+  await page.getByLabel('비밀번호').fill(password);
+  await page.getByRole('button', { name: '로그인', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 });
+}
+
+/**
+ * Prepares the local sync state for the login form. A fresh device sends
+ * `device_id: null`, which the current login schema rejects; a local pending
+ * device id keeps the request valid while the server still issues a new device.
+ */
+export async function prepareLogin(page: Page): Promise<void> {
+  await page.goto('/login');
+  await waitForDimsDb(page);
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('dims');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('sync_state', 'readwrite');
+      const store = tx.objectStore('sync_state');
+      const read = store.get('singleton');
+      read.onsuccess = () => {
+        const row = read.result ?? {
+          id: 'singleton',
+          next_device_seq: 1,
+          ack_seq: 0,
+          last_server_seq: 0,
+          last_backup_at: null,
+          clock_offset_ms: 0,
+          protocol: 2
+        };
+        if (!row.device_id) {
+          store.put({ ...row, device_id: `e2e-${crypto.randomUUID()}` });
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
+  await primeServerEpoch(page, await serverEpoch());
+}
+
+/** Waits for the first pull to deliver at least one deck row. */
+export async function waitForHome(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: '무엇을 공부할까요?' })).toBeVisible({
+    timeout: 20_000
+  });
+}
+
+export async function waitForDeck(page: Page, name: string): Promise<void> {
+  await expect(page.getByRole('link', { name })).toBeVisible({ timeout: 20_000 });
+}
+
+export async function syncNow(page: Page): Promise<void> {
+  const status = page.locator('button.status').first();
+  await expect(status).toBeVisible();
+  await status.click();
+}
+
+export async function waitForSynced(page: Page): Promise<void> {
+  const status = page.locator('button.status').first();
+  await expect(status).toBeVisible();
+  await expect.poll(async () => status.innerText(), { timeout: 20_000 }).not.toContain('미전송');
+}
+
+export function statusText(page: Page): Promise<string> {
+  return page
+    .locator('button.status')
+    .first()
+    .textContent()
+    .then((text) => text ?? '');
+}
+
+export function mediaStatusText(page: Page) {
+  return page.locator('button.status').first().innerText();
+}
+
+/** Files a Markdown field by its definition field id (P05 uses `field-<id>`). */
+export async function fillField(page: Page, fieldId: string, value: string): Promise<void> {
+  await page.locator(`#field-${fieldId}`).fill(value);
+}
+
+export async function chooseNoteType(page: Page, typeId: string): Promise<void> {
+  await page.getByLabel('노트 유형').selectOption(typeId);
+}
+
+export async function saveNote(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await page.waitForTimeout(500);
+  await expect(page.getByText('저장했습니다', { exact: false })).toBeVisible({
+    timeout: 10_000
+  });
+}
+
+export async function revealAndRate(page: Page, rating: '다시' | '어려움' | '좋음' | '쉬움') {
+  await page.getByRole('button', { name: '정답 보기', exact: true }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: new RegExp(`^${rating}`) }).click();
+}
+
+/**
+ * Rates the visible card and waits for the next front or completion. The study
+ * screen ignores ratings for 300ms after reveal, so a click can be dropped.
+ */
+export async function rateCurrent(
+  page: Page,
+  rating: '다시' | '어려움' | '좋음' | '쉬움' = '좋음'
+): Promise<void> {
+  const reveal = page.getByRole('button', { name: '정답 보기', exact: true });
+  const finished = page.getByRole('heading', { name: '오늘 학습 끝' });
+  const ratingButton = page.getByRole('button', { name: new RegExp(`^${rating}`) });
+  await expect
+    .poll(
+      async () => (await reveal.count()) + (await finished.count()) + (await ratingButton.count()),
+      { timeout: 10_000 }
+    )
+    .toBeGreaterThan(0);
+  if ((await reveal.count()) > 0) {
+    await reveal.click();
+    await page.waitForTimeout(450);
+  } else if ((await ratingButton.count()) > 0) {
+    // Navigation with a pointer can reveal the first card; honour the 300ms guard.
+    await page.waitForTimeout(450);
+  }
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await page.getByRole('button', { name: new RegExp(`^${rating}`) }).click();
+    try {
+      await expect
+        .poll(
+          async () =>
+            (await page.getByRole('button', { name: '정답 보기', exact: true }).count()) +
+            (await page.getByRole('heading', { name: '오늘 학습 끝' }).count()),
+          { timeout: 4_000 }
+        )
+        .toBeGreaterThan(0);
+      return;
+    } catch {
+      await page.waitForTimeout(450);
+    }
+  }
+  throw new Error(`rating "${rating}" did not advance the study card`);
+}
+
+export async function openMoreMenu(page: Page): Promise<void> {
+  const details = page.locator('details.more');
+  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
+    await page.locator('summary[aria-label="더보기"]').click();
+  }
+}
+
+export async function undoLast(page: Page): Promise<void> {
+  await openMoreMenu(page);
+  await page.getByRole('button', { name: '되돌리기', exact: true }).click();
+}
+
+/** Tab until the focused element matches `pattern` (keyboard-only scenario). */
+export async function tabTo(
+  page: Page,
+  pattern: RegExp,
+  options: { shift?: boolean; max?: number } = {}
+): Promise<void> {
+  const max = options.max ?? 120;
+  for (let index = 0; index < max; index += 1) {
+    await page.keyboard.press(options.shift ? 'Shift+Tab' : 'Tab');
+    const info = await page.evaluate(() => {
+      const active = document.activeElement as HTMLElement | null;
+      const labels =
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement
+          ? Array.from(active.labels ?? [])
+              .map((label) => label.textContent ?? '')
+              .join(' ')
+          : '';
+      return {
+        text: active?.textContent?.trim() ?? '',
+        aria: active?.getAttribute('aria-label') ?? '',
+        id: active?.id ?? '',
+        tag: active?.tagName ?? '',
+        href: active?.getAttribute('href') ?? '',
+        labels
+      };
+    });
+    if (
+      pattern.test(`${info.text} ${info.aria} ${info.id} ${info.tag} ${info.href} ${info.labels}`)
+    ) {
+      return;
+    }
+  }
+  throw new Error(`tabTo: could not focus ${pattern}`);
+}
+
+export async function tabToHref(
+  page: Page,
+  href: string,
+  options: { shift?: boolean; max?: number } = {}
+): Promise<void> {
+  const max = options.max ?? 120;
+  for (let index = 0; index < max; index += 1) {
+    await page.keyboard.press(options.shift ? 'Shift+Tab' : 'Tab');
+    const activeHref = await page.evaluate(
+      () => (document.activeElement as HTMLElement | null)?.getAttribute('href') ?? ''
+    );
+    if (activeHref === href) return;
+  }
+  throw new Error(`tabToHref: could not focus ${href}`);
+}
+
+export async function selectWithKeyboard(
+  page: Page,
+  labelPattern: RegExp,
+  optionText: string
+): Promise<void> {
+  await tabTo(page, labelPattern);
+  const selectedText = () =>
+    page.evaluate(
+      () =>
+        (document.activeElement as HTMLSelectElement | null)?.selectedOptions?.[0]?.textContent ??
+        ''
+    );
+
+  if ((await selectedText()).includes(optionText)) return;
+
+  await page.keyboard.type(optionText.slice(0, 12));
+  await page.waitForTimeout(100);
+  if ((await selectedText()).includes(optionText)) return;
+
+  for (let index = 0; index < 80; index += 1) {
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(20);
+    if ((await selectedText()).includes(optionText)) return;
+  }
+
+  await page.keyboard.press('End');
+  await page.waitForTimeout(50);
+  for (let index = 0; index < 80; index += 1) {
+    if ((await selectedText()).includes(optionText)) return;
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(20);
+  }
+
+  await page.keyboard.type(optionText.slice(0, 12));
+  await page.waitForTimeout(100);
+  if ((await selectedText()).includes(optionText)) return;
+  throw new Error(`selectWithKeyboard: could not select ${optionText}`);
+}
