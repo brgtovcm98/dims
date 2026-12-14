@@ -7,8 +7,9 @@ import { createClientStore, type ClientStore } from '../write/context.js';
 import { createLocalWrite } from '../write/local-write.js';
 import type { LocalBus } from '../bus.js';
 import type {
+  MediaUploadResponse,
+  PullPage,
   PullParams,
-  PullResponse,
   PushRequest,
   PushResponse,
   SyncTransport,
@@ -72,7 +73,7 @@ export interface FakeServerOptions {
   now?: () => number;
   pushStatus?: number;
   pullStatus?: number;
-  counts?: PullResponse['counts'];
+  counts?: PullPage['counts'];
   dropNextPushResponse?: boolean;
   failMedia?: boolean;
   pullStatuses?: number[];
@@ -84,7 +85,7 @@ export class FakeSyncServer implements SyncTransport {
   mediaUploads: string[] = [];
   order: string[] = [];
   applied = new Map<string, string>();
-  pages: PullResponse[] = [];
+  pages: PullPage[] = [];
   private options: FakeServerOptions;
 
   constructor(options: FakeServerOptions = {}) {
@@ -124,14 +125,14 @@ export class FakeSyncServer implements SyncTransport {
     return {
       status: 200,
       body: {
-        applied_seq: request.ops.at(-1)?.device_seq ?? request.ack_seq,
+        applied_through: request.ops.at(-1)?.device_seq ?? request.ack_seq,
         server_time: (this.options.now ?? Date.now)(),
         results
       }
     };
   }
 
-  async pull(params: PullParams): Promise<TransportResult<PullResponse>> {
+  async pull(params: PullParams): Promise<TransportResult<PullPage>> {
     this.order.push('pull');
     this.pulls.push(params);
     const queuedStatus = this.options.pullStatuses?.shift();
@@ -150,6 +151,7 @@ export class FakeSyncServer implements SyncTransport {
         epoch: 'epoch-1',
         last_backup_at: null,
         server_time: (this.options.now ?? Date.now)(),
+        next_since: 0,
         has_more: false,
         rows: {},
         counts: this.options.counts
@@ -161,13 +163,21 @@ export class FakeSyncServer implements SyncTransport {
     sha256: string;
     mime: string;
     blob: Blob;
-  }): Promise<TransportResult<{ ok: boolean; sha256?: string }>> {
+  }): Promise<TransportResult<MediaUploadResponse>> {
     this.order.push('media');
     if (this.options.failMedia) {
-      return { status: 500, body: { ok: false } };
+      return { status: 500, body: null };
     }
     this.mediaUploads.push(input.sha256);
-    return { status: 200, body: { ok: true, sha256: input.sha256 } };
+    return {
+      status: 200,
+      body: {
+        sha256: input.sha256,
+        mime: input.mime,
+        size: input.blob.size,
+        created: true
+      }
+    };
   }
 }
 

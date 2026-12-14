@@ -10,6 +10,7 @@ import { uploadPendingMedia, type MediaUploadOutcome } from './media-upload.js';
 import { pushOutbox, type PushOutcome } from './push.js';
 import { applyPullPage } from './pull.js';
 import type { SyncTransport } from './protocol.js';
+import type { SyncCounts } from '../../shared/schema/sync.js';
 import { SYNC_PROTOCOL } from './protocol.js';
 import { getSyncState } from './state.js';
 import { countActiveRows, collectTodayQueueMediaShas } from '../repo/index.js';
@@ -25,12 +26,8 @@ export type SyncEngineState =
   | 'upgrade_required'
   | 'error';
 
-export interface Counts {
-  deck: number;
-  note: number;
-  card: number;
-  note_tag: number;
-}
+/** Active-row counts compared on the last pull page (F 4절 건수 확인). */
+export type Counts = SyncCounts;
 
 export interface SyncStatus {
   state: SyncEngineState;

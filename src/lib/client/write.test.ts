@@ -187,7 +187,12 @@ describe('note and study actions', () => {
     await setCardSuspendedLocally(store, { cardId: card.id, suspended: true, now: NOW + 5 });
     expect((await db.card.get(card.id))?.suspended).toBe(1);
     const suspendOp = (await db.outbox.toArray()).find((op) => op.entity === 'card');
-    expect(suspendOp?.payload).toEqual({ suspended: true });
+    expect(suspendOp?.payload).toEqual({
+      id: card.id,
+      suspended: true,
+      buried_until: null,
+      updated_at: NOW + 5
+    });
 
     const other = (await db.card.where('note_id').equals('note-b').first())!;
     await buryCardsLocally(store, { cardIds: [other.id], now: NOW + 6 });

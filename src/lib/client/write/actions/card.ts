@@ -4,6 +4,25 @@ import { nextDayStart } from '../../../core/time/day.js';
 import { toStudyCard, toStudySettings } from '../../db/mappers.js';
 import type { ClientStore } from '../context.js';
 
+/**
+ * Card upsert wire payload (F 3절: only `suspended`/`buried_until` are
+ * mutable client columns, but the server schema also requires `id` and
+ * `updated_at` for the row-level LWW check).
+ */
+function cardUpsertPayload(input: {
+  id: string;
+  suspended: boolean;
+  buriedUntil: number | null;
+  now: number;
+}): Record<string, unknown> {
+  return {
+    id: input.id,
+    suspended: input.suspended,
+    buried_until: input.buriedUntil,
+    updated_at: input.now
+  };
+}
+
 export async function setCardSuspendedLocally(
   store: ClientStore,
   input: { cardId: string; suspended: boolean; now?: number }
@@ -20,7 +39,17 @@ export async function setCardSuspendedLocally(
       suspended: updated.suspended ? 1 : 0,
       updated_at: now
     });
-    await write.outbox('upsert', 'card', row.id, { suspended: updated.suspended });
+    await write.outbox(
+      'upsert',
+      'card',
+      row.id,
+      cardUpsertPayload({
+        id: row.id,
+        suspended: updated.suspended,
+        buriedUntil: updated.buriedUntil,
+        now
+      })
+    );
   });
 }
 
@@ -51,9 +80,17 @@ export async function buryCardsLocally(
         buried_until: card.buriedUntil,
         updated_at: now
       });
-    }
-    for (const op of plan.ops) {
-      await write.outbox(op.kind, op.entity, op.entityId, op.payload);
+      await write.outbox(
+        'upsert',
+        'card',
+        card.id,
+        cardUpsertPayload({
+          id: card.id,
+          suspended: card.suspended,
+          buriedUntil: card.buriedUntil,
+          now
+        })
+      );
     }
   });
 

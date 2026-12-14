@@ -1,48 +1,43 @@
 /**
  * Sync wire format (F 4절).
  *
- * The server side is being built in parallel; these names follow the document
- * literally (`protocol`, `device_id`, `ack_seq`, `ops`, `results`, `card_ids`,
- * `renamed_to`, `epoch`, `last_backup_at`, `has_more`, `counts`). Any mismatch
- * is listed in the task report for integration.
+ * Every type and constant comes from `shared/schema/sync.ts` and
+ * `shared/limits.ts` — the server's zod schemas are the single source of
+ * truth, so the client and the server cannot drift apart. `contract.test.ts`
+ * re-validates the payloads the client actually produces against those
+ * schemas.
  */
-import type { OutboxKind, SyncEntity } from '../db/tables.js';
+import type {
+  PullResponse,
+  PushRequest,
+  PushResponse,
+  SyncCounts,
+  SyncOp,
+  SyncOpResult,
+  SyncTable
+} from '../../shared/schema/sync.js';
+import { SYNC_PROTOCOL, SYNC_PUSH_MAX_OPS } from '../../shared/limits.js';
 
-export const SYNC_PROTOCOL = 2;
-export const PUSH_BATCH_SIZE = 500;
+export { SYNC_PROTOCOL };
+export type {
+  PullResponse,
+  PushRequest,
+  PushResponse,
+  SyncCounts,
+  SyncOp,
+  SyncOpResult,
+  SyncTable
+};
 
-export interface WireOp {
-  device_seq: number;
-  kind: OutboxKind;
-  entity: SyncEntity;
-  entity_id: string;
-  payload: Record<string, unknown>;
-  client_time: number;
-}
+/** F 4절: at most 500 operations in one push request. */
+export const PUSH_BATCH_SIZE = SYNC_PUSH_MAX_OPS;
 
-export interface PushRequest {
-  protocol: number;
-  device_id: string;
-  ack_seq: number;
-  ops: WireOp[];
-}
-
-export type PushOpStatus = 'applied' | 'duplicate' | 'conflict_resolved' | 'rejected';
-
-export interface PushOpResult {
-  device_seq: number;
-  status: PushOpStatus;
-  reason?: string;
-  /** Note upserts: the final card ids decided by the server. */
-  card_ids?: string[];
-  /** Deck name collision: the name the server stored. */
-  renamed_to?: string;
-}
-
-export interface PushResponse {
-  applied_seq: number;
-  server_time: number;
-  results: PushOpResult[];
+/**
+ * One pull page as the client stores it. The server always fills every
+ * table key, but pages stay defensible when a key is missing.
+ */
+export interface PullPage extends Omit<PullResponse, 'rows'> {
+  rows: Partial<PullResponse['rows']>;
 }
 
 export interface PullParams {
@@ -52,20 +47,12 @@ export interface PullParams {
   counts: boolean;
 }
 
-export interface PullResponse {
-  epoch: string;
-  last_backup_at: number | null;
-  server_time: number;
-  has_more: boolean;
-  /** `last_server_seq` is optional; row `server_seq` values are also scanned. */
-  last_server_seq?: number;
-  rows: Partial<Record<SyncEntity, Record<string, unknown>[]>>;
-  counts?: { deck: number; note: number; card: number; note_tag: number };
-}
-
+/** `POST /api/v1/media` response: the stored media row summary (I 5절). */
 export interface MediaUploadResponse {
-  ok: boolean;
-  sha256?: string;
+  sha256: string;
+  mime: string;
+  size: number;
+  created: boolean;
 }
 
 export interface TransportResult<T> {
@@ -75,7 +62,7 @@ export interface TransportResult<T> {
 
 export interface SyncTransport {
   push(request: PushRequest): Promise<TransportResult<PushResponse>>;
-  pull(params: PullParams): Promise<TransportResult<PullResponse>>;
+  pull(params: PullParams): Promise<TransportResult<PullPage>>;
   uploadMedia(input: {
     sha256: string;
     mime: string;

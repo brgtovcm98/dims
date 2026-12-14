@@ -8,7 +8,7 @@
 import type { DimsDB } from '../db/dexie.js';
 import type { SyncEntity } from '../db/tables.js';
 import { getSyncState } from './state.js';
-import type { PullResponse } from './protocol.js';
+import type { PullPage } from './protocol.js';
 import { applyOutboxOpLocally } from './reapply.js';
 
 const APPLY_ORDER: readonly SyncEntity[] = [
@@ -36,10 +36,12 @@ export interface PullApplyResult {
 
 export async function applyPullPage(
   db: DimsDB,
-  page: PullResponse,
+  page: PullPage,
   options: ApplyPullOptions = {}
 ): Promise<PullApplyResult> {
-  const pageVersionIds = new Set((page.rows.note_type_version ?? []).map((row) => String(row.id)));
+  const pageVersionIds = new Set(
+    (page.rows.note_type_version ?? []).map((row) => String((row as { id?: unknown }).id))
+  );
   let applied = 0;
   let inboxed = 0;
   let lastServerSeq = 0;
@@ -118,7 +120,7 @@ export async function applyPullPage(
       }
 
       const state = await getSyncState(db);
-      const nextSeq = page.last_server_seq ?? lastServerSeq;
+      const nextSeq = page.next_since ?? lastServerSeq;
       await db.sync_state.put({
         ...state,
         last_server_seq: Math.max(state.last_server_seq, nextSeq),

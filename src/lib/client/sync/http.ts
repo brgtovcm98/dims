@@ -1,7 +1,8 @@
 /** Default same-origin HTTP transport (F 4절). */
 import type {
+  MediaUploadResponse,
+  PullPage,
   PullParams,
-  PullResponse,
   PushRequest,
   PushResponse,
   SyncTransport,
@@ -32,7 +33,7 @@ export function createHttpTransport(fetchImpl: typeof fetch = fetch, baseUrl = '
       return { status: response.status, body: await readBody<PushResponse>(response) };
     },
 
-    async pull(params: PullParams): Promise<TransportResult<PullResponse>> {
+    async pull(params: PullParams): Promise<TransportResult<PullPage>> {
       const query = new URLSearchParams({
         since: String(params.since),
         epoch: params.epoch,
@@ -42,22 +43,23 @@ export function createHttpTransport(fetchImpl: typeof fetch = fetch, baseUrl = '
       const response = await fetchImpl(`${baseUrl}${BASE}/sync/pull?${query.toString()}`, {
         credentials: 'same-origin'
       });
-      return { status: response.status, body: await readBody<PullResponse>(response) };
+      return { status: response.status, body: await readBody<PullPage>(response) };
     },
 
+    // F 4절 media upload: the sha256 travels as a query parameter and the
+    // file as the raw body; the server hashes the bytes itself and sniffs
+    // the MIME type, so no form fields are needed.
     async uploadMedia(input) {
-      const form = new FormData();
-      form.set('sha256', input.sha256);
-      form.set('mime', input.mime);
-      form.set('file', input.blob, input.sha256);
-      const response = await fetchImpl(`${baseUrl}${BASE}/media`, {
+      const query = new URLSearchParams({ sha256: input.sha256 });
+      const response = await fetchImpl(`${baseUrl}${BASE}/media?${query.toString()}`, {
         method: 'POST',
         credentials: 'same-origin',
-        body: form
+        headers: { 'content-type': input.mime },
+        body: input.blob
       });
       return {
         status: response.status,
-        body: await readBody<{ ok: boolean; sha256?: string }>(response)
+        body: await readBody<MediaUploadResponse>(response)
       };
     },
 

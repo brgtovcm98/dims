@@ -86,6 +86,9 @@ export async function reviewCardLocally(
       });
     }
 
+    // Planned ops (sibling bury, leech tag/suspend) carry only the changed
+    // column; the wire payload is completed here so the server zod schemas
+    // (card: id+suspended+updated_at, note_tag: created_at+updated_at) pass.
     for (const op of plan.ops) {
       if (op.entity === 'note_tag') {
         const tagRow = await db.note_tag.get([
@@ -101,8 +104,29 @@ export async function reviewCardLocally(
           device_id: deviceId,
           server_seq: tagRow?.server_seq ?? 0
         });
+        await write.outbox(op.kind, op.entity, op.entityId, {
+          note_id: op.payload.note_id as string,
+          tag: op.payload.tag as string,
+          created_at: tagRow?.created_at ?? now,
+          updated_at: now
+        });
+      } else if (op.entity === 'card') {
+        const isReviewedCard = op.entityId === cardRow.id;
+        const row = isReviewedCard ? cardRow : siblingById.get(op.entityId);
+        if (!row) continue;
+        const suspended = isReviewedCard
+          ? plan.card.suspended
+          : op.payload.suspended === true || row.suspended === 1;
+        const buriedUntil = isReviewedCard
+          ? plan.card.buriedUntil
+          : ((op.payload.buried_until as number | undefined) ?? row.buried_until);
+        await write.outbox(op.kind, op.entity, op.entityId, {
+          id: op.entityId,
+          suspended,
+          buried_until: buriedUntil,
+          updated_at: now
+        });
       }
-      await write.outbox(op.kind, op.entity, op.entityId, op.payload);
     }
 
     await write.put('review_log', reviewLogRow(logId, plan.log, deviceId, deviceSeq, now));

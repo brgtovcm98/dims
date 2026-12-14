@@ -12,7 +12,7 @@ export {
   toStudySettings
 } from './db/mappers.js';
 export * from './db/tables.js';
-export { createClientStore, checksumOf, type ClientStore } from './write/context.js';
+export { createClientStore, type ClientStore } from './write/context.js';
 export {
   createLocalWrite,
   type LocalWrite,
@@ -54,10 +54,16 @@ export {
 export {
   SYNC_PROTOCOL,
   PUSH_BATCH_SIZE,
+  type MediaUploadResponse,
+  type PullPage,
   type PullParams,
   type PullResponse,
   type PushRequest,
   type PushResponse,
+  type SyncCounts,
+  type SyncOp,
+  type SyncOpResult,
+  type SyncTable,
   type SyncTransport,
   type TransportResult
 } from './sync/protocol.js';

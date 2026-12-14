@@ -8,7 +8,7 @@ import { saveNoteLocally } from '../write/actions/note.js';
 import { reviewCardLocally } from '../write/actions/review.js';
 import { applyPullPage } from './pull.js';
 import { getSyncState } from './state.js';
-import type { PullResponse } from './protocol.js';
+import type { PullPage } from './protocol.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -36,11 +36,20 @@ async function addNote(id = 'note-1') {
   });
 }
 
-function page(rows: PullResponse['rows'], extra: Partial<PullResponse> = {}): PullResponse {
+function page(rows: PullPage['rows'], extra: Partial<PullPage> = {}): PullPage {
+  // The server always sets `next_since` to the last row's `server_seq`.
+  let nextSince = 0;
+  for (const tableRows of Object.values(rows)) {
+    for (const row of tableRows ?? []) {
+      const seq = Number((row as { server_seq?: unknown }).server_seq ?? 0);
+      if (seq > nextSince) nextSince = seq;
+    }
+  }
   return {
     epoch: 'epoch-1',
     last_backup_at: 123,
     server_time: NOW,
+    next_since: nextSince,
     has_more: false,
     rows,
     ...extra

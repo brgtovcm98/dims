@@ -3,10 +3,11 @@
  * transaction. Card creation is never sent as an outbox op (F 3절).
  */
 import { computeCards, diffCards, extractSortText } from '../../../core/cardgen/index.js';
+import { checksum } from '../../../core/text/normalize.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import { toStudySettings } from '../../db/mappers.js';
 import type { CardRow, NoteRow, NoteTagRow } from '../../db/tables.js';
-import { checksumOf, type ClientStore } from '../context.js';
+import type { ClientStore } from '../context.js';
 
 export interface SaveNoteInput {
   id: string;
@@ -42,6 +43,9 @@ export async function saveNoteLocally(store: ClientStore, input: SaveNoteInput):
     { id: input.id, notetype: input.notetype, fields: input.fields },
     { id: versionRow.id, typeId: versionRow.type_id, definition }
   );
+  // I 3절: the same `core/text.checksum` the server uses, so a note gets one
+  // checksum on the device and the server (duplicate detection agreement).
+  const noteChecksum = await checksum(sortText);
   const computed = await computeCards(
     { id: input.id, notetype: input.notetype, fields: input.fields },
     { id: versionRow.id, typeId: versionRow.type_id, definition }
@@ -57,7 +61,7 @@ export async function saveNoteLocally(store: ClientStore, input: SaveNoteInput):
     version_id: input.versionId,
     fields: { ...input.fields },
     sort_text: sortText,
-    checksum: checksumOf(sortText),
+    checksum: noteChecksum,
     status: input.status ?? existingRow?.status ?? 'active',
     source: input.source ?? existingRow?.source ?? 'ui',
     source_ref: input.sourceRef ?? existingRow?.source_ref ?? null,
@@ -159,7 +163,9 @@ export async function saveNoteLocally(store: ClientStore, input: SaveNoteInput):
       await write.put('note_tag', row);
       await write.outbox('upsert', 'note_tag', `${input.id}:${tag}`, {
         note_id: input.id,
-        tag
+        tag,
+        created_at: now,
+        updated_at: now
       });
     }
 
@@ -168,7 +174,9 @@ export async function saveNoteLocally(store: ClientStore, input: SaveNoteInput):
       await write.put('note_tag', { ...row, deleted_at: now, updated_at: now });
       await write.outbox('delete', 'note_tag', `${input.id}:${row.tag}`, {
         note_id: input.id,
-        tag: row.tag
+        tag: row.tag,
+        updated_at: now,
+        deleted_at: now
       });
     }
 

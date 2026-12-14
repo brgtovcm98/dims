@@ -125,6 +125,7 @@ describe('SyncEngine', () => {
         epoch: 'epoch-2',
         last_backup_at: NOW,
         server_time: NOW,
+        next_since: 90,
         has_more: false,
         rows: { note_type_version: [serverVersion], note: [serverNote] }
       }

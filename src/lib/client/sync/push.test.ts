@@ -28,7 +28,7 @@ function transportReturning(body: Partial<PushResponse>): SyncTransport {
       return {
         status: 200,
         body: {
-          applied_seq: request.ops.at(-1)?.device_seq ?? 0,
+          applied_through: request.ops.at(-1)?.device_seq ?? 0,
           server_time: NOW,
           results: request.ops.map((op) => ({
             device_seq: op.device_seq,
@@ -42,7 +42,7 @@ function transportReturning(body: Partial<PushResponse>): SyncTransport {
       return { status: 200, body: null };
     },
     async uploadMedia() {
-      return { status: 200, body: { ok: true } };
+      return { status: 200, body: null };
     }
   };
 }
@@ -60,7 +60,7 @@ describe('pushOutbox', () => {
     transport.push = async (request) => ({
       status: 200,
       body: {
-        applied_seq: request.ops[0].device_seq,
+        applied_through: request.ops[0].device_seq,
         server_time: NOW,
         results: [
           {
@@ -101,7 +101,7 @@ describe('pushOutbox', () => {
     transport.push = async (request) => ({
       status: 200,
       body: {
-        applied_seq: 1,
+        applied_through: 1,
         server_time: NOW,
         results: [
           {

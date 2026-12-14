@@ -8,6 +8,20 @@ import { defaultSettingsRow } from '../../db/mappers.js';
 import type { DeckRow, NoteTypeRow, NoteTypeVersionRow, SettingsRow } from '../../db/tables.js';
 import type { ClientStore } from '../context.js';
 
+/**
+ * Settings wire payload. The server zod (`settingsPayloadSchema`) expects
+ * booleans, while the IndexedDB row stores 0/1, so the flag columns are
+ * converted here.
+ */
+function settingsWirePayload(row: SettingsRow): Record<string, unknown> {
+  return {
+    ...row,
+    mcp_notes_as_draft: row.mcp_notes_as_draft === 1,
+    enable_fuzz: row.enable_fuzz === 1,
+    bury_siblings: row.bury_siblings === 1
+  };
+}
+
 export async function upsertSettingsLocally(
   store: ClientStore,
   patch: Partial<SettingsRow>,
@@ -24,7 +38,7 @@ export async function upsertSettingsLocally(
 
   await store.write(['settings'], async (write) => {
     await write.put('settings', row);
-    await write.outbox('upsert', 'settings', 'singleton', { ...row });
+    await write.outbox('upsert', 'settings', 'singleton', settingsWirePayload(row));
   });
 
   return row;

@@ -38,8 +38,36 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
     const key = tableKey(op.entity, op.entity_id, payload);
     const existing = (await table.get(key as never)) as Record<string, unknown> | undefined;
 
+    // Wire payloads follow the server zod shapes; local rows store 0/1 for
+    // booleans, so the flag columns are converted back here.
+    if (op.entity === 'settings') {
+      await table.put({
+        ...payload,
+        mcp_notes_as_draft: payload.mcp_notes_as_draft === true ? 1 : 0,
+        enable_fuzz: payload.enable_fuzz === true ? 1 : 0,
+        bury_siblings: payload.bury_siblings === true ? 1 : 0
+      } as never);
+      return;
+    }
+
     if (op.entity === 'card') {
-      if (existing) await table.put({ ...existing, ...payload } as never);
+      if (existing) {
+        await table.put({
+          ...existing,
+          ...payload,
+          suspended: payload.suspended === true ? 1 : 0
+        } as never);
+      }
+      return;
+    }
+
+    if (op.entity === 'note_tag' && !existing) {
+      await table.put({
+        ...payload,
+        deleted_at: null,
+        device_id: null,
+        server_seq: 0
+      } as never);
       return;
     }
 
