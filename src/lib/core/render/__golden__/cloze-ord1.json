@@ -1,0 +1,6 @@
+{
+  "mode": "blocks",
+  "front": "<div class=\"block block-body\"><p>The capital of France is [...] ([city]) near the Seine.</p></div>",
+  "back": "<div class=\"block block-body\"><p>The capital of France is <span class=\"cloze\">Paris</span> (<span class=\"cloze\">Paris</span>) near the Seine.</p></div><div class=\"block block-secondary\"><p>Geography</p></div>",
+  "warnings": []
+}
