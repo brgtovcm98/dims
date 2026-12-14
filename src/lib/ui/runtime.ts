@@ -17,6 +17,8 @@ import {
   type DimsDB,
   type SyncStatus
 } from '#lib/client/index.js';
+import { deleteNoteLocally } from '#lib/client/write/actions/delete.js';
+import { registerNoteDeleteContract } from './notes/delete-contract.js';
 
 export interface ClientRuntime {
   db: DimsDB;
@@ -43,6 +45,14 @@ export function getRuntime(): ClientRuntime {
     scheduleSync: () => triggers.notifyWrite()
   });
   const store = createClientStore(db, write);
+
+  // P04/P05 delete buttons: connect the real `deleteNoteLocally` (t3d) so
+  // note deletion is a local tombstone + one outbox op, like every write.
+  registerNoteDeleteContract({
+    deleteNoteLocally: async (target, noteId) => {
+      await deleteNoteLocally(target, { noteId });
+    }
+  });
 
   runtime = {
     db,

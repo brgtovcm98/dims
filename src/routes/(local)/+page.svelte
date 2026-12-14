@@ -11,7 +11,7 @@
   import { homeState, type DeckSummary } from '#lib/ui/state/home.svelte.js';
   import { app } from '#lib/ui/state/app.svelte.js';
   import { getRuntime } from '#lib/ui/runtime.js';
-  import { deleteDeckViaServer } from '#lib/ui/decks.js';
+  import { deleteDeckLocally } from '#lib/client/write/actions/delete.js';
   import { formatPercent, formatStudyTime } from '#lib/ui/format.js';
   import type { DeckRow } from '#lib/client/index.js';
 
@@ -67,15 +67,16 @@
     if (!deleteTarget) return;
     deleting = true;
     try {
-      const outcome = await deleteDeckViaServer(deleteTarget.id);
-      if (!outcome.ok) {
-        app.toast(outcome.message ?? '덱을 삭제하지 못했습니다.');
-        return;
-      }
+      // F 1·3절: deck management is an offline-capable local write. The
+      // tombstone plus one `delete deck` outbox op go through the single
+      // write path, exactly like every other screen write.
+      await deleteDeckLocally(getRuntime().store, { deckId: deleteTarget.id });
       app.toast('덱을 삭제했습니다.');
+      deleteTarget = null;
       await getRuntime().engine.request('manual');
       await homeState.reload();
-      deleteTarget = null;
+    } catch (cause) {
+      app.toast(cause instanceof Error ? cause.message : '덱을 삭제하지 못했습니다.');
     } finally {
       deleting = false;
     }
