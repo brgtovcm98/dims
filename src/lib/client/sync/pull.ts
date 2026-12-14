@@ -1,0 +1,148 @@
+/**
+ * Applies one pull page atomically (F 4절, J 6절).
+ *
+ * Rows, inbox resolution, outbox re-application and the cursor advance all live
+ * in one Dexie transaction. Throwing inside `beforeCommit` rolls everything
+ * back, which is how F 8-16 (tab closed mid-page) is tested.
+ */
+import type { DimsDB } from '../db/dexie.js';
+import type { SyncEntity } from '../db/tables.js';
+import { getSyncState } from './state.js';
+import type { PullResponse } from './protocol.js';
+import { applyOutboxOpLocally } from './reapply.js';
+
+const APPLY_ORDER: readonly SyncEntity[] = [
+  'note_type_version',
+  'note_type',
+  'deck',
+  'note',
+  'card',
+  'note_tag',
+  'review_log',
+  'review_undo',
+  'settings',
+  'media'
+];
+
+export interface ApplyPullOptions {
+  beforeCommit?: () => void | Promise<void>;
+}
+
+export interface PullApplyResult {
+  applied: number;
+  inboxed: number;
+  lastServerSeq: number;
+}
+
+export async function applyPullPage(
+  db: DimsDB,
+  page: PullResponse,
+  options: ApplyPullOptions = {}
+): Promise<PullApplyResult> {
+  const pageVersionIds = new Set((page.rows.note_type_version ?? []).map((row) => String(row.id)));
+  let applied = 0;
+  let inboxed = 0;
+  let lastServerSeq = 0;
+
+  await db.transaction(
+    'rw',
+    [
+      db.settings,
+      db.deck,
+      db.note_type,
+      db.note_type_version,
+      db.note,
+      db.card,
+      db.note_tag,
+      db.review_log,
+      db.review_undo,
+      db.media,
+      db.schema_inbox,
+      db.outbox,
+      db.sync_state
+    ],
+    async () => {
+      const changed = new Set<string>();
+
+      for (const entity of APPLY_ORDER) {
+        const rows = page.rows[entity];
+        if (!rows) continue;
+
+        for (const raw of rows) {
+          const row = raw as Record<string, unknown>;
+          const id = rowKey(entity, row);
+          if (!id) continue;
+
+          if (entity === 'note') {
+            const versionId = String(row.version_id ?? '');
+            const exists =
+              pageVersionIds.has(versionId) || (await db.note_type_version.get(versionId));
+            if (!exists) {
+              await db.schema_inbox.put({
+                server_seq: Number(row.server_seq ?? 0),
+                entity,
+                payload: row
+              });
+              inboxed += 1;
+              continue;
+            }
+          }
+
+          await putRow(db, entity, row);
+          changed.add(`${entity}:${id}`);
+          applied += 1;
+          lastServerSeq = Math.max(lastServerSeq, Number(row.server_seq ?? 0));
+        }
+      }
+
+      // Definitions that arrived in this page can release inbox rows.
+      const inboxRows = await db.schema_inbox.toArray();
+      for (const inbox of inboxRows) {
+        const row = inbox.payload;
+        const versionId = inbox.entity === 'note' ? String(row.version_id ?? '') : '';
+        const resolvable =
+          inbox.entity !== 'note' || (await db.note_type_version.get(versionId)) !== undefined;
+        if (!resolvable) continue;
+        const id = rowKey(inbox.entity, row);
+        await putRow(db, inbox.entity, row);
+        await db.schema_inbox.delete([inbox.server_seq, inbox.entity]);
+        if (id) changed.add(`${inbox.entity}:${id}`);
+        applied += 1;
+      }
+
+      const pending = await db.outbox.orderBy('device_seq').toArray();
+      for (const op of pending) {
+        if (changed.has(`${op.entity}:${op.entity_id}`)) {
+          await applyOutboxOpLocally(db, op);
+        }
+      }
+
+      const state = await getSyncState(db);
+      const nextSeq = page.last_server_seq ?? lastServerSeq;
+      await db.sync_state.put({
+        ...state,
+        last_server_seq: Math.max(state.last_server_seq, nextSeq),
+        server_epoch: page.epoch,
+        last_backup_at: page.last_backup_at
+      });
+
+      options.beforeCommit?.();
+    }
+  );
+
+  return { applied, inboxed, lastServerSeq };
+}
+
+async function putRow(db: DimsDB, entity: SyncEntity, row: Record<string, unknown>): Promise<void> {
+  const table = db.table(entity) as unknown as {
+    put(value: unknown): Promise<unknown>;
+  };
+  await table.put(row);
+}
+
+function rowKey(entity: SyncEntity, row: Record<string, unknown>): string | null {
+  if (entity === 'settings') return 'singleton';
+  if (entity === 'note_tag') return `${String(row.note_id ?? '')}:${String(row.tag ?? '')}`;
+  if (entity === 'media') return String(row.sha256 ?? '');
+  return row.id === undefined ? null : String(row.id);
+}

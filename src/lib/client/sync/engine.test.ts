@@ -1,0 +1,258 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Rating } from 'ts-fsrs';
+import {
+  createTestDb,
+  createTestStore,
+  FakeSyncServer,
+  seedBuiltinData
+} from '../__fixtures__/testing.js';
+import type { DimsDB } from '../db/dexie.js';
+import type { ClientStore } from '../write/context.js';
+import { saveNoteLocally } from '../write/actions/note.js';
+import { reviewCardLocally } from '../write/actions/review.js';
+import { attachMedia } from '../media/attach.js';
+import { SyncEngine } from './engine.js';
+import { createSerialLock } from './lock.js';
+import { getSyncState } from './state.js';
+import { discardPendingForNewDevice } from '../session.js';
+
+const NOW = 1_700_000_000_000;
+
+let db: DimsDB;
+let store: ClientStore;
+
+beforeEach(async () => {
+  db = await createTestDb();
+  await seedBuiltinData(db, NOW);
+  store = createTestStore(db, () => NOW);
+});
+
+afterEach(async () => {
+  await db.delete();
+});
+
+function engine(server: FakeSyncServer, lock = createSerialLock()) {
+  return new SyncEngine({
+    db,
+    transport: server,
+    lock,
+    now: () => NOW,
+    prefetch: false,
+    collectQueueMediaShas: async () => []
+  });
+}
+
+async function addNote(id = 'note-1') {
+  const note = await saveNoteLocally(store, {
+    id,
+    deckId: 'deck-1',
+    notetype: 'basic',
+    versionId: 'basic@1',
+    fields: { front: `Front ${id}`, back: 'Back' },
+    now: NOW
+  });
+  const card = (await db.card.where('note_id').equals(id).first())!;
+  return { note, card };
+}
+
+describe('SyncEngine', () => {
+  it('runs media upload → push → pull and clears delivered ops', async () => {
+    const server = new FakeSyncServer({ now: () => NOW });
+    await attachMedia(store, {
+      blob: new Blob(['hello'], { type: 'image/png' }),
+      mime: 'image/png',
+      now: NOW
+    });
+    const { card } = await addNote();
+    await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 100,
+      now: NOW + 5
+    });
+
+    const sync = engine(server);
+    const result = await sync.request('manual');
+
+    expect(result.state).toBe('idle');
+    expect(server.order.slice(0, 3)).toEqual(['media', 'push', 'pull']);
+    expect(server.mediaUploads).toHaveLength(1);
+    expect(await db.outbox.count()).toBe(0);
+    expect((await db.media_cache.toArray())[0].uploaded).toBe(1);
+  });
+
+  it('keeps the outbox on 401, 403 and 426', async () => {
+    const { card } = await addNote();
+    await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 100,
+      now: NOW + 5
+    });
+    const before = await db.outbox.count();
+
+    for (const [status, state] of [
+      [401, 'auth_required'],
+      [403, 'device_revoked'],
+      [426, 'upgrade_required']
+    ] as const) {
+      const server = new FakeSyncServer({ pushStatus: status });
+      const result = await engine(server).request('manual');
+      expect(result.state).toBe(state);
+      expect(await db.outbox.count()).toBe(before);
+    }
+  });
+
+  it('recovers from 410: push pending, clear synced tables, pull from zero', async () => {
+    const { note, card } = await addNote();
+    await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 100,
+      now: NOW + 5
+    });
+    const version = (await db.note_type_version.get('basic@1'))!;
+    const serverNote = { ...note, server_seq: 90 };
+    const serverVersion = { ...version, server_seq: 89 };
+
+    const server = new FakeSyncServer({
+      now: () => NOW,
+      pullStatuses: [410]
+    });
+    server.pages = [
+      {
+        epoch: 'epoch-2',
+        last_backup_at: NOW,
+        server_time: NOW,
+        has_more: false,
+        rows: { note_type_version: [serverVersion], note: [serverNote] }
+      }
+    ];
+
+    const sync = engine(server);
+    const result = await sync.request('manual');
+
+    expect(result.state).toBe('idle');
+    expect((await db.note.get('note-1'))?.server_seq).toBe(90);
+    expect((await getSyncState(db)).last_server_seq).toBe(90);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it('detects a counts mismatch only when the outbox is empty', async () => {
+    await addNote('note-1');
+    await db.note.delete('note-1');
+
+    const server = new FakeSyncServer({
+      counts: { deck: 1, note: 1, card: 1, note_tag: 0 }
+    });
+    const sync = engine(server);
+    await sync.request('startup', { counts: true });
+
+    expect(sync.getStatus().countMismatch).not.toBeNull();
+  });
+
+  it('records clock skew and warns after five minutes', async () => {
+    const { card } = await addNote();
+    await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 100,
+      now: NOW + 5
+    });
+    const server = new FakeSyncServer({ now: () => NOW + 10 * 60 * 1000 });
+    const sync = engine(server);
+    await sync.request('manual');
+
+    expect(sync.getStatus().clockSkewMs).toBe(10 * 60 * 1000);
+    expect(sync.getStatus().clockSkewWarning).toBe(true);
+    expect((await getSyncState(db)).clock_offset_ms).toBe(10 * 60 * 1000);
+  });
+
+  it('clears the counts warning after the device copy is rebuilt', async () => {
+    await addNote('note-1');
+    await db.note.delete('note-1');
+    const server = new FakeSyncServer({
+      counts: { deck: 1, note: 1, card: 1, note_tag: 0 }
+    });
+    const sync = engine(server);
+    await sync.request('startup', { counts: true });
+    expect(sync.getStatus().countMismatch).not.toBeNull();
+
+    await discardPendingForNewDevice(db);
+    server.setPullStatus(200);
+    const zero = new FakeSyncServer({ counts: { deck: 0, note: 0, card: 0, note_tag: 0 } });
+    const rebuilt = engine(zero);
+    await rebuilt.request('startup', { counts: true });
+    expect(rebuilt.getStatus().countMismatch).toBeNull();
+  });
+
+  it('sends 50 offline reviews in one sync run', async () => {
+    const cards: string[] = [];
+    for (let index = 0; index < 50; index += 1) {
+      const { card } = await addNote(`note-${index}`);
+      cards.push(card.id);
+    }
+    for (const [index, cardId] of cards.entries()) {
+      await reviewCardLocally(store, {
+        cardId,
+        rating: Rating.Good,
+        durationMs: 100,
+        now: NOW + index + 1
+      });
+    }
+
+    const server = new FakeSyncServer({ now: () => NOW });
+    const sync = engine(server);
+    await sync.request('manual');
+
+    const reviewOps = server.pushes
+      .flatMap((push) => push.ops)
+      .filter((op) => op.kind === 'review');
+    expect(reviewOps).toHaveLength(50);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it('retries the same device_seq after a lost push response', async () => {
+    const { card } = await addNote();
+    await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 100,
+      now: NOW + 5
+    });
+
+    const server = new FakeSyncServer({ now: () => NOW, dropNextPushResponse: true });
+    const sync = engine(server);
+    const first = await sync.request('manual');
+    expect(first.state).toBe('offline');
+    expect(await db.outbox.count()).toBeGreaterThan(0);
+
+    const firstSeqs = server.pushes[0].ops.map((op) => op.device_seq);
+    const second = await sync.request('manual');
+    expect(second.state).toBe('idle');
+    expect(server.pushes[1].ops.map((op) => op.device_seq)).toEqual(firstSeqs);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it('serializes two engines sharing the sync lock', async () => {
+    const { card } = await addNote();
+    await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 100,
+      now: NOW + 5
+    });
+
+    const server = new FakeSyncServer({ now: () => NOW });
+    const lock = createSerialLock();
+    const first = engine(server, lock);
+    const second = engine(server, lock);
+    await Promise.all([first.request('manual'), second.request('manual')]);
+
+    const reviewOps = server.pushes
+      .flatMap((push) => push.ops)
+      .filter((op) => op.kind === 'review');
+    expect(reviewOps).toHaveLength(1);
+  });
+});

@@ -1,0 +1,153 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Rating } from 'ts-fsrs';
+import { createTestDb, createTestStore, seedBuiltinData } from '../__fixtures__/testing.js';
+import type { DimsDB } from '../db/dexie.js';
+import type { ClientStore } from '../write/context.js';
+import { saveNoteLocally } from '../write/actions/note.js';
+import { reviewCardLocally } from '../write/actions/review.js';
+import { applyPullPage } from './pull.js';
+import { getSyncState } from './state.js';
+import type { PullResponse } from './protocol.js';
+
+const NOW = 1_700_000_000_000;
+
+let db: DimsDB;
+let store: ClientStore;
+
+beforeEach(async () => {
+  db = await createTestDb();
+  await seedBuiltinData(db, NOW);
+  store = createTestStore(db, () => NOW);
+});
+
+afterEach(async () => {
+  await db.delete();
+});
+
+async function addNote(id = 'note-1') {
+  await saveNoteLocally(store, {
+    id,
+    deckId: 'deck-1',
+    notetype: 'basic',
+    versionId: 'basic@1',
+    fields: { front: 'Front', back: 'Back' },
+    now: NOW
+  });
+}
+
+function page(rows: PullResponse['rows'], extra: Partial<PullResponse> = {}): PullResponse {
+  return {
+    epoch: 'epoch-1',
+    last_backup_at: 123,
+    server_time: NOW,
+    has_more: false,
+    rows,
+    ...extra
+  };
+}
+
+describe('applyPullPage', () => {
+  it('re-applies a pending review after the pulled card row', async () => {
+    await addNote();
+    const before = (await db.card.where('note_id').equals('note-1').first())!;
+    await reviewCardLocally(store, {
+      cardId: before.id,
+      rating: Rating.Good,
+      durationMs: 800,
+      now: NOW + 10
+    });
+    const afterReview = (await db.card.get(before.id))!;
+
+    const serverCard = {
+      ...before,
+      server_seq: 50,
+      updated_at: NOW - 1000
+    };
+    await applyPullPage(db, page({ card: [serverCard] }));
+
+    const merged = (await db.card.get(before.id))!;
+    expect(merged.state).toBe(afterReview.state);
+    expect(merged.due_at).toBe(afterReview.due_at);
+    expect(merged.server_seq).toBe(50);
+  });
+
+  it('applies the whole page or nothing', async () => {
+    await addNote();
+    await db.deck.put({
+      id: 'deck-2',
+      group_name: null,
+      name: 'Second',
+      description: '',
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      device_id: null,
+      server_seq: 0
+    });
+    const serverNote = {
+      ...(await db.note.get('note-1'))!,
+      sort_text: 'SERVER',
+      server_seq: 77
+    };
+    const serverDeck = {
+      ...(await db.deck.get('deck-2'))!,
+      name: 'Server Name',
+      server_seq: 78
+    };
+
+    await expect(
+      applyPullPage(db, page({ note: [serverNote], deck: [serverDeck] }), {
+        beforeCommit: () => {
+          throw new Error('tab closed');
+        }
+      })
+    ).rejects.toThrow('tab closed');
+
+    expect((await db.note.get('note-1'))?.sort_text).not.toBe('SERVER');
+    expect((await db.deck.get('deck-2'))?.name).toBe('Second');
+    expect((await getSyncState(db)).last_server_seq).toBe(0);
+  });
+
+  it('holds notes whose version is missing and releases them later', async () => {
+    await addNote();
+    const note = (await db.note.get('note-1'))!;
+    const deferred = {
+      ...note,
+      id: 'remote-note',
+      version_id: 'later@1',
+      server_seq: 90
+    };
+
+    await applyPullPage(db, page({ note: [deferred] }));
+    expect(await db.note.get('remote-note')).toBeUndefined();
+    expect(await db.schema_inbox.count()).toBe(1);
+
+    const version = {
+      id: 'later@1',
+      type_id: 'basic',
+      parent_id: 'basic@1',
+      definition: (await db.note_type_version.get('basic@1'))!.definition,
+      created_at: NOW,
+      device_id: null,
+      server_seq: 91
+    };
+    await applyPullPage(db, page({ note_type_version: [version], note: [deferred] }));
+
+    expect((await db.note.get('remote-note'))?.version_id).toBe('later@1');
+    expect(await db.schema_inbox.count()).toBe(0);
+    expect((await getSyncState(db)).last_server_seq).toBe(91);
+  });
+
+  it('re-applies pending note upserts over older server rows', async () => {
+    await addNote();
+    const local = (await db.note.get('note-1'))!;
+    const older = { ...local, sort_text: 'OLD', updated_at: NOW - 5000, server_seq: 10 };
+
+    await applyPullPage(db, page({ note: [older] }));
+
+    expect((await db.note.get('note-1'))?.sort_text).toBe(local.sort_text);
+    expect((await getSyncState(db)).server_epoch).toBe('epoch-1');
+    expect((await getSyncState(db)).last_backup_at).toBe(123);
+  });
+});
