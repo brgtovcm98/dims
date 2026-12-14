@@ -627,6 +627,11 @@ export async function selectWithKeyboard(
   labelPattern: RegExp,
   optionText: string
 ): Promise<void> {
+  // The option list fills from IndexedDB asynchronously; keys pressed before the
+  // option exists cannot select it (flaky on slow CI runners).
+  await expect(page.locator('select option', { hasText: optionText }).first()).toBeAttached({
+    timeout: 15_000
+  });
   await tabTo(page, labelPattern);
   const selectedText = () =>
     page.evaluate(
