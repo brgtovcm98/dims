@@ -120,6 +120,17 @@ describe('device identity (F 6절)', () => {
     }
   });
 
+  it('does not ask D12 on the first login even with pending work', async () => {
+    await addReviewedNote();
+    const state = await db.sync_state.get('singleton');
+    await db.sync_state.put({ ...state!, device_id: '' });
+
+    const result = await applyLoginDevice(db, 'first-device');
+    expect(result.changed).toBe(false);
+    expect(result.storedDeviceId).toBeNull();
+    expect(result.pending).toBeGreaterThan(0);
+  });
+
   it('re-numbers pending ops from 1 for the new device', async () => {
     await addReviewedNote();
     const before = await db.outbox.orderBy('device_seq').toArray();

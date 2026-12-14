@@ -68,7 +68,12 @@ export async function applyLoginDevice(
   const mediaPending = await db.media_cache.where('uploaded').equals(0).count();
 
   const savedChange = readPendingDeviceChange();
-  if (stored && stored === deviceId) {
+  if (!stored) {
+    await db.sync_state.put({ ...state, device_id: deviceId });
+    return { changed: false, storedDeviceId: null, deviceId, pending, mediaPending };
+  }
+
+  if (stored === deviceId) {
     if (savedChange?.to === deviceId && (pending > 0 || mediaPending > 0)) {
       engine?.pauseForDeviceChange();
       return {
@@ -84,9 +89,11 @@ export async function applyLoginDevice(
   }
 
   await db.sync_state.put({ ...state, device_id: deviceId });
-  if (stored && (pending > 0 || mediaPending > 0)) {
+  if (pending > 0 || mediaPending > 0) {
     writePendingDeviceChange({ from: stored, to: deviceId });
     engine?.pauseForDeviceChange();
+  } else {
+    clearPendingDeviceChange();
   }
   return { changed: true, storedDeviceId: stored, deviceId, pending, mediaPending };
 }
