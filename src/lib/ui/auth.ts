@@ -7,21 +7,40 @@ export interface LoginAttempt {
 
 export type LoginOutcome =
   | { ok: true; deviceId: string; redirectTo?: string }
-  | { ok: false; message: string; lockedUntil?: number };
+  | {
+      ok: false;
+      message: string;
+      /**
+       * Server-side lockout (E 4절): the fifth failure answers 401 with
+       * `details.locked`, later attempts answer 429 with
+       * `details.retry_after_ms`. Resolved to an absolute timestamp.
+       */
+      lockedUntil?: number;
+      /** True when the request never reached the server. */
+      offline: boolean;
+    };
 
 export interface LoginTransport {
   login(attempt: LoginAttempt): Promise<LoginOutcome>;
   logout(): Promise<void>;
 }
 
+/** E 2절 error envelope: `{ error: { code, message, details } }`. */
+interface LoginErrorEnvelope {
+  code?: string;
+  message?: string;
+  details?: { locked?: boolean; retry_after_ms?: number };
+}
+
 interface LoginResponseBody {
   device_id?: string;
   redirect_to?: string;
-  error?: string;
-  locked_until?: number;
+  error?: LoginErrorEnvelope;
 }
 
 const DEFAULT_MESSAGE = '로그인하지 못했습니다.';
+const LOCKED_MESSAGE = '로그인 시도가 너무 많습니다. 잠시 뒤 다시 시도하세요.';
+const OFFLINE_MESSAGE = '서버에 연결할 수 없습니다.';
 
 export function createHttpLoginTransport(
   fetchImpl: typeof fetch = fetch,
@@ -48,16 +67,23 @@ export function createHttpLoginTransport(
             redirectTo: body.redirect_to
           };
         }
-        if (response.status === 429 || response.status === 423) {
-          return {
-            ok: false,
-            message: body.error ?? '로그인 시도가 너무 많습니다. 잠시 뒤 다시 시도하세요.',
-            lockedUntil: body.locked_until
-          };
-        }
-        return { ok: false, message: body.error ?? DEFAULT_MESSAGE };
+
+        const details = body.error?.details;
+        const retryAfterMs =
+          typeof details?.retry_after_ms === 'number' ? details.retry_after_ms : undefined;
+        const locked = details?.locked === true || response.status === 429;
+
+        return {
+          ok: false,
+          message:
+            body.error?.message ?? (response.status === 429 ? LOCKED_MESSAGE : DEFAULT_MESSAGE),
+          ...(locked && retryAfterMs !== undefined
+            ? { lockedUntil: Date.now() + retryAfterMs }
+            : {}),
+          offline: false
+        };
       } catch {
-        return { ok: false, message: '서버에 연결할 수 없습니다.' };
+        return { ok: false, message: OFFLINE_MESSAGE, offline: true };
       }
     },
 

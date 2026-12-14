@@ -59,7 +59,7 @@
       });
 
       if (!outcome.ok) {
-        if (outcome.message !== '서버에 연결할 수 없습니다.') {
+        if (!outcome.offline) {
           failures += 1;
         }
         error = loginErrorMessage(outcome);
