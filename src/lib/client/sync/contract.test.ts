@@ -21,12 +21,14 @@ import { reviewCardLocally } from '../write/actions/review.js';
 import { undoLastReviewLocally } from '../write/actions/undo.js';
 import { resetCardLocally } from '../write/actions/reset.js';
 import { buryCardsLocally, setCardSuspendedLocally } from '../write/actions/card.js';
+import { deleteDeckLocally, deleteNoteLocally } from '../write/actions/delete.js';
 import { getSyncState } from './state.js';
 import { createHttpTransport } from './http.js';
 import { SYNC_PROTOCOL } from '../../shared/limits.js';
 import {
   cardPayloadSchema,
   deckPayloadSchema,
+  deleteNotePayloadSchema,
   deleteNoteTagPayloadSchema,
   notePayloadSchema,
   noteTagPayloadSchema,
@@ -51,7 +53,9 @@ const wireSchemas = {
   'upsert:note': notePayloadSchema,
   'upsert:note_tag': noteTagPayloadSchema,
   'upsert:card': cardPayloadSchema,
-  'delete:note_tag': deleteNoteTagPayloadSchema
+  'delete:note_tag': deleteNoteTagPayloadSchema,
+  'delete:note': deleteNotePayloadSchema,
+  'delete:deck': deleteNotePayloadSchema
 } as const;
 
 type WireKey = keyof typeof wireSchemas;
@@ -68,6 +72,14 @@ beforeEach(async () => {
 afterEach(async () => {
   await db.delete();
 });
+
+async function noteRowsAreDeleted(db: DimsDB, ids: string[]): Promise<boolean> {
+  for (const id of ids) {
+    const row = await db.note.get(id);
+    if (!row || row.deleted_at === null) return false;
+  }
+  return true;
+}
 
 describe('client op payloads vs server wire zod (F 3~4절)', () => {
   it('passes every produced outbox op through the matching schema', async () => {
@@ -202,6 +214,51 @@ describe('client op payloads vs server wire zod (F 3~4절)', () => {
         'upsert:card'
       ])
     );
+  });
+
+  it('passes delete:note and delete:deck op payloads through the server zod (F 3절)', async () => {
+    await saveNoteLocally(store, {
+      id: 'note-to-delete',
+      deckId: 'deck-1',
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'Delete me', back: 'Back' },
+      tags: ['delete-tag'],
+      now: NOW
+    });
+    await deleteNoteLocally(store, { noteId: 'note-to-delete', now: NOW + 1 });
+
+    await upsertDeckLocally(store, {
+      id: 'deck-to-delete',
+      groupName: 'Group',
+      name: 'Delete Deck',
+      now: NOW + 2
+    });
+    await saveNoteLocally(store, {
+      id: 'deck-note-to-delete',
+      deckId: 'deck-to-delete',
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'Deck note', back: 'Back' },
+      now: NOW + 3
+    });
+    await deleteDeckLocally(store, { deckId: 'deck-to-delete', now: NOW + 4 });
+
+    const deleteOps = (await db.outbox.toArray()).filter((op) => op.kind === 'delete');
+    expect(deleteOps.map((op) => op.entity)).toEqual(['note', 'deck']);
+
+    for (const op of deleteOps) {
+      const key = `${op.kind}:${op.entity}` as WireKey;
+      const schema = wireSchemas[key];
+      if (!schema) throw new Error(`no wire schema mapped for ${key}`);
+      const parsed = schema.safeParse(op.payload);
+      if (!parsed.success) {
+        const paths = parsed.error.issues.map((issue) => issue.path.join('.')).join(', ');
+        throw new Error(`op ${op.device_seq} (${key}) failed zod: ${paths}`);
+      }
+    }
+
+    expect(await noteRowsAreDeleted(db, ['note-to-delete', 'deck-note-to-delete'])).toBe(true);
   });
 
   it('passes leech ops through the server zod when lapses reach the threshold (C 7절)', async () => {
