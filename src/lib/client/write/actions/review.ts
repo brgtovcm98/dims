@@ -132,6 +132,7 @@ export async function reviewCardLocally(
     await write.put('review_log', reviewLogRow(logId, plan.log, deviceId, deviceSeq, now));
 
     const reviewPayload: Record<string, unknown> = {
+      id: logId,
       card_id: plan.log.cardId,
       rating: plan.log.rating,
       review_time: plan.log.reviewTime,

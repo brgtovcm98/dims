@@ -95,7 +95,7 @@ export async function undoLastReviewLocally(
       'undo',
       'card',
       plan.card.id,
-      { card_id: plan.card.id, review_id: target.id },
+      { id: undoId, card_id: plan.card.id, review_id: target.id },
       deviceSeq
     );
   });

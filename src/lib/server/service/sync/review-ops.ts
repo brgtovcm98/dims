@@ -66,9 +66,13 @@ function insertLog(
   tx: SyncExecutor,
   ctx: SyncContext,
   deviceSeq: number,
-  log: ReviewLogSeed
+  log: ReviewLogSeed,
+  explicitId?: string
 ): string {
-  const id = uuidv7(ctx.now);
+  // B 1절: review_log ids are device-created UUIDv7s. Preserve the id sent by
+  // the device so its local row and the pulled server row merge by id; legacy
+  // ops without an id still get a server-generated UUIDv7.
+  const id = explicitId ?? uuidv7(ctx.now);
   const seq = nextServerSeq(tx);
   tx.insert(reviewLog)
     .values({ ...logValues(ctx, deviceSeq, log), id, serverSeq: seq })
@@ -167,25 +171,31 @@ export function handleReview(
 
   // F 5절: a review that arrives after the note was deleted is only logged.
   if (!cardRow || cardRow.deletedAt !== null) {
-    insertLog(tx, ctx, deviceSeq, {
-      cardId: payload.card_id,
-      kind: 'review',
-      rating: payload.rating,
-      reviewTime: payload.review_time,
-      stateBefore: payload.state_before,
-      dueBefore: payload.due_before,
-      lastReviewBefore: payload.last_review_before,
-      stabilityBefore: payload.stability_before,
-      stabilityFastBefore: payload.stability_fast_before,
-      difficultyBefore: payload.difficulty_before,
-      stepBefore: payload.step_before,
-      repsBefore: payload.reps_before,
-      lapsesBefore: payload.lapses_before,
-      durationMs: payload.duration_ms,
-      modelVersion: studySettings.model,
-      weightsVersion: studySettings.weightsVersion,
-      buriedCardIds: payload.buried_card_ids
-    });
+    insertLog(
+      tx,
+      ctx,
+      deviceSeq,
+      {
+        cardId: payload.card_id,
+        kind: 'review',
+        rating: payload.rating,
+        reviewTime: payload.review_time,
+        stateBefore: payload.state_before,
+        dueBefore: payload.due_before,
+        lastReviewBefore: payload.last_review_before,
+        stabilityBefore: payload.stability_before,
+        stabilityFastBefore: payload.stability_fast_before,
+        difficultyBefore: payload.difficulty_before,
+        stepBefore: payload.step_before,
+        repsBefore: payload.reps_before,
+        lapsesBefore: payload.lapses_before,
+        durationMs: payload.duration_ms,
+        modelVersion: studySettings.model,
+        weightsVersion: studySettings.weightsVersion,
+        buriedCardIds: payload.buried_card_ids
+      },
+      payload.id
+    );
     return { status: 'applied' };
   }
 
@@ -244,7 +254,7 @@ export function handleReview(
       buriedCardIds: payload.buried_card_ids
     };
 
-    insertLog(tx, ctx, deviceSeq, createdLog);
+    insertLog(tx, ctx, deviceSeq, createdLog, payload.id);
     replayCardInTransaction(tx, payload.card_id, ctx.now, {
       persist: true,
       deviceId: ctx.deviceId
@@ -253,7 +263,7 @@ export function handleReview(
     return { status: 'applied' };
   }
 
-  insertLog(tx, ctx, deviceSeq, createdLog);
+  insertLog(tx, ctx, deviceSeq, createdLog, payload.id);
   updateCardFromResult(tx, ctx, resultCard);
   buryCards(tx, ctx, settingsRow, payload.buried_card_ids, payload.card_id, payload.review_time);
   return { status: 'applied' };
@@ -273,7 +283,13 @@ export function handleReset(
 
   const before = toStudyCard(cardRow);
   const reviewTime = payload.review_time ?? ctx.now;
-  const resetLogId = insertLog(tx, ctx, deviceSeq, createResetLog(before, reviewTime, study));
+  const resetLogId = insertLog(
+    tx,
+    ctx,
+    deviceSeq,
+    createResetLog(before, reviewTime, study),
+    payload.id
+  );
 
   // C 8절: on a deleted card the reset is only logged (same as reviews that
   // arrive after a delete); schedule columns are untouched.
@@ -363,7 +379,7 @@ export function handleUndo(
   const seq = nextServerSeq(tx);
   tx.insert(reviewUndo)
     .values({
-      id: uuidv7(ctx.now),
+      id: payload.id ?? uuidv7(ctx.now),
       reviewId: target.id,
       createdAt: payload.created_at ?? ctx.now,
       deviceId: ctx.deviceId,

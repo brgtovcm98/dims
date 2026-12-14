@@ -877,6 +877,16 @@ describe('sync push scenarios (F 8절, server side)', () => {
     const db = setup();
     const deck = deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' });
 
+    // Previous wire version (protocol 2) must be rejected with 426.
+    await expect(
+      pushSync(ctxFor(db, 'device-1'), {
+        protocol: 2,
+        device_id: 'device-1',
+        ack_seq: 0,
+        ops: [deck]
+      })
+    ).rejects.toMatchObject({ code: 'upgrade_required', status: 426 });
+
     await expect(
       pushSync(ctxFor(db, 'device-1'), {
         protocol: 999,

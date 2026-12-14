@@ -13,6 +13,7 @@ import { saveNoteLocally } from '../write/actions/note.js';
 import { reviewCardLocally } from '../write/actions/review.js';
 import { attachMedia } from '../media/attach.js';
 import { SyncEngine } from './engine.js';
+import { SYNC_PROTOCOL } from './protocol.js';
 import { createSerialLock } from './lock.js';
 import { getSyncState } from './state.js';
 import { discardPendingForNewDevice } from '../session.js';
@@ -101,6 +102,7 @@ describe('SyncEngine', () => {
       const result = await engine(server).request('manual');
       expect(result.state).toBe(state);
       expect(await db.outbox.count()).toBe(before);
+      expect(server.pushes[0]?.protocol).toBe(SYNC_PROTOCOL);
     }
   });
 

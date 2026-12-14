@@ -10,6 +10,7 @@ import type { SyncEntity } from '../db/tables.js';
 import { getSyncState } from './state.js';
 import type { PullPage } from './protocol.js';
 import { applyOutboxOpLocally } from './reapply.js';
+import { mergeDuplicateLocalReviewLogs } from './review-log-merge.js';
 
 const APPLY_ORDER: readonly SyncEntity[] = [
   'note_type_version',
@@ -111,6 +112,10 @@ export async function applyPullPage(
         if (id) changed.add(`${inbox.entity}:${id}`);
         applied += 1;
       }
+
+      // Legacy duplicates are merged before outbox re-application so pending
+      // undo ops see the canonical server review id.
+      await mergeDuplicateLocalReviewLogs(db);
 
       const pending = await db.outbox.orderBy('device_seq').toArray();
       for (const op of pending) {
