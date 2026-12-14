@@ -87,7 +87,7 @@ src/
 CSP는 SvelteKit `csp` 설정으로 넣고(G 6절), 나머지 보안 헤더(`X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`)는 `handle`에서 붙인다.
 
 ### 오류 응답
-`http/respond.ts`의 `fail(code, message, details?)`가 E 2절 형식 `{ error: { code, message, details } }`와 상태 코드를 함께 만든다. 서비스는 `DomainError(code, details)`를 던지고 진입점이 변환한다.
+`http/respond.ts`의 `fail(code, message, details?)`가 E 2절 형식 `{ error: { code, message, details } }`와 상태 코드를 함께 만든다. 서비스는 `DomainError(code, details)`를 던지고 진입점이 변환한다. `DomainError` 정의는 `service/errors.ts` 하나뿐이고 코드→상태 맵(`DOMAIN_ERROR_STATUS`)과 `status` 필드를 함께 가진다.
 
 | 코드 | 상태 | 쓰는 곳 |
 |---|---|---|
@@ -291,7 +291,7 @@ kind별 처리기:
 
 - `auth/password.ts`: argon2id 검증만 한다(해시는 환경 변수 `ADMIN_PASSWORD_HASH`로만 들어옴, E 4절). 비교 시간은 라이브러리의 상수 시간 비교에 맡긴다.
 - `auth/lockout.ts`: 15분 창의 실패 시각 목록을 프로세스 메모리에 둔다. 5회 차면 15분 잠금, 잠금 중 시도는 검증하지 않고 `429`. 전역 잠금이다(E 4절). 재시작하면 초기화된다(E 4절).
-- 로그인 성공: 기기를 정한다. 로그인 요청에 기존 `device_id`가 있고 그 기기가 존재하며 폐기되지 않았으면 그 기기를 이어 쓴다(세션 만료 뒤 재로그인, F 6절). 그 밖에는 기기 행을 새로 만든다(`id = uuidv7`, `name`은 User-Agent에서 만든 기본 이름, 나중에 P07에서 변경). 세션 토큰(256비트)을 만들어 `session`에 해시만 저장한다. 쿠키 `HttpOnly; Secure; SameSite=Lax; Path=/`, 만료 30일. 응답 본문에 `device_id`를 돌려준다. 기기는 이 값이 저장된 값과 다르면 아웃박스 처리를 사용자에게 묻는다(J 6절).
+- 로그인 성공: 기기를 정한다. 로그인 요청에 기존 `device_id`가 있고 그 기기가 존재하며 폐기되지 않았으면 그 기기를 이어 쓴다(세션 만료 뒤 재로그인, F 6절). 그 밖에는 기기 행을 새로 만든다(`id = uuidv7`, `name`은 User-Agent에서 만든 기본 이름, 나중에 P07에서 변경). 세션 토큰(256비트)을 만들어 `session`에 해시만 저장한다. 쿠키 이름은 `dims_session`이고 `HttpOnly; Secure; SameSite=Lax; Path=/`, 만료 30일. 응답 본문에 `device_id`를 돌려준다. 기기는 이 값이 저장된 값과 다르면 아웃박스 처리를 사용자에게 묻는다(J 6절).
 - 슬라이딩 만료: `resolveSession`이 `last_seen_at`이 하루 넘게 지났을 때만 `expires_at`을 연장하고 쿠키를 다시 보낸다(요청마다 쓰지 않기 위해).
 
 ## 8. 백그라운드 작업
