@@ -203,6 +203,54 @@ describe('client op payloads vs server wire zod (F 3~4절)', () => {
       ])
     );
   });
+
+  it('passes leech ops through the server zod when lapses reach the threshold (C 7절)', async () => {
+    await saveNoteLocally(store, {
+      id: 'leech-note',
+      deckId: 'deck-1',
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'Leech', back: 'Card' },
+      now: NOW
+    });
+    const card = (await db.card.where('note_id').equals('leech-note').first())!;
+
+    // A Review-state card one lapse short of the default threshold (8).
+    await db.card.put({
+      ...card,
+      state: 2, // State.Review
+      stability: 10,
+      stability_fast: 12,
+      difficulty: 5,
+      reps: 4,
+      lapses: 7,
+      last_review_at: NOW - 86_400_000
+    });
+
+    await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Again,
+      durationMs: 500,
+      now: NOW + 10
+    });
+
+    const ops = await db.outbox.toArray();
+    const leechTagOp = ops.find((op) => op.kind === 'upsert' && op.entity === 'note_tag');
+    const suspendOp = ops.find((op) => op.kind === 'upsert' && op.entity === 'card');
+    const reviewOp = ops.find((op) => op.kind === 'review');
+    expect(leechTagOp?.payload).toMatchObject({ tag: 'leech' });
+    expect(suspendOp?.payload).toMatchObject({ suspended: true });
+    expect(reviewOp).toBeDefined();
+
+    const parsedTag = wireSchemas['upsert:note_tag'].safeParse(leechTagOp!.payload);
+    if (!parsedTag.success)
+      throw new Error(`leech note_tag failed zod: ${parsedTag.error.message}`);
+    const parsedCard = wireSchemas['upsert:card'].safeParse(suspendOp!.payload);
+    if (!parsedCard.success) throw new Error(`leech card failed zod: ${parsedCard.error.message}`);
+    const parsedReview = wireSchemas['review:card'].safeParse(reviewOp!.payload);
+    if (!parsedReview.success)
+      throw new Error(`leech review failed zod: ${parsedReview.error.message}`);
+  });
 });
 
 describe('media upload wire (F 4절)', () => {

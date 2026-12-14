@@ -72,8 +72,11 @@ function deleteNoteSearchIndex(tx: SyncExecutor, noteId: string): void {
   tx.run(sql`DELETE FROM note_fts WHERE note_id = ${noteId}`);
 }
 
-/** Note → its cards and note_tag rows (B 4절). The note row itself is
- * already stamped by the caller (`handleDeleteNote`). */
+/**
+ * Note → its cards and note_tag rows (B 4절). Runs *before* the caller
+ * (`handleDeleteNote`) stamps the note row, so the plan still sees the note
+ * as active; the note stamp itself stays in the handler.
+ */
 export function cascadeDeleteNote(tx: SyncExecutor, noteId: string, options: CascadeOptions): void {
   const notes = tx
     .select({ id: note.id, deckId: note.deckId, deletedAt: note.deletedAt })

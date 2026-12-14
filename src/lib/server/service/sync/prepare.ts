@@ -37,13 +37,13 @@ export async function prepareOps(
         { id: payload.data.id, notetype: payload.data.notetype, fields: payload.data.fields },
         { id: version.id, typeId: version.typeId, definition: version.definition }
       );
-      const sortText =
-        payload.data.sort_text ??
-        extractSortText(
-          { id: payload.data.id, notetype: payload.data.notetype, fields: payload.data.fields },
-          { id: version.id, typeId: version.typeId, definition: version.definition }
-        );
-      const noteChecksum = payload.data.checksum ?? (await checksum(sortText));
+      // I 5절: the server recalculates `sort_text` and `checksum` with the
+      // same `core/text` functions; client-supplied values are never trusted.
+      const sortText = extractSortText(
+        { id: payload.data.id, notetype: payload.data.notetype, fields: payload.data.fields },
+        { id: version.id, typeId: version.typeId, definition: version.definition }
+      );
+      const noteChecksum = await checksum(sortText);
 
       prepared.set(op.device_seq, {
         cards: cards.map((computed) => ({

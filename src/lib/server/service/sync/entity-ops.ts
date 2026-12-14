@@ -9,9 +9,10 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { diffCards } from '../../../core/cardgen/index.js';
 import { uuidv7 } from '../../../core/ids/uuidv7.js';
+import { builtinNoteType } from '../../../core/notetype/builtins.js';
 import { validateNoteTypeDefinition } from '../../../core/notetype/index.js';
-import { plainText } from '../../../core/text/plain.js';
 import { normalizeGroupName, normalizeTag } from '../../../core/text/normalize.js';
+import { plainText } from '../../../core/text/plain.js';
 import { nextServerSeq } from '../../db/seq.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import {
@@ -27,6 +28,7 @@ import {
 import { cascadeDeleteDeck, cascadeDeleteNote, type SyncExecutor } from './cascade.js';
 import type { OpResult, PreparedNote, SyncContext } from './types.js';
 import { deckNameKey, incomingWins, type LwwRow } from './util.js';
+import { stableJson } from '../notetypes/index.js';
 import type {
   CardPayload,
   DeleteNotePayload,
@@ -199,6 +201,19 @@ export function handleNoteTypeUpsert(
     return { status: 'rejected', reason: 'invalid_input' };
   }
 
+  // Built-in note types are read-only (same rule as `service/notetypes`):
+  // a sync upsert may only repeat the exact built-in definition; any name,
+  // definition or pointer change is rejected as `builtin_read_only`.
+  const builtin = builtinNoteType(payload.id);
+  if (builtin) {
+    const same =
+      payload.name === builtin.name &&
+      version.id === builtin.versionId &&
+      stableJson(version.definition) === stableJson(builtin.definition) &&
+      (payload.current_version_id ?? version.id) === builtin.versionId;
+    return same ? { status: 'applied' } : { status: 'rejected', reason: 'builtin_read_only' };
+  }
+
   const validation = validateNoteTypeDefinition(version.definition as NoteTypeDefinition);
   if (validation.errors.length > 0) {
     return { status: 'rejected', reason: `invalid_definition:${validation.errors[0].code}` };
@@ -210,9 +225,11 @@ export function handleNoteTypeUpsert(
     .where(eq(noteTypeVersion.id, version.id))
     .get();
   if (existingVersion) {
+    // Same-content check with sorted keys, matching `service/notetypes`:
+    // a definition that only differs in key order is the same definition.
     const same =
       existingVersion.typeId === version.type_id &&
-      JSON.stringify(existingVersion.definition) === JSON.stringify(version.definition);
+      stableJson(existingVersion.definition) === stableJson(version.definition);
     if (!same) {
       return {
         status: 'rejected',

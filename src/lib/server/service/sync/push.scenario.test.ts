@@ -16,7 +16,10 @@ import {
 import { pushSync } from './push.js';
 import { toStudyCard, toStudySettings } from '../study/mappers.js';
 import { reviewCard } from '../../../core/scheduler/review.js';
+import { extractSortText } from '../../../core/cardgen/index.js';
+import { checksum } from '../../../core/text/normalize.js';
 import { nextDayStart } from '../../../core/time/day.js';
+import { BUILTIN_NOTE_TYPES } from '../../../core/notetype/index.js';
 import type { SyncOp } from '../../../shared/schema/sync.js';
 import { SYNC_PROTOCOL } from '../../../shared/limits.js';
 import { nextTestSeq } from '../study/testing.js';
@@ -848,5 +851,106 @@ describe('sync push scenarios (F 8절, server side)', () => {
     expect(afterReset.state).toBe(afterUndo.state);
     expect(afterReset.dueAt).toBe(afterUndo.dueAt);
     expect(afterReset.updatedAt).toBe(afterUndo.updatedAt);
+  });
+
+  it('accepts a same-content version whose keys are ordered differently', async () => {
+    const db = setup();
+    await push(db, 'device-1', [deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' })]);
+    const first = await push(db, 'device-1', [noteTypeOp(nextSeq())]);
+    expect(first.results[0].status).toBe('applied');
+
+    // Same definition content, different key order: not a version conflict.
+    const reordered = noteTypeOp(nextSeq(), { updatedAt: SYNC_NOW + 1_000 });
+    const version = reordered.payload.version as Record<string, unknown>;
+    const definition = version.definition as Record<string, unknown>;
+    version.definition = {
+      css: definition.css,
+      templates: definition.templates,
+      sort_field_id: definition.sort_field_id,
+      fields: definition.fields
+    };
+
+    const second = await push(db, 'device-1', [reordered]);
+    expect(second.results[0].status).toBe('applied');
+    expect(second.results[0].reason).toBeUndefined();
+  });
+
+  it('rejects built-in note type changes coming through sync', async () => {
+    const db = setup();
+    const basic = BUILTIN_NOTE_TYPES.find((type) => type.id === 'basic')!;
+    const typeOp = (overrides: { name?: string; versionId?: string } = {}): SyncOp => ({
+      device_seq: nextSeq(),
+      kind: 'upsert',
+      entity: 'note_type',
+      entity_id: 'basic',
+      client_time: SYNC_NOW,
+      payload: {
+        id: 'basic',
+        name: overrides.name ?? basic.name,
+        current_version_id: overrides.versionId ?? basic.versionId,
+        archived_at: null,
+        created_at: SYNC_NOW,
+        updated_at: SYNC_NOW,
+        deleted_at: null,
+        device_id: 'device-1',
+        version: {
+          id: basic.versionId,
+          type_id: 'basic',
+          parent_id: null,
+          definition: basic.definition,
+          created_at: SYNC_NOW,
+          device_id: 'device-1'
+        }
+      }
+    });
+
+    // An identical re-push of the built-in definition is accepted.
+    const identical = await push(db, 'device-1', [typeOp()]);
+    expect(identical.results[0].status).toBe('applied');
+
+    const renamed = await push(db, 'device-1', [typeOp({ name: '변조된 기본' })]);
+    expect(renamed.results[0].status).toBe('rejected');
+    expect(renamed.results[0].reason).toBe('builtin_read_only');
+
+    const redefined = noteTypeOp(nextSeq(), { id: 'basic', versionId: 'basic@1' });
+    (redefined.payload as Record<string, unknown>).name = basic.name;
+    (redefined.payload as Record<string, unknown>).current_version_id = 'basic@1';
+    const version = (redefined.payload as Record<string, unknown>).version as Record<
+      string,
+      unknown
+    >;
+    version.id = 'basic@1';
+    version.type_id = 'basic';
+    const conflict = await push(db, 'device-1', [redefined]);
+    expect(conflict.results[0].status).toBe('rejected');
+    expect(conflict.results[0].reason).toBe('builtin_read_only');
+  });
+
+  it('recalculates note sort_text and checksum on the server (I 5절)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' })]);
+    const op = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'front', back: 'back' }
+    });
+    op.payload.sort_text = 'BOGUS';
+    op.payload.checksum = 999_999;
+    await push(db, 'device-1', [op]);
+
+    const versionRow = db.db
+      .select()
+      .from(noteTypeVersion)
+      .where(eq(noteTypeVersion.id, 'basic@1'))
+      .get();
+    if (!versionRow) throw new Error('basic@1 missing');
+
+    const expectedSort = extractSortText(
+      { id: 'note-1', notetype: 'basic', fields: { front: 'front', back: 'back' } },
+      { id: versionRow.id, typeId: versionRow.typeId, definition: versionRow.definition }
+    );
+    const noteRow = db.db.select().from(note).where(eq(note.id, 'note-1')).get();
+    expect(noteRow?.sortText).toBe(expectedSort);
+    expect(noteRow?.checksum).toBe(await checksum(expectedSort));
   });
 });

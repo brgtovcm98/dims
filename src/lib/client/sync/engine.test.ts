@@ -153,6 +153,39 @@ describe('SyncEngine', () => {
     expect(sync.getStatus().countMismatch).not.toBeNull();
   });
 
+  it('keeps counts on every pull page and compares the last one (F 4절)', async () => {
+    await addNote('note-1');
+    await db.note.delete('note-1');
+
+    const server = new FakeSyncServer({ now: () => NOW });
+    server.pages = [
+      {
+        epoch: 'epoch-1',
+        last_backup_at: null,
+        server_time: NOW,
+        next_since: 1,
+        has_more: true,
+        rows: {}
+      },
+      {
+        epoch: 'epoch-1',
+        last_backup_at: null,
+        server_time: NOW,
+        next_since: 2,
+        has_more: false,
+        rows: {},
+        counts: { deck: 1, note: 1, card: 1, note_tag: 0 }
+      }
+    ];
+    const sync = engine(server);
+    const result = await sync.request('startup', { counts: true });
+
+    expect(result.state).toBe('idle');
+    expect(server.pulls.length).toBe(2);
+    expect(server.pulls.every((pull) => pull.counts)).toBe(true);
+    expect(sync.getStatus().countMismatch).not.toBeNull();
+  });
+
   it('records clock skew and warns after five minutes', async () => {
     const { card } = await addNote();
     await reviewCardLocally(store, {

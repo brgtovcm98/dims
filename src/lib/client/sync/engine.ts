@@ -11,6 +11,7 @@ import { pushOutbox, type PushOutcome } from './push.js';
 import { applyPullPage } from './pull.js';
 import type { SyncTransport } from './protocol.js';
 import type { SyncCounts } from '../../shared/schema/sync.js';
+import { CLOCK_SKEW_MS } from '../../shared/limits.js';
 import { SYNC_PROTOCOL } from './protocol.js';
 import { getSyncState } from './state.js';
 import { countActiveRows, collectTodayQueueMediaShas } from '../repo/index.js';
@@ -177,16 +178,17 @@ export class SyncEngine {
       }
       errors.push(...push.errors);
 
-      let requestCounts = counts;
+      // F 4절 건수 확인: keep `counts=1` on every page of this run. The server
+      // only computes counts on the last page (`has_more = false`), so a
+      // multi-page sync would otherwise never receive them.
       for (let pageIndex = 0; pageIndex < 1000; pageIndex += 1) {
         const state = await getSyncState(this.db);
         const page = await this.transport.pull({
           since: state.last_server_seq,
           epoch: state.server_epoch,
           protocol: SYNC_PROTOCOL,
-          counts: requestCounts
+          counts
         });
-        requestCounts = false;
 
         if (page.status === 401) return this.finish('auth_required', errors, push, upload);
         if (page.status === 403) return this.finish('device_revoked', errors, push, upload);
@@ -291,7 +293,7 @@ export class SyncEngine {
       state,
       errors,
       clockSkewMs,
-      clockSkewWarning: Math.abs(clockSkewMs) > 5 * 60 * 1000,
+      clockSkewWarning: Math.abs(clockSkewMs) > CLOCK_SKEW_MS,
       countMismatch,
       ...(syncedAt !== undefined ? { lastSyncedAt: syncedAt } : {})
     });

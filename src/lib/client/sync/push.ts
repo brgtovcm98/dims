@@ -43,9 +43,12 @@ export async function pushOutbox(
     if (ops.length === 0) break;
 
     const state = await getSyncState(db);
+    if (!state.device_id) {
+      throw new Error('sync state has no device_id; log in before pushing');
+    }
     const response = await transport.push({
       protocol: SYNC_PROTOCOL,
-      device_id: state.device_id || 'local-device',
+      device_id: state.device_id,
       ack_seq: state.ack_seq,
       ops: ops.map((op) => ({
         device_seq: op.device_seq,
