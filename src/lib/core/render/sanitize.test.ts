@@ -56,11 +56,10 @@ describe('DOMPurify rules (blocks mode)', () => {
     expect(output).not.toContain('class="language-js"');
   });
 
-  it('drops layout tags that belong to HTML mode but keeps their text', () => {
+  it('keeps markdown headings but drops html-mode-only layout tags', () => {
     const output = sanitize('<h1>Title</h1><div>Body</div>');
-    expect(output).not.toContain('<h1>');
+    expect(output).toContain('<h1>Title</h1>');
     expect(output).not.toContain('<div>');
-    expect(output).toContain('Title');
     expect(output).toContain('Body');
   });
 });

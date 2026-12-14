@@ -167,20 +167,22 @@ describe('study queue', () => {
     expect(result.cardIds.sort()).toEqual(['card-1', 'card-2']);
   });
 
-  it('orders today learning, then reviews by due, then interleaves new', () => {
+  it('orders today learning first, then reviews by day, then interleaves new', () => {
     const cards = [
       card('card-learning', 'note-1', 'deck-1', {
         state: State.Learning,
         dueAt: NOW - 60_000,
         step: 1
       }),
-      card('card-review-1', 'note-2', 'deck-1', {
+      // Different days so the due-day order is deterministic (C 4절: same-day
+      // reviews are shuffled by seed, so a same-day pair could not be ordered).
+      card('card-review-today', 'note-2', 'deck-1', {
         state: State.Review,
         dueAt: NOW - 2_000
       }),
-      card('card-review-2', 'note-3', 'deck-1', {
+      card('card-review-yesterday', 'note-3', 'deck-1', {
         state: State.Review,
-        dueAt: NOW - 1_000
+        dueAt: NOW - 26 * 60 * 60 * 1000
       }),
       card('card-new', 'note-4', 'deck-1')
     ];
@@ -190,8 +192,8 @@ describe('study queue', () => {
     const result = buildQueue(input({ cards, notes }));
 
     expect(result.cardIds[0]).toBe('card-learning');
-    expect(result.cardIds.indexOf('card-review-1')).toBeLessThan(
-      result.cardIds.indexOf('card-review-2')
+    expect(result.cardIds.indexOf('card-review-yesterday')).toBeLessThan(
+      result.cardIds.indexOf('card-review-today')
     );
     expect(result.cardIds).toContain('card-new');
     expect(result.counts.new).toBe(1);

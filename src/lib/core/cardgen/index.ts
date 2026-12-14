@@ -7,10 +7,10 @@ export {
   type ComputedCard
 } from './compute.js';
 export { diffCards, type CardDiff, type ExistingCardState } from './diff.js';
+export { clozeOrdinals } from '../text/cloze.js';
 export {
-  clozeOrdinals,
   decodeHtmlEntities,
   hasFieldValue,
   hasValidMediaReference,
   plainText
-} from './text.js';
+} from '../text/plain.js';

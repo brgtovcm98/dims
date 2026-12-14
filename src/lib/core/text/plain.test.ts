@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  clozeOrdinals,
-  decodeHtmlEntities,
-  hasFieldValue,
-  hasValidMediaReference,
-  plainText
-} from './text.js';
+import { decodeHtmlEntities, hasFieldValue, hasValidMediaReference, plainText } from './plain.js';
 
 const HASH = 'b'.repeat(64);
 
@@ -38,15 +32,7 @@ describe('hasFieldValue', () => {
     expect(hasFieldValue(`[sound:${HASH}]`)).toBe(true);
     expect(hasFieldValue(`<img src="/media/${HASH}">`)).toBe(true);
     expect(hasValidMediaReference(`![alt](/media/${HASH})`)).toBe(true);
-    expect(hasValidMediaReference(`![alt](/media/not-a-hash)`)).toBe(false);
-  });
-});
-
-describe('clozeOrdinals', () => {
-  it('collects distinct cloze numbers in ascending order', () => {
-    expect(clozeOrdinals('{{c2::b}} {{c1::a}} {{c1::again}}')).toEqual([1, 2]);
-    expect(clozeOrdinals('no cloze here')).toEqual([]);
-    expect(clozeOrdinals('{{c3::x::hint}}')).toEqual([3]);
+    expect(hasValidMediaReference('![alt](/media/not-a-hash)')).toBe(false);
   });
 });
 

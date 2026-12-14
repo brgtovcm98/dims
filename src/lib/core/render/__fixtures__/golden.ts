@@ -1,3 +1,6 @@
+// Test-only golden-file helper — never import this from production code.
+// Node APIs are allowed here because only *.test.ts files consume it and
+// nothing from `src/` imports `__fixtures__/`.
 import { expect } from 'vitest';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

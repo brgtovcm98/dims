@@ -11,7 +11,8 @@ import type { NoteTypeDefinition, NoteTypeTemplate } from '../../shared/types.js
 import { cardId, customCardId } from '../ids/uuidv5.js';
 import { isBuiltinNoteTypeId } from '../notetype/builtins.js';
 import { analyzeTemplateFace } from '../notetype/template.js';
-import { clozeOrdinals, hasFieldValue, plainText } from './text.js';
+import { clozeOrdinals } from '../text/cloze.js';
+import { hasFieldValue, plainText } from '../text/plain.js';
 
 export interface CardGenNote {
   id: string;

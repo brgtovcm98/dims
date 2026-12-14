@@ -5,6 +5,7 @@
  * The browser sanitizes the result (`sanitize.ts`) and renders it into a Shadow
  * DOM (`CardView`, M3). Server code only calls this to prepare HTML strings.
  */
+import { hasFieldValue } from '../text/plain.js';
 import { renderClozeFace } from './cloze.js';
 import { markdownToHtml } from './markdown.js';
 import { mediaFieldHtml, replaceSoundTokens } from './media.js';
@@ -94,7 +95,7 @@ function renderCustomFaces(input: CustomRenderInput): RenderFacesResult {
   for (const field of definition.fields) {
     const raw = input.fields[field.id] ?? '';
     fieldHtmlById.set(field.id, fieldHtml(field, raw));
-    hasValueById.set(field.id, raw.trim().length > 0);
+    hasValueById.set(field.id, hasFieldValue(raw));
   }
 
   if (template.mode === 'blocks') {

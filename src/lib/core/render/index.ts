@@ -1,4 +1,5 @@
-export { hasNestedCloze, renderClozeFace, scanCloze } from './cloze.js';
+export { renderClozeFace } from './cloze.js';
+export { hasNestedCloze, scanCloze } from '../text/cloze.js';
 export { HOST_CONTAINMENT_CSS, sanitizeCss } from './css.js';
 export { diffTypedAnswer, type TypeDiffKind, type TypeDiffResult } from './typediff.js';
 export { renderFaces, wrapCardFace } from './faces.js';

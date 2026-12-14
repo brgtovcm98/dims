@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mixNew } from './mix.js';
+import { mixNew, sortReviewsByDue } from './mix.js';
 
 describe('new/review mixing', () => {
   it('keeps every card and does not put all new cards at the end', () => {
@@ -12,5 +12,46 @@ describe('new/review mixing', () => {
   it('returns the original list when one side is empty', () => {
     expect(mixNew(['r1', 'r2'], [])).toEqual(['r1', 'r2']);
     expect(mixNew([], ['n1', 'n2'])).toEqual(['n1', 'n2']);
+  });
+});
+
+describe('review ordering', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const dayStartOf = (dueAt: number) => Math.floor(dueAt / DAY) * DAY;
+  const card = (id: string, dueAt: number) => ({ id, dueAt });
+
+  it('keeps earlier days first and shuffles within the same day (C 4절)', () => {
+    const yesterday = [card('a1', -3 * 60_000), card('a2', -2 * 60_000)];
+    const today = [card('b1', 60_000), card('b2', 120_000), card('b3', 180_000)];
+    const ordered = sortReviewsByDue([...today, ...yesterday], 42, dayStartOf);
+
+    expect(
+      ordered
+        .map((item) => item.id)
+        .slice(0, 2)
+        .sort()
+    ).toEqual(['a1', 'a2']);
+    expect(
+      ordered
+        .map((item) => item.id)
+        .slice(2)
+        .sort()
+    ).toEqual(['b1', 'b2', 'b3']);
+    // Within one day the order comes from the seeded rng, not the due time.
+    const firstRun = ordered.map((item) => item.id).join(',');
+    const rerun = sortReviewsByDue([...today, ...yesterday], 42, dayStartOf)
+      .map((item) => item.id)
+      .join(',');
+    expect(firstRun).toBe(rerun);
+  });
+
+  it('shuffles same-day cards for at least one of a few seeds', () => {
+    const today = [card('b1', 60_000), card('b2', 120_000), card('b3', 180_000)];
+    const dueOrder = ['b1', 'b2', 'b3'];
+    const shuffledSomewhere = [1, 2, 3, 4, 5].some((seed) => {
+      const ids = sortReviewsByDue(today, seed, dayStartOf).map((item) => item.id);
+      return ids.join(',') !== dueOrder.join(',');
+    });
+    expect(shuffledSomewhere).toBe(true);
   });
 });

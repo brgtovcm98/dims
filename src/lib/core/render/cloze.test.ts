@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { hasNestedCloze, renderClozeFace, scanCloze } from './cloze.js';
+import { clozeOrdinals, hasNestedCloze, scanCloze } from '../text/cloze.js';
+import { renderClozeFace } from './cloze.js';
 
 describe('cloze', () => {
   const sentence = 'A {{c1::first}} and {{c1::second::hint}} then {{c2::third}}.';
@@ -28,10 +29,27 @@ describe('cloze', () => {
     expect(result.back).toBe('<span class="cloze">answer</span>');
   });
 
-  it('reports nested clozes and still renders the outer token', () => {
-    expect(hasNestedCloze('{{c1::outer {{c2::inner}} }}')).toBe(true);
-    const result = renderClozeFace('{{c1::outer {{c2::inner}} }}', 1);
+  it('reports nested clozes and treats the outer opener as literal text', () => {
+    const nested = '{{c1::outer {{c2::inner}} }}';
+    expect(hasNestedCloze(nested)).toBe(true);
+    const result = renderClozeFace(nested, 2);
     expect(result.warnings.map((warning) => warning.code)).toContain('nested-cloze');
+    expect(result.front).toBe('{{c1::outer [...] }}');
+    expect(result.back).toBe('{{c1::outer <span class="cloze">inner</span> }}');
+  });
+
+  it('detects the same card numbers that card generation uses', () => {
+    for (const text of [
+      'A {{c1::x}} {{c2::y}}',
+      '{{c1::outer {{c2::inner}} }}',
+      '{{c1::a}b}}',
+      'no cloze here'
+    ]) {
+      const numbers = [...new Set(scanCloze(text).tokens.map((token) => token.number))].sort(
+        (left, right) => left - right
+      );
+      expect(numbers, text).toEqual(clozeOrdinals(text));
+    }
   });
 
   it('does not flag ordinary repeated numbers as nested', () => {

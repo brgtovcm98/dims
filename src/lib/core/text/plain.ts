@@ -1,16 +1,17 @@
 /**
- * Text-level helpers for card generation and `sort_text` (B 3절, D 1절).
+ * Value judgment and plain-text extraction (D 1절, I 3절 `core/text`).
  *
- * Card generation judges values without rendering: whitespace and markdown
- * formatting alone do not count, but a valid media reference does (D 1절).
+ * `hasFieldValue` decides whether a field holds content without rendering:
+ * whitespace and markdown formatting alone do not count, but a valid media
+ * reference does. Card generation and rendering share this judgment.
  *
  * Pure TypeScript: no Node, SvelteKit or DB imports.
  */
+import { stripClozeAnswers } from './cloze.js';
 
 const MEDIA_IMAGE_REF = /!\[[^\]]*\]\(\/media\/[0-9a-f]{64}\)/;
 const MEDIA_AUDIO_REF = /\[sound:[0-9a-f]{64}\]/i;
 const MEDIA_HTML_REF = /<(?:img|audio)\b[^>]*\bsrc\s*=\s*["']\/media\/[0-9a-f]{64}["']/i;
-const CLOZE = /\{\{c(\d+)::([^{}]*?)(?:::[^{}]*?)?\}\}/g;
 const MARKDOWN_FORMATTING_ONLY = /[\\`*_{}[\]()#+\-.!>~|^=:]/g;
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -62,7 +63,7 @@ export function hasFieldValue(value: string | null | undefined): boolean {
   // Invalid/external image references are judged by their remaining text.
   text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
   text = text.replace(/\[sound:[^\]]*\]/gi, '');
-  text = text.replace(CLOZE, '$2');
+  text = stripClozeAnswers(text);
   text = decodeHtmlEntities(text);
   text = text.replace(/[\s\u200b-\u200d\ufeff]+/g, '');
   text = text.replace(MARKDOWN_FORMATTING_ONLY, '');
@@ -82,7 +83,7 @@ export function plainText(markdown: string): string {
   let text = markdown;
   text = text.replace(/!\[([^\]]*)\]\(\/media\/[0-9a-f]{64}\)/gi, '$1');
   text = text.replace(/\[sound:[0-9a-f]{64}\]/gi, '');
-  text = text.replace(CLOZE, '$2');
+  text = stripClozeAnswers(text);
   text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
   text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
   text = text.replace(/<[^>]*>/g, '');
@@ -92,16 +93,4 @@ export function plainText(markdown: string): string {
   text = decodeHtmlEntities(text);
 
   return text.replace(/\s+/g, ' ').trim();
-}
-
-/** Distinct `{{cN::...}}` ordinals in ascending order (B 4절). */
-export function clozeOrdinals(text: string): number[] {
-  if (typeof text !== 'string') {
-    return [];
-  }
-  const ordinals = new Set<number>();
-  for (const match of text.matchAll(CLOZE)) {
-    ordinals.add(Number(match[1]));
-  }
-  return [...ordinals].sort((left, right) => left - right);
 }

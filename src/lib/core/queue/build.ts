@@ -1,6 +1,6 @@
 /** Today's study queue (C 4절). */
 import { State } from 'ts-fsrs';
-import { dayEnd } from '../time/day.js';
+import { dayEnd, dayStart } from '../time/day.js';
 import type { StudyCard, StudyDeck, StudyNote, StudySettings } from '../study/types.js';
 import { cardStepMinutes, computeDailyLimits } from './counts.js';
 import { mixNew, sortReviewsByDue } from './mix.js';
@@ -109,7 +109,8 @@ export function buildQueue(input: QueueInput): QueueResult {
   todayLearning.sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id));
   earlyLearning.sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id));
 
-  const reviewPool = sortReviewsByDue([...dayLearning, ...reviews], input.seed);
+  const dayStartOf = (dueAt: number) => dayStart(dueAt, settings.timezone, settings.dayStartHour);
+  const reviewPool = sortReviewsByDue([...dayLearning, ...reviews], input.seed, dayStartOf);
   newCards.sort(
     (a, b) => a.noteId.localeCompare(b.noteId) || a.cardOrd - b.cardOrd || a.id.localeCompare(b.id)
   );
@@ -126,7 +127,7 @@ export function buildQueue(input: QueueInput): QueueResult {
 
   // Nothing else is available: show today-learning cards up to 20 minutes early.
   if (ordered.length === 0 && earlyLearning.length > 0) {
-    ordered = earlyLearning.slice(0, 20);
+    ordered = [...earlyLearning];
   }
 
   const shownReviewIds = new Set(reviewShown.map((card) => card.id));

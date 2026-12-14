@@ -11,16 +11,23 @@ export function createRng(seed: number): () => number {
   };
 }
 
-/** Stable sort by due time, random tie-break within the same due time. */
+/**
+ * Review ordering: earlier days first, then random within the same day
+ * (C 4절 "기한 순, 같은 날은 무작위"). `dayStartOf` maps a due time to the
+ * UTC start of the day it belongs to; without it the exact due time is used.
+ */
 export function sortReviewsByDue<T extends { id: string; dueAt: number }>(
   items: T[],
-  seed: number
+  seed: number,
+  dayStartOf: (dueAt: number) => number = (dueAt) => dueAt
 ): T[] {
   const rng = createRng(seed);
   const random = new Map(items.map((item) => [item.id, rng()]));
   return [...items].sort((a, b) => {
-    if (a.dueAt !== b.dueAt) {
-      return a.dueAt - b.dueAt;
+    const dayA = dayStartOf(a.dueAt);
+    const dayB = dayStartOf(b.dueAt);
+    if (dayA !== dayB) {
+      return dayA - dayB;
     }
     const ra = random.get(a.id) ?? 0;
     const rb = random.get(b.id) ?? 0;
