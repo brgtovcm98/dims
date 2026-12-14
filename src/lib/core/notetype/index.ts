@@ -21,6 +21,7 @@ export type {
 export {
   analyzeTemplateFace,
   buildFieldNameMap,
+  decompileTemplateHtml,
   lineOf,
   serializeTemplateHtml,
   type TemplateAnalysis,
@@ -29,8 +30,32 @@ export {
   type TemplateIssueCode
 } from './template.js';
 export {
+  STARTER_CARD_CSS,
+  analyzeTemplateCode,
+  compileTemplate,
+  htmlToBlocksPreview,
+  insertFieldReference,
+  insertTextAtSelection,
+  starterTemplate,
+  starterTemplateFromBlocks,
+  starterTemplateFromFields,
+  templateToBlocks,
+  type CompileTemplateResult,
+  type HtmlToBlocksPreview,
+  type StarterTemplateCode,
+  type StarterTemplateInput,
+  type TemplateCodeAnalysis,
+  type TemplateCodeInput,
+  type TemplateCodeIssue,
+  type TemplateCodeSection,
+  type TemplateCodeSeverity,
+  type TextSelectionResult
+} from './html-template.js';
+export {
   NOTE_TYPE_CSS_MAX_BYTES,
   TEMPLATE_FACE_MAX_BYTES,
+  cssSanitizeWarnings,
+  htmlSanitizeWarnings,
   toStoredNoteTypeDefinition,
   validateNoteTypeDefinition,
   type NoteTypeValidationCode,
