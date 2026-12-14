@@ -240,4 +240,30 @@ describe('note and study actions', () => {
     expect(after.due_at).toBe(before.due_at);
     expect(after.updated_at).toBe(before.updated_at);
   });
+
+  it('logs a reset on a deleted card without changing it (C 8절)', async () => {
+    await createBasicNote();
+    const card = (await db.card.where('note_id').equals('note-1').first())!;
+    await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 100,
+      now: NOW + 10
+    });
+
+    // Soft-deleted card (equivalent of the note-delete cascade).
+    await db.card.put({ ...card, deleted_at: NOW + 15, updated_at: NOW + 15 });
+    const before = (await db.card.get(card.id))!;
+
+    await resetCardLocally(store, { cardId: card.id, now: NOW + 20 });
+
+    const logs = await db.review_log.where('card_id').equals(card.id).toArray();
+    expect(logs.some((log) => log.kind === 'reset')).toBe(true);
+    expect((await db.outbox.toArray()).some((op) => op.kind === 'reset')).toBe(true);
+
+    const after = (await db.card.get(card.id))!;
+    expect(after.state).toBe(before.state);
+    expect(after.due_at).toBe(before.due_at);
+    expect(after.updated_at).toBe(before.updated_at);
+  });
 });

@@ -29,20 +29,26 @@ export async function resetCardLocally(
 
   await store.write(['card', 'review_log'], async (write) => {
     deviceSeq = await write.allocateSeq();
-    await write.put('card', {
-      ...cardRow,
-      state: after.state,
-      due_at: after.dueAt,
-      stability: after.stability,
-      stability_fast: after.stabilityFast,
-      difficulty: after.difficulty,
-      step: after.step,
-      reps: after.reps,
-      lapses: after.lapses,
-      last_review_at: after.lastReviewAt,
-      buried_until: after.buriedUntil,
-      updated_at: now
-    });
+
+    // C 8절: on a deleted card the reset is only logged (the server applies
+    // the same rule to the op); schedule columns are untouched.
+    if (cardRow.deleted_at === null) {
+      await write.put('card', {
+        ...cardRow,
+        state: after.state,
+        due_at: after.dueAt,
+        stability: after.stability,
+        stability_fast: after.stabilityFast,
+        difficulty: after.difficulty,
+        step: after.step,
+        reps: after.reps,
+        lapses: after.lapses,
+        last_review_at: after.lastReviewAt,
+        buried_until: after.buriedUntil,
+        updated_at: now
+      });
+    }
+
     await write.put('review_log', reviewLogRow(logId, log, deviceId, deviceSeq, now));
     await write.outbox(
       'reset',

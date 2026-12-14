@@ -301,16 +301,21 @@ export function resetCard(
     const after = resetCardState(before, ctx.now);
     const log = createResetLog(before, ctx.now, studySettings);
 
-    const cardSeq = nextServerSeq(tx);
-    tx.update(card)
-      .set({
-        ...cardValues(after),
-        updatedAt: ctx.now,
-        deviceId: ctx.deviceId,
-        serverSeq: cardSeq
-      })
-      .where(eq(card.id, after.id))
-      .run();
+    // C 8절: on a deleted card the reset is only logged (same as reviews
+    // that arrive after a delete); schedule columns are untouched.
+    const deleted = cardRow.deletedAt !== null;
+    if (!deleted) {
+      const cardSeq = nextServerSeq(tx);
+      tx.update(card)
+        .set({
+          ...cardValues(after),
+          updatedAt: ctx.now,
+          deviceId: ctx.deviceId,
+          serverSeq: cardSeq
+        })
+        .where(eq(card.id, after.id))
+        .run();
+    }
 
     const logSeq = nextServerSeq(tx);
     tx.insert(reviewLog)
@@ -324,7 +329,7 @@ export function resetCard(
       })
       .run();
 
-    return { card: after, log };
+    return { card: deleted ? before : after, log };
   });
 }
 

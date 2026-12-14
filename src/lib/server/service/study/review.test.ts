@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Rating, State } from 'ts-fsrs';
 import { createTestDatabase, type TestDatabase } from '../../db/testing.js';
@@ -260,6 +260,44 @@ describe('study service', () => {
     expect(replayedAfterReset.reps).toBe(1);
     expect(replayedAfterReset.lapses).toBe(0);
     expect(replayedAfterReset.dueAt).toBe(afterReset?.dueAt);
+  });
+
+  it('logs a reset on a deleted card without changing it (C 8절)', () => {
+    const db = setup();
+    insertNote(db.db, { id: 'note-1', deckId: 'deck-1' });
+    insertCard(db.db, {
+      id: 'card-1',
+      noteId: 'note-1',
+      deckId: 'deck-1',
+      state: State.Review,
+      stability: 10,
+      stabilityFast: 12,
+      difficulty: 5,
+      reps: 4,
+      dueAt: TEST_NOW
+    });
+    db.db
+      .update(card)
+      .set({ deletedAt: TEST_NOW + 1_000 })
+      .where(eq(card.id, 'card-1'))
+      .run();
+    const before = cardRow(db, 'card-1');
+
+    const result = resetCard(context(db, TEST_NOW + 2_000, 1), { cardId: 'card-1' });
+
+    const resetLogs = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, 'card-1'), eq(reviewLog.kind, 'reset')))
+      .all();
+    expect(resetLogs).toHaveLength(1);
+
+    const after = cardRow(db, 'card-1');
+    if (!after || !before) throw new Error('card row missing');
+    expect(after.state).toBe(before.state);
+    expect(after.dueAt).toBe(before.dueAt);
+    expect(after.updatedAt).toBe(before.updatedAt);
+    expect(result.card.state).toBe(State.Review);
   });
 
   it('aggregates 03:59 and 04:01 into different days (test 8)', () => {
