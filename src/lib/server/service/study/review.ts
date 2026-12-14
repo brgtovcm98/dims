@@ -8,6 +8,7 @@ import { createResetLog, resetCardState } from '../../../core/study/reset.js';
 import { planReview } from '../../../core/study/review.js';
 import type { ReviewLogRecord, StudyCard } from '../../../core/study/types.js';
 import { nextServerSeq } from '../../db/seq.js';
+import type { DbExecutor } from '../../db/client.js';
 import { card, noteTag, reviewLog, reviewUndo, settings } from '../../db/schema.js';
 import { LEECH_TAG } from '../../../core/scheduler/leech.js';
 import { toReviewLogRecord, toStudyCard, toStudySettings, type StudyContext } from './mappers.js';
@@ -150,6 +151,8 @@ export function recordReview(ctx: StudyContext, input: RecordReviewInput): Recor
 
 export interface UndoInput {
   cardId: string;
+  /** Sync op may name the exact review; the UI path omits it (C 8절). */
+  reviewId?: string;
 }
 
 export function undoLastReview(
@@ -157,9 +160,6 @@ export function undoLastReview(
   input: UndoInput
 ): { card: StudyCard; log: ReviewLogRecord; unburiedCards: StudyCard[] } {
   return ctx.db.transaction((tx) => {
-    const settingsRow = tx.select().from(settings).get();
-    if (!settingsRow) throw new Error('settings row is missing');
-
     const cardRow = tx.select().from(card).where(eq(card.id, input.cardId)).get();
     if (!cardRow) throw new Error(`card not found: ${input.cardId}`);
 
@@ -183,23 +183,13 @@ export function undoLastReview(
       .all()
       .map(toReviewLogRecord);
 
-    const log = logs.find((entry) => entry.kind === 'review' && !undone.has(entry.id));
-    if (!log) throw new Error('no review to undo');
+    const log = input.reviewId
+      ? logs.find((entry) => entry.id === input.reviewId)
+      : logs.find((entry) => entry.kind === 'review' && !undone.has(entry.id));
 
-    const siblings = tx
-      .select()
-      .from(card)
-      .where(eq(card.noteId, cardRow.noteId))
-      .all()
-      .map(toStudyCard);
-
-    const plan = planUndo({
-      card: toStudyCard(cardRow),
-      log,
-      siblings,
-      now: ctx.now,
-      undoCountInSession: undoneRows.length
-    });
+    if (!log || log.kind !== 'review' || undone.has(log.id)) {
+      throw new Error('no review to undo');
+    }
 
     const undoSeq = nextServerSeq(tx);
     tx.insert(reviewUndo)
@@ -213,18 +203,28 @@ export function undoLastReview(
       })
       .run();
 
-    const cardSeq = nextServerSeq(tx);
-    tx.update(card)
-      .set({
-        ...cardValues(plan.card),
-        updatedAt: ctx.now,
-        deviceId: ctx.deviceId,
-        serverSeq: cardSeq
-      })
-      .where(eq(card.id, plan.card.id))
-      .run();
+    const siblings = tx
+      .select()
+      .from(card)
+      .where(eq(card.noteId, cardRow.noteId))
+      .all()
+      .map(toStudyCard);
 
-    for (const unburied of plan.unburiedCards) {
+    // C 8절 / F 5절: only the server's latest valid review may be restored from
+    // its snapshot. An older review is undone by replaying the remaining logs.
+    const isLatest = !logs.some(
+      (entry) =>
+        entry.kind === 'review' &&
+        !undone.has(entry.id) &&
+        entry.id !== log.id &&
+        (entry.reviewTime > log.reviewTime ||
+          (entry.reviewTime === log.reviewTime && entry.id > log.id))
+    );
+
+    const unburiedCards = siblings.filter(
+      (sibling) => log.buriedCardIds.includes(sibling.id) && sibling.buriedUntil !== null
+    );
+    for (const unburied of unburiedCards) {
       const seq = nextServerSeq(tx);
       tx.update(card)
         .set({
@@ -237,7 +237,34 @@ export function undoLastReview(
         .run();
     }
 
-    return { card: plan.card, log, unburiedCards: plan.unburiedCards };
+    if (!isLatest) {
+      const replayed = replayCardInTransaction(tx, input.cardId, ctx.now, {
+        persist: true,
+        deviceId: ctx.deviceId
+      });
+      return { card: replayed, log, unburiedCards };
+    }
+
+    const plan = planUndo({
+      card: toStudyCard(cardRow),
+      log,
+      siblings,
+      now: ctx.now,
+      undoCountInSession: undoneRows.length
+    });
+
+    const cardSeq = nextServerSeq(tx);
+    tx.update(card)
+      .set({
+        ...cardValues(plan.card),
+        updatedAt: ctx.now,
+        deviceId: ctx.deviceId,
+        serverSeq: cardSeq
+      })
+      .where(eq(card.id, plan.card.id))
+      .run();
+
+    return { card: plan.card, log, unburiedCards };
   });
 }
 
@@ -288,65 +315,82 @@ export function replayCardState(
   ctx: StudyContext,
   input: { cardId: string; persist?: boolean }
 ): StudyCard {
-  return ctx.db.transaction((tx) => {
-    const settingsRow = tx.select().from(settings).get();
-    if (!settingsRow) throw new Error('settings row is missing');
-    const studySettings = toStudySettings(settingsRow);
+  return ctx.db.transaction((tx) =>
+    replayCardInTransaction(tx, input.cardId, ctx.now, {
+      persist: input.persist ?? false,
+      deviceId: ctx.deviceId
+    })
+  );
+}
 
-    const cardRow = tx.select().from(card).where(eq(card.id, input.cardId)).get();
-    if (!cardRow) throw new Error(`card not found: ${input.cardId}`);
+/**
+ * Replay a card inside an existing transaction (used by the sync push handlers).
+ * `core/scheduler.replay` is synchronous, so this stays inside better-sqlite3's
+ * synchronous transaction contract.
+ */
+export function replayCardInTransaction(
+  tx: DbExecutor,
+  cardId: string,
+  now: number,
+  options: { persist?: boolean; deviceId?: string | null } = {}
+): StudyCard {
+  const settingsRow = tx.select().from(settings).get();
+  if (!settingsRow) throw new Error('settings row is missing');
+  const studySettings = toStudySettings(settingsRow);
 
-    const stored = toStudyCard(cardRow);
-    const initial: StudyCard = {
-      ...stored,
-      state: 0,
-      dueAt: stored.createdAt,
-      lastReviewAt: null,
-      stability: null,
-      stabilityFast: null,
-      difficulty: null,
-      step: 0,
-      reps: 0,
-      lapses: 0,
-      buriedUntil: null
-    };
+  const cardRow = tx.select().from(card).where(eq(card.id, cardId)).get();
+  if (!cardRow) throw new Error(`card not found: ${cardId}`);
 
-    const logs = tx
-      .select()
-      .from(reviewLog)
-      .where(eq(reviewLog.cardId, input.cardId))
-      .all()
-      .map(toReviewLogRecord);
+  const stored = toStudyCard(cardRow);
+  const initial: StudyCard = {
+    ...stored,
+    state: 0,
+    dueAt: stored.createdAt,
+    lastReviewAt: null,
+    stability: null,
+    stabilityFast: null,
+    difficulty: null,
+    step: 0,
+    reps: 0,
+    lapses: 0,
+    buriedUntil: null
+  };
 
-    const undoIds = tx
-      .select({ reviewId: reviewUndo.reviewId })
-      .from(reviewUndo)
-      .innerJoin(reviewLog, eq(reviewUndo.reviewId, reviewLog.id))
-      .where(eq(reviewLog.cardId, input.cardId))
-      .all()
-      .map((row) => row.reviewId);
+  const logs = tx
+    .select()
+    .from(reviewLog)
+    .where(eq(reviewLog.cardId, cardId))
+    .all()
+    .map(toReviewLogRecord);
 
-    const replayed = replayCard({
-      initialCard: initial,
-      storedCard: stored,
-      logs,
-      undoIds,
-      settings: studySettings
-    });
+  const undoIds = tx
+    .select({ reviewId: reviewUndo.reviewId })
+    .from(reviewUndo)
+    .innerJoin(reviewLog, eq(reviewUndo.reviewId, reviewLog.id))
+    .where(eq(reviewLog.cardId, cardId))
+    .all()
+    .map((row) => row.reviewId);
 
-    if (input.persist) {
-      const seq = nextServerSeq(tx);
-      tx.update(card)
-        .set({
-          ...cardValues(replayed),
-          updatedAt: ctx.now,
-          deviceId: ctx.deviceId,
-          serverSeq: seq
-        })
-        .where(eq(card.id, replayed.id))
-        .run();
-    }
-
-    return replayed;
+  const replayed = replayCard({
+    initialCard: initial,
+    storedCard: stored,
+    logs,
+    undoIds,
+    settings: studySettings
   });
+
+  if (options.persist) {
+    const seq = nextServerSeq(tx);
+    tx.update(card)
+      .set({
+        ...cardValues(replayed),
+        updatedAt: now,
+        deviceId: options.deviceId ?? null,
+        serverSeq: seq
+      })
+      .where(eq(card.id, replayed.id))
+      .run();
+  }
+
+  return replayed;
 }
