@@ -1,5 +1,6 @@
 /** Simple synced entity writes (deck/settings/note type/status) for J 5절. */
 import {
+  isBuiltinNoteTypeId,
   toStoredNoteTypeDefinition,
   validateNoteTypeDefinition
 } from '../../../core/notetype/index.js';
@@ -125,6 +126,9 @@ export async function saveNoteTypeLocally(
       `invalid note type: ${validation.errors.map((issue) => issue.code).join(', ')}`
     );
   }
+  if (isBuiltinNoteTypeId(input.typeId)) {
+    throw new Error('built-in note types are read-only');
+  }
 
   const existing = await store.db.note_type.get(input.typeId);
   const type: NoteTypeRow = {
@@ -158,4 +162,53 @@ export async function saveNoteTypeLocally(
   });
 
   return { type, version };
+}
+
+/**
+ * Renames or archives a note type without creating a version (B 3절: deletion
+ * is an archive removed from new-note selection). The outbox payload repeats
+ * the current immutable version because F 4절 note_type upserts always carry
+ * one; the server treats identical version content as idempotent.
+ */
+export async function updateNoteTypeMetadataLocally(
+  store: ClientStore,
+  input: { typeId: string; name?: string; archivedAt?: number | null; now?: number }
+): Promise<NoteTypeRow> {
+  const now = input.now ?? store.now();
+  if (isBuiltinNoteTypeId(input.typeId)) {
+    throw new Error('built-in note types are read-only');
+  }
+  const existing = await store.db.note_type.get(input.typeId);
+  if (!existing || existing.deleted_at !== null) {
+    throw new Error(`note type not found: ${input.typeId}`);
+  }
+  const currentVersion = await store.db.note_type_version.get(existing.current_version_id);
+  if (!currentVersion) {
+    throw new Error(`note type version not found: ${existing.current_version_id}`);
+  }
+
+  let name = existing.name;
+  if (input.name !== undefined) {
+    name = input.name.trim();
+    if (name.length === 0) throw new Error('note type name is required');
+  }
+  const archivedAt = input.archivedAt === undefined ? existing.archived_at : input.archivedAt;
+
+  const updated: NoteTypeRow = {
+    ...existing,
+    name,
+    archived_at: archivedAt,
+    updated_at: now,
+    deleted_at: null
+  };
+
+  await store.write(['note_type'], async (write) => {
+    await write.put('note_type', updated);
+    await write.outbox('upsert', 'note_type', updated.id, {
+      ...updated,
+      version: currentVersion
+    });
+  });
+
+  return updated;
 }

@@ -71,6 +71,17 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
       return;
     }
 
+    if (op.entity === 'note') {
+      // `original_version_id` is a wire-only version-transition hint (F 5절).
+      const { original_version_id: _originalVersionId, ...row } = payload;
+      if (existing) {
+        await table.put({ ...existing, ...row } as never);
+      } else {
+        await table.put(row as never);
+      }
+      return;
+    }
+
     if (existing) {
       await table.put({ ...existing, ...payload } as never);
     } else {

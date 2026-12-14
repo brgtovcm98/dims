@@ -23,6 +23,7 @@ export {
   buildFieldNameMap,
   lineOf,
   serializeTemplateHtml,
+  templatesReferencingField,
   type TemplateAnalysis,
   type TemplateFace,
   type TemplateIssue,
@@ -32,8 +33,23 @@ export {
   NOTE_TYPE_CSS_MAX_BYTES,
   TEMPLATE_FACE_MAX_BYTES,
   toStoredNoteTypeDefinition,
+  validateFieldName,
   validateNoteTypeDefinition,
   type NoteTypeValidationCode,
   type NoteTypeValidationIssue,
   type NoteTypeValidationResult
 } from './validate.js';
+export { cloneDefinitionWithNewIds } from './clone.js';
+export {
+  diffVersions,
+  planVersionApply,
+  type ChangedField,
+  type ChangedTemplate,
+  type DroppedFieldValue,
+  type FieldAttributeChange,
+  type TemplateAttributeChange,
+  type VersionApplyNote,
+  type VersionApplyPlan,
+  type VersionApplyVersion,
+  type VersionDiff
+} from './version-diff.js';

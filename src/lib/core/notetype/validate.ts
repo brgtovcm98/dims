@@ -68,6 +68,45 @@ const BLOCK_STYLES = new Set(['title', 'body', 'secondary']);
 const FORBIDDEN_NAME_PREFIXES = ['#', '^', '/', '@'];
 const MEDIA_PATH = /^\/media\/[0-9a-f]{64}$/i;
 
+/**
+ * Validates a field display name against D 1절 rules (trimmed non-empty,
+ * unique among the existing fields, no `{`/`}`, no forbidden prefix). Used by
+ * the D10 field-add dialog before a new field id is allocated.
+ */
+export function validateFieldName(
+  name: string,
+  fields: readonly NoteTypeField[],
+  excludeFieldId?: string
+): NoteTypeValidationIssue[] {
+  const errors: NoteTypeValidationIssue[] = [];
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+
+  if (trimmed.length === 0) {
+    errors.push({ code: 'field_name_empty', message: 'field name must not be empty' });
+    return errors;
+  }
+
+  if (fields.some((field) => field.id !== excludeFieldId && field.name.trim() === trimmed)) {
+    errors.push({
+      code: 'field_name_duplicate',
+      message: `duplicate field name "${trimmed}"`
+    });
+  }
+  if (trimmed.includes('{') || trimmed.includes('}')) {
+    errors.push({
+      code: 'field_name_invalid_character',
+      message: `field name "${trimmed}" must not contain "{" or "}"`
+    });
+  }
+  if (FORBIDDEN_NAME_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
+    errors.push({
+      code: 'field_name_invalid_prefix',
+      message: `field name "${trimmed}" must not start with #, ^, / or @`
+    });
+  }
+  return errors;
+}
+
 function textSize(text: string): number {
   return new TextEncoder().encode(text).length;
 }

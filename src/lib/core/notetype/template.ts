@@ -7,7 +7,7 @@
  *
  * Pure TypeScript: no DOM, Node, SvelteKit or DB imports.
  */
-import type { NoteTypeField } from '../../shared/types.js';
+import type { NoteTypeField, NoteTypeTemplate } from '../../shared/types.js';
 
 export type TemplateFace = 'front' | 'back';
 
@@ -43,6 +43,31 @@ export function lineOf(text: string, index: number): number {
     }
   }
   return line;
+}
+
+/**
+ * Templates that reference a field by id (block placement or HTML value/zone
+ * references). D 1절: field deletion is blocked while any template references
+ * it, and the UI lists those templates.
+ */
+export function templatesReferencingField(
+  definition: {
+    fields: readonly NoteTypeField[];
+    templates: readonly NoteTypeTemplate[];
+  },
+  fieldId: string
+): NoteTypeTemplate[] {
+  return definition.templates.filter((template) => {
+    if (template.mode === 'blocks') {
+      return (
+        template.front.some((block) => block.field_id === fieldId) ||
+        template.back.some((block) => block.field_id === fieldId)
+      );
+    }
+    const front = analyzeTemplateFace(template.front_html ?? '', definition.fields, 'front');
+    const back = analyzeTemplateFace(template.back_html ?? '', definition.fields, 'back');
+    return front.fieldIds.includes(fieldId) || back.fieldIds.includes(fieldId);
+  });
 }
 
 export function buildFieldNameMap(fields: readonly NoteTypeField[]): ReadonlyMap<string, string> {
