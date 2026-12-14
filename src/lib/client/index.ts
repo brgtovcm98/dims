@@ -87,6 +87,7 @@ export {
   adoptPendingForNewDevice,
   applyLoginDevice,
   clearLocalCopy,
+  clearPendingDeviceChange,
   discardPendingForNewDevice,
   type LoginDeviceResult
 } from './session.js';
