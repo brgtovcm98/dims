@@ -56,6 +56,7 @@
   let logoutWarningSnapshot = '0:0';
   let resetWarningSnapshot = '0:0';
   let tabList: HTMLDivElement | undefined = $state();
+  let pendingFocusTab = $state<SettingsTab | null>(null);
 
   const isDirty = $derived(!settingsFormsEqual(form, baseline));
   const warnings = $derived(validateSettingsForm(form).warnings);
@@ -99,6 +100,15 @@
     ) {
       void settingsState.loadDevices();
     }
+  });
+
+  $effect(() => {
+    const target = pendingFocusTab;
+    if (!target || tab !== target) return;
+    const button = tabList?.querySelector<HTMLButtonElement>(`#settings-tab-${target}`);
+    if (!button) return;
+    button.focus();
+    pendingFocusTab = null;
   });
 
   onMount(() => {
@@ -248,9 +258,8 @@
     event.preventDefault();
     const nextTab = SETTINGS_TABS[nextIndex];
     if (!nextTab) return;
+    pendingFocusTab = nextTab.id;
     ontabchange(nextTab.id);
-    const buttons = tabList?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    buttons?.[nextIndex]?.focus();
   }
 
   async function confirmRevoke(): Promise<void> {
