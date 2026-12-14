@@ -267,3 +267,45 @@ export function serializeTemplateHtml(html: string, fields: readonly NoteTypeFie
     return `{{${prefix}f:${id}}}`;
   });
 }
+
+/**
+ * Rewrites stored id references back to editor display names:
+ * `{{f:front}}` -> `{{앞면}}`, `{{#f:front}}` -> `{{#앞면}}`.
+ * Unknown ids and `{{@...}}` placeholders are left untouched so validation
+ * can report them.
+ */
+export function decompileTemplateHtml(stored: string, fields: readonly NoteTypeField[]): string {
+  const idToName = new Map<string, string>();
+  for (const field of fields) {
+    const name = field.name.trim();
+    if (name.length > 0 && !idToName.has(field.id)) {
+      idToName.set(field.id, name);
+    }
+  }
+
+  return stored.replace(TOKEN_PATTERN, (raw, content: string) => {
+    const reference = content.trim();
+    if (reference.length === 0 || reference.startsWith('@')) {
+      return raw;
+    }
+
+    let prefix = '';
+    let body = reference;
+    if (body.startsWith('#') || body.startsWith('^') || body.startsWith('/')) {
+      prefix = body[0];
+      body = body.slice(1).trim();
+    }
+
+    if (!body.startsWith('f:')) {
+      return raw;
+    }
+
+    const id = body.slice(2).trim();
+    const name = idToName.get(id);
+    if (name === undefined) {
+      return raw;
+    }
+
+    return `{{${prefix}${name}}}`;
+  });
+}
