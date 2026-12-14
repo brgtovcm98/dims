@@ -1,0 +1,91 @@
+/*
+ * Dims design tokens (A 9절, G 1·6절, J 10절, Figma "Dims · UI").
+ *
+ * Only this file defines colour, spacing, radius and control sizes. The values
+ * below come from the Figma design system summary (light/dark) and the H
+ * document's measurements; components must reference `--dims-*` variables.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Content */
+  --dims-ink: #141414;
+  --dims-ink-muted: #63636b;
+  --dims-learning: #9a560b;
+  --dims-review: #177253;
+  --dims-danger: #c23b4b;
+
+  /* Surfaces */
+  --dims-canvas: #f9f9fa;
+  --dims-paper: #ffffff;
+  --dims-soft: #f9f9fa;
+  --dims-active: #f1f1f2;
+  --dims-border: #d4d4d8;
+  --dims-border-strong: #a1a1aa;
+  --dims-focus: #141414;
+
+  /* Semantic surfaces */
+  --dims-surface-warning: #fdf6ec;
+  --dims-surface-success: #edf8f3;
+  --dims-surface-alert: #fdf2f3;
+  --dims-on-primary: #ffffff;
+
+  /* Measurements */
+  --dims-space-1: 8px;
+  --dims-space-2: 16px;
+  --dims-space-3: 24px;
+  --dims-space-4: 32px;
+  --dims-space-5: 48px;
+  --dims-radius: 8px;
+  --dims-radius-sm: 6px;
+  --dims-button-h: 40px;
+  --dims-field-h: 44px;
+  --dims-field-filter-h: 42px;
+  --dims-field-compact-h: 34px;
+  --dims-rating-w: 116px;
+  --dims-rating-h: 56px;
+  --dims-sidebar-w: 224px;
+  --dims-icon: 16px;
+  --dims-focus-ring: 2px;
+  --dims-focus-offset: 2px;
+
+  /* Typography */
+  --dims-font:
+    'Inter', 'Noto Sans KR', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    sans-serif;
+  --dims-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --dims-text-xs: 12px;
+  --dims-text-sm: 13px;
+  --dims-text-md: 15px;
+  --dims-text-lg: 18px;
+  --dims-text-xl: 24px;
+  --dims-text-hero: 32px;
+
+  --dims-shadow-popover: 0 12px 32px rgb(20 20 20 / 12%);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --dims-ink: #f4f4f5;
+  --dims-ink-muted: #a1a1aa;
+  --dims-learning: #f0a14a;
+  --dims-review: #3cc293;
+  --dims-danger: #f26b79;
+
+  --dims-canvas: #0b0b0c;
+  --dims-paper: #141416;
+  --dims-soft: #1c1c1f;
+  --dims-active: #27272a;
+  --dims-border: #3f3f46;
+  --dims-border-strong: #71717a;
+  --dims-focus: #f4f4f5;
+
+  --dims-surface-warning: #2a2013;
+  --dims-surface-success: #12261f;
+  --dims-surface-alert: #2a171b;
+  --dims-on-primary: #141416;
+
+  --dims-shadow-popover: 0 12px 32px rgb(0 0 0 / 45%);
+}

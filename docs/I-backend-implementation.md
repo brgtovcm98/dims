@@ -40,7 +40,7 @@ src/
       jobs/                  backup.ts, purge.ts, scheduler.ts(앱 안 타이머)
       http/                  respond.ts(오류 형식), log.ts(JSON 로그)
   routes/
-    login/+page.server.ts    P01 form action
+    login/+page.svelte      P01 (클라이언트 페이지, POST /api/v1/auth/login 호출)
     (online)/+layout.server.ts, import/+page.server.ts
     api/v1/…/+server.ts      2절 경로표
     media/[sha256]/+server.ts
@@ -58,7 +58,7 @@ src/
 
 | 경로 | 메서드 | 서비스 함수 | 인증 |
 |---|---|---|---|
-| `/login` form action | POST | `auth.login(password, userAgent)` | 없음(잠금 검사) |
+| `/api/v1/auth/login` | POST | `auth.login(password, deviceId?)` | 없음(잠금 검사) |
 | `/api/v1/auth/logout` | POST | `auth.logout(sessionId)` | 세션 |
 | `/api/v1/sync/push` | POST | `sync.push(deviceId, body)` | 세션 |
 | `/api/v1/sync/pull` | GET | `sync.pull(deviceId, query)` | 세션 |

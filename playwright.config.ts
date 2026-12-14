@@ -2,6 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { defineConfig } from '@playwright/test';
+import { argon2id, hash } from 'argon2';
 
 /**
  * E2E 설정 (docs/A 8절, docs/H 9절, docs/J 12절).
@@ -23,13 +24,25 @@ if (dataDir === resolve('/data') || !dataDir.startsWith(resolve(tmpdir()) + sep)
 }
 process.env.E2E_DATA_DIR = dataDir;
 
+// Scenario 1/10/11 exercise the real login form. The hash is generated per run
+// so no password hash is committed; the server still verifies via argon2id.
+const adminPasswordHash = await hash('dims-test-password', {
+  type: argon2id,
+  memoryCost: 4096,
+  timeCost: 2,
+  parallelism: 1
+});
+process.env.E2E_TEST_PASSWORD = 'dims-test-password';
+
 export default defineConfig({
   testDir: './tests/e2e',
   outputDir: './test-results',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  workers: process.env.CI ? 2 : undefined,
+  // The app server owns one SQLite file; parallel test processes seeding it can
+  // collide. Keep E2E serial across projects for deterministic setup.
+  workers: 1,
   reporter: process.env.CI
     ? [['list'], ['github'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
     : [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
@@ -68,7 +81,8 @@ export default defineConfig({
       PORT: String(port),
       HOST: '127.0.0.1',
       ORIGIN: baseURL,
-      DATA_DIR: dataDir
+      DATA_DIR: dataDir,
+      ADMIN_PASSWORD_HASH: adminPasswordHash
     }
   }
 });

@@ -9,6 +9,8 @@ import { reviewCardLocally } from './write/actions/review.js';
 import { undoLastReviewLocally } from './write/actions/undo.js';
 import { resetCardLocally } from './write/actions/reset.js';
 import { buryCardsLocally, setCardSuspendedLocally } from './write/actions/card.js';
+import { deleteDeckLocally, deleteNoteLocally } from './write/actions/delete.js';
+import { upsertDeckLocally } from './write/actions/entities.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -265,5 +267,74 @@ describe('note and study actions', () => {
     expect(after.state).toBe(before.state);
     expect(after.due_at).toBe(before.due_at);
     expect(after.updated_at).toBe(before.updated_at);
+  });
+});
+
+describe('local delete actions (B 4절, F 3절)', () => {
+  it('soft-deletes a note, its cards and tags with one delete outbox op', async () => {
+    await createBasicNote();
+    const note = (await db.note.get('note-1'))!;
+    const cards = await db.card.where('note_id').equals('note-1').toArray();
+    const tags = await db.note_tag.where('note_id').equals('note-1').toArray();
+    expect(cards.length).toBeGreaterThan(0);
+    expect(tags.length).toBeGreaterThan(0);
+
+    const result = await deleteNoteLocally(store, { noteId: 'note-1', now: NOW + 20 });
+    expect(result.noteIds).toEqual(['note-1']);
+    expect(result.cardIds.sort()).toEqual(cards.map((row) => row.id).sort());
+    expect(result.noteTags.map((row) => row.tag)).toEqual(['tag']);
+
+    expect((await db.note.get('note-1'))?.deleted_at).toBe(NOW + 20);
+    for (const card of cards) {
+      expect((await db.card.get(card.id))?.deleted_at).toBe(NOW + 20);
+    }
+    for (const tag of tags) {
+      expect((await db.note_tag.get([tag.note_id, tag.tag]))?.deleted_at).toBe(NOW + 20);
+    }
+
+    const deletes = (await db.outbox.toArray()).filter((op) => op.kind === 'delete');
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]).toMatchObject({
+      entity: 'note',
+      entity_id: note.id,
+      payload: { updated_at: NOW + 20, deleted_at: NOW + 20 }
+    });
+  });
+
+  it('soft-deletes a deck with its notes, cards and tags in one transaction', async () => {
+    await upsertDeckLocally(store, {
+      id: 'deck-2',
+      groupName: null,
+      name: 'Second',
+      now: NOW
+    });
+    await createBasicNote('note-1');
+    await saveNoteLocally(store, {
+      id: 'note-2',
+      deckId: 'deck-2',
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'Second front', back: 'Second back' },
+      tags: ['Second-Tag'],
+      now: NOW + 1
+    });
+    const cards2 = await db.card.where('note_id').equals('note-2').toArray();
+    expect(cards2.length).toBeGreaterThan(0);
+
+    const result = await deleteDeckLocally(store, { deckId: 'deck-2', now: NOW + 30 });
+    expect(result.noteIds).toEqual(['note-2']);
+
+    expect((await db.deck.get('deck-2'))?.deleted_at).toBe(NOW + 30);
+    expect((await db.note.get('note-2'))?.deleted_at).toBe(NOW + 30);
+    expect((await db.note.get('note-1'))?.deleted_at).toBeNull();
+    for (const card of cards2) {
+      expect((await db.card.get(card.id))?.deleted_at).toBe(NOW + 30);
+    }
+    expect((await db.note_tag.get(['note-2', 'second-tag']))?.deleted_at).toBe(NOW + 30);
+    expect((await db.note_tag.get(['note-1', 'tag']))?.deleted_at).toBeNull();
+
+    const deletes = (await db.outbox.toArray()).filter((op) => op.kind === 'delete');
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]).toMatchObject({ entity: 'deck', entity_id: 'deck-2' });
   });
 });

@@ -262,16 +262,15 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 ## 10. 스타일·테마
 
 ### 토큰
-Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 옮긴다. 이름은 `/`를 `-`로 바꾸고 `--dims-` 접두사를 붙인다(D 4절의 `--dims-*`).
+Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 옮긴다. 이름은 `--dims-` 접두사를 붙이되 아래 표의 실제 내보내기 이름을 쓴다(D 4절의 `--dims-*`).
 
-| Figma 변수 | CSS 변수 | 쓰임 |
-|---|---|---|
-| `content/ink`, `content/body`, `content/muted`, `content/inverse` | `--dims-content-ink` 등 | 글자 색 |
-| `content/accent`, `content/success`, `content/warning`, `content/danger` | `--dims-content-accent` 등 | 강조·상태 글자 |
-| `surface/canvas`, `surface/paper`, `surface/soft`, `surface/tint`, `surface/active`, `surface/info`, `surface/action` | `--dims-surface-*` | 배경 |
-| `surface/alert`, `surface/warning`, `surface/success` | `--dims-surface-*` | 상태 배경 |
-| `border/line`, `border/control`, `border/selected`, `border/warning`, `border/danger` | `--dims-border-*` | 테두리 |
-| `space/4`~`space/56`, `radius/4`~`radius/16` | `--dims-space-*`, `--dims-radius-*` | 간격·모서리 |
+| 실제 CSS 변수 | 쓰임 |
+|---|---|
+| `--dims-ink`, `--dims-ink-muted`, `--dims-learning`, `--dims-review`, `--dims-danger` | 글자·상태 색 |
+| `--dims-canvas`, `--dims-paper`, `--dims-soft`, `--dims-active`, `--dims-border`, `--dims-border-strong`, `--dims-focus` | 배경·테두리·포커스 |
+| `--dims-surface-warning`, `--dims-surface-success`, `--dims-surface-alert`, `--dims-on-primary` | 상태 배경·주요 버튼 글자 |
+| `--dims-space-1`~`--dims-space-5`(8px 기반 5단) | 간격 |
+| `--dims-radius`, `--dims-radius-sm`, `--dims-button-h`, `--dims-field-h`·`filter`·`compact`, `--dims-rating-w`·`h`, `--dims-sidebar-w`, `--dims-icon`, `--dims-focus-ring`·`offset`, `--dims-font`, `--dims-font-mono` | 모양·규격 |
 
 - `styles/tokens.css`에 `:root`(밝게)와 `:root[data-theme="dark"]`(어둡게) 두 벌을 둔다. 값은 Figma에서 내보내 손으로 고치지 않는다. 옮기는 방법은 M3 시작 때 정해 G 1절에 적는다.
 - 컴포넌트 CSS는 색·간격 값을 직접 쓰지 않고 이 변수만 쓴다.
