@@ -139,15 +139,16 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     const target = await openTemplatesTab();
     await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
 
-    // Mode switch is a disabled "다음 단계" placeholder, not a live HTML editor.
+    // Custom templates can switch modes via the block | HTML/CSS controls.
     const modeGroup = target.querySelector<HTMLElement>('[aria-label="템플릿 방식"]');
     expect(modeGroup).not.toBeNull();
     const modeButtons = [...modeGroup!.querySelectorAll('button')];
     expect(modeButtons.map((button) => button.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
       '블록',
-      'HTML/CSS 다음 단계'
+      'HTML/CSS'
     ]);
-    expect(modeButtons.every((button) => button.disabled)).toBe(true);
+    expect(modeButtons[0]!.disabled).toBe(true);
+    expect(modeButtons[1]!.disabled).toBe(false);
 
     buttonByText(target, '+ 방향 추가').click();
     await waitFor(() => target.querySelectorAll('.direction-item').length === 3);
@@ -219,7 +220,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
 
     buttonByLabel(target, 'Front 앞면 제거').click();
-    await waitFor(() => target.textContent?.includes('앞면') ?? false);
+    await waitFor(() => target.textContent?.includes('앞면이 비었습니다.') ?? false);
     await waitFor(
       () =>
         target.querySelector('.block-row') !== null && target.querySelector('.face-column') !== null
@@ -298,5 +299,141 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     await waitFor(() => target.textContent?.includes('참조하는 템플릿이 있습니다') ?? false);
     expect(target.textContent).toContain('새 방향');
     expect(target.querySelectorAll('tbody tr')).toHaveLength(3);
+  });
+
+  it('converts blocks to HTML starter code, edits with display names, and blocks invalid HTML on save', async () => {
+    const runtime = getRuntime();
+    const target = await openTemplatesTab();
+    await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
+
+    const modeGroup = target.querySelector<HTMLElement>('[aria-label="템플릿 방식"]')!;
+    const htmlButton = [...modeGroup.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'HTML/CSS'
+    )!;
+    expect(htmlButton.disabled).toBe(false);
+    htmlButton.click();
+    await waitFor(() => target.querySelector('textarea[aria-label="앞면 HTML"]') !== null);
+
+    const frontArea = target.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="앞면 HTML"]'
+    )!;
+    expect(frontArea.value).toBe('<div class="block block-title">{{Front}}</div>');
+    buttonByText(target, '뒷면 HTML').click();
+    await waitFor(() => target.querySelector('textarea[aria-label="뒷면 HTML"]') !== null);
+    expect(
+      target.querySelector<HTMLTextAreaElement>('textarea[aria-label="뒷면 HTML"]')!.value
+    ).toBe('<div class="block block-body">{{Back}}</div>');
+    buttonByText(target, 'CSS').click();
+    await waitFor(() => target.querySelector('textarea[aria-label="유형 CSS"]') !== null);
+    expect(
+      target.querySelector<HTMLTextAreaElement>('textarea[aria-label="유형 CSS"]')!.value
+    ).toContain('.card');
+
+    buttonByText(target, '앞면 HTML').click();
+    await waitFor(() => target.querySelector('textarea[aria-label="앞면 HTML"]') !== null);
+    const editableFront = target.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="앞면 HTML"]'
+    )!;
+    editableFront.value = '<div class="q">{{Front}}</div>\n{{#Back}}{{Back}}{{/Back}}';
+    editableFront.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+
+    // Invalid HTML blocks saving via core/notetype/validate.
+    editableFront.value = '{{없는필드}}';
+    editableFront.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    buttonByText(target, '새 버전 저장').click();
+    await waitFor(() => target.textContent?.includes('템플릿이 없는 필드를 참조합니다.') ?? false);
+    expect(document.querySelector('.dialog')).toBeNull();
+    expect(await runtime.db.note_type_version.where('type_id').equals('custom').count()).toBe(1);
+
+    // Valid display-name HTML is serialized to stored field ids on save.
+    editableFront.value = '<div class="q">{{Front}}</div>\n{{#Back}}{{Back}}{{/Back}}';
+    editableFront.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    buttonByText(target, '새 버전 저장').click();
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    const dialog = document.querySelector('.dialog') as HTMLElement;
+    expect(dialog.textContent).toContain('방식 변경');
+    expect(dialog.textContent).toContain('내용 변경');
+    buttonByText(dialog, '새 버전 저장').click();
+    await waitFor(
+      async () =>
+        (await runtime.db.note_type_version.where('type_id').equals('custom').count()) === 2
+    );
+
+    const type = (await runtime.db.note_type.get('custom'))!;
+    const saved = (await runtime.db.note_type_version.get(type.current_version_id))!
+      .definition as NoteTypeDefinition;
+    const converted = saved.templates.find((template) => template.id === 't1')!;
+    expect(converted.mode).toBe('html');
+    if (converted.mode !== 'html') throw new Error('expected html');
+    expect(converted.front_html).toBe('<div class="q">{{f:f1}}</div>\n{{#f:f2}}{{f:f2}}{{/f:f2}}');
+    expect(converted.back_html).toBe('<div class="block block-body">{{f:f2}}</div>');
+    expect(saved.css).toContain('.card');
+  });
+
+  it('confirms HTML to blocks conversion with discarded lines, moved fields and retained CSS', async () => {
+    const runtime = getRuntime();
+    const target = await openTemplatesTab();
+    await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
+
+    const modeGroup = target.querySelector<HTMLElement>('[aria-label="템플릿 방식"]')!;
+    const htmlButton = [...modeGroup.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'HTML/CSS'
+    )!;
+    htmlButton.click();
+    await waitFor(() => target.querySelector('textarea[aria-label="앞면 HTML"]') !== null);
+
+    const frontArea = target.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="앞면 HTML"]'
+    )!;
+    frontArea.value = '<div>{{Front}}</div>\n<p>{{Back}}</p>';
+    frontArea.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+
+    const blockButton = [...modeGroup.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === '블록'
+    )!;
+    expect(blockButton.disabled).toBe(false);
+    blockButton.click();
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    let dialog = document.querySelector('.dialog') as HTMLElement;
+    expect(dialog.textContent).toContain('버릴 HTML 줄: 3줄');
+    expect(dialog.textContent).toContain('블록으로 옮길 필드: 2개');
+    expect(dialog.textContent).toContain('유형 CSS는 유지됩니다.');
+
+    // Cancel keeps the HTML template and its code.
+    buttonByText(dialog, '취소').click();
+    await waitFor(() => document.querySelector('.dialog') === null);
+    expect(target.querySelector('textarea[aria-label="앞면 HTML"]')).not.toBeNull();
+
+    blockButton.click();
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    dialog = document.querySelector('.dialog') as HTMLElement;
+    buttonByText(dialog, '블록으로 되돌리기').click();
+    await waitFor(() => target.querySelector('textarea[aria-label="앞면 HTML"]') === null);
+    await waitFor(() => target.querySelectorAll('.block-row').length === 3);
+
+    buttonByText(target, '새 버전 저장').click();
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    const saveDialog = document.querySelector('.dialog') as HTMLElement;
+    buttonByText(saveDialog, '새 버전 저장').click();
+    await waitFor(
+      async () =>
+        (await runtime.db.note_type_version.where('type_id').equals('custom').count()) === 2
+    );
+    const type = (await runtime.db.note_type.get('custom'))!;
+    const saved = (await runtime.db.note_type_version.get(type.current_version_id))!
+      .definition as NoteTypeDefinition;
+    const reverted = saved.templates.find((template) => template.id === 't1')!;
+    expect(reverted.mode).toBe('blocks');
+    if (reverted.mode !== 'blocks') throw new Error('expected blocks');
+    expect(reverted.front.map((block) => `${block.field_id}:${block.style}`)).toEqual([
+      'f1:body',
+      'f2:body'
+    ]);
+    expect(reverted.back.map((block) => `${block.field_id}:${block.style}`)).toEqual(['f2:body']);
+    expect(saved.css).toContain('.card');
   });
 });

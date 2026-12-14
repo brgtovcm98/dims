@@ -335,4 +335,123 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
     await flush();
     expect(changed).toBe(false);
   });
+
+  it('moves a block to the other face with keyboard/touch action, restores focus and announces the order', async () => {
+    let latest: NoteTypeDefinition | null = null;
+    const target = render({ onLatest: (definition) => (latest = definition) });
+    await waitFor(() => target.querySelectorAll('.block-row').length === 5);
+
+    const moveButton = getByRole(target, 'button', { name: /용어 다른 면으로 이동/ });
+    expect((moveButton as HTMLButtonElement).disabled).toBe(false);
+    (moveButton as HTMLButtonElement).focus();
+    expect(document.activeElement).toBe(moveButton);
+    fireEvent.click(moveButton);
+
+    await waitFor(() => {
+      const template = latest?.templates[0];
+      return (
+        template?.mode === 'blocks' && template.back.some((block) => block.field_id === 'term')
+      );
+    });
+    await waitFor(() =>
+      (document.activeElement?.getAttribute('aria-label') ?? '').includes(
+        '용어 다른 면으로 이동 (뒷면 → 앞면)'
+      )
+    );
+    const live = target.querySelector('[aria-live="polite"]');
+    expect(live?.textContent).toBe('뒷면 4번째로 이동');
+
+    // The restored focus target can move the block back to the front face.
+    const active = document.activeElement as HTMLButtonElement;
+    fireEvent.click(active);
+    await waitFor(() => {
+      const template = latest?.templates[0];
+      return (
+        template?.mode === 'blocks' &&
+        template.front.map((block) => block.field_id).join(',') === 'example,term'
+      );
+    });
+    await waitFor(() =>
+      (document.activeElement?.getAttribute('aria-label') ?? '').includes(
+        '용어 다른 면으로 이동 (앞면 → 뒷면)'
+      )
+    );
+    expect(live?.textContent).toBe('앞면 2번째로 이동');
+  });
+
+  it('shows empty face warnings while editing (empty faces are allowed mid-edit)', async () => {
+    let latest: NoteTypeDefinition | null = null;
+    const target = render({ onLatest: (definition) => (latest = definition) });
+    await waitFor(() => target.querySelectorAll('.block-row').length === 5);
+
+    fireEvent.click(getByRole(target, 'button', { name: '용어 앞면 제거' }));
+    await waitFor(() => latest !== null);
+    fireEvent.click(getByRole(target, 'button', { name: '예문 앞면 제거' }));
+    await waitFor(() => target.textContent?.includes('앞면이 비었습니다.') ?? false);
+
+    fireEvent.click(getByRole(target, 'button', { name: '독음 뒷면 제거' }));
+    await waitFor(() => target.querySelector('button[aria-label="뜻 뒷면 제거"]') !== null);
+    fireEvent.click(getByRole(target, 'button', { name: '뜻 뒷면 제거' }));
+    await waitFor(() => target.querySelector('button[aria-label="해석 뒷면 제거"]') !== null);
+    fireEvent.click(getByRole(target, 'button', { name: '해석 뒷면 제거' }));
+    await waitFor(() => target.textContent?.includes('뒷면이 비었습니다.') ?? false);
+    expect(target.textContent).toContain('앞면이 비었습니다.');
+  });
+
+  it('emits zero onChange calls from every edit event while readonly', async () => {
+    let changes = 0;
+    const target = render({
+      readonly: true,
+      onLatest: () => {
+        changes += 1;
+      }
+    });
+    await waitFor(() => (target.textContent ?? '').includes('기본 유형은 복제 후'));
+
+    const mutationButtons = [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (button) => {
+        const text = button.textContent?.trim() ?? '';
+        const label = button.getAttribute('aria-label') ?? '';
+        return (
+          ['+ 방향 추가', '복제', '삭제', '앞면에 추가', '뒷면에 추가', '제거'].includes(text) ||
+          label.includes('이동')
+        );
+      }
+    );
+    expect(mutationButtons.length).toBeGreaterThan(0);
+    for (const button of mutationButtons) {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    }
+
+    const nameInput = target.querySelector<HTMLInputElement>('input[aria-label="방향 이름"]')!;
+    nameInput.value = '바뀐 이름';
+    nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+    const styleSelect = target.querySelector<HTMLSelectElement>(
+      'select[aria-label="용어 앞면 텍스트 스타일"]'
+    )!;
+    styleSelect.value = 'secondary';
+    styleSelect.dispatchEvent(new Event('change', { bubbles: true }));
+
+    const field = target.querySelector<HTMLElement>('[aria-label="해석 필드"]')!;
+    const face = target.querySelector<HTMLElement>('[aria-label="앞면 블록"]')!;
+    const transfer = new Map<string, string>();
+    const dataTransfer = {
+      effectAllowed: '',
+      setData(type: string, value: string) {
+        transfer.set(type, value);
+      },
+      getData(type: string) {
+        return transfer.get(type) ?? '';
+      }
+    };
+    fireEvent.dragStart(field, { dataTransfer });
+    fireEvent.dragOver(face, { dataTransfer });
+    fireEvent.drop(face, { dataTransfer });
+
+    await flush();
+    expect(changes).toBe(0);
+    expect(nameInput.disabled).toBe(true);
+    expect(styleSelect.disabled).toBe(true);
+  });
 });

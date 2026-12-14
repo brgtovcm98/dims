@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { tick, type Snippet } from 'svelte';
   import Button from '../components/Button.svelte';
   import CardView from '../components/CardView.svelte';
   import StatusPill from '../components/StatusPill.svelte';
-  import type { BlockStyle, NoteTypeDefinition } from '#lib/shared/types.js';
+  import type { BlockStyle, NoteTypeDefinition, NoteTypeTemplateHtml } from '#lib/shared/types.js';
   import {
     BLOCK_STYLES,
     addBlock,
@@ -28,7 +29,9 @@
     readonly = false,
     sampleValues,
     onChange,
-    onSelectTemplate
+    onSelectTemplate,
+    onModeChange,
+    htmlEditor
   }: {
     /** Current draft definition (fields, templates, sort field). */
     definition: NoteTypeDefinition;
@@ -42,6 +45,10 @@
     onChange?: (definition: NoteTypeDefinition) => void;
     /** Called when the active direction changes (select/add/duplicate/delete). */
     onSelectTemplate?: (templateId: string) => void;
+    /** Called when the user requests a blocks <-> HTML/CSS mode switch. */
+    onModeChange?: (templateId: string, mode: 'blocks' | 'html') => void;
+    /** Renders the HTML/CSS editor for the active html template. */
+    htmlEditor?: Snippet<[NoteTypeTemplateHtml]>;
   } = $props();
 
   const FACES: readonly TemplateFace[] = ['front', 'back'];
@@ -53,6 +60,8 @@
   let internalSelection = $state<string | null>(null);
   let mobileView = $state<'edit' | 'preview'>('edit');
   let dragging = $state<DragPayload | null>(null);
+  let liveMessage = $state('');
+  let rootElement = $state<HTMLElement>();
 
   const selectedId = $derived(templateId ?? internalSelection ?? definition.templates[0]?.id ?? '');
   const activeTemplate = $derived(
@@ -74,6 +83,8 @@
       ? blockTemplateAvailability(definition, activeTemplate.id, samples)
       : null
   );
+  const showingHtmlEditor = $derived(Boolean(htmlEditor) && activeTemplate?.mode === 'html');
+  const modeChangeAvailable = $derived(!readonly && Boolean(onModeChange));
   const availabilityMessage = $derived.by(() => {
     if (!availability) return '';
     if (availability.requiredMissing.length > 0) {
@@ -118,9 +129,50 @@
     emit(setBlockStyle(definition, activeTemplate.id, face, fieldId, value));
   }
 
-  function moveBlockRow(face: TemplateFace, fieldId: string, delta: -1 | 1): void {
+  function announceMove(face: TemplateFace, position: number): void {
+    liveMessage = `${face === 'front' ? '앞면' : '뒷면'} ${position}번째로 이동`;
+  }
+
+  async function focusMovedBlock(fieldId: string, face: TemplateFace): Promise<void> {
+    await tick();
+    if (!rootElement) return;
+    const buttons = Array.from(
+      rootElement.querySelectorAll<HTMLButtonElement>('button[data-block-field]')
+    );
+    const action = buttons.find(
+      (button) => button.dataset.blockField === fieldId && button.dataset.blockFace === face
+    );
+    const rows = Array.from(rootElement.querySelectorAll<HTMLElement>('[data-block-row]'));
+    const row = rows.find(
+      (element) => element.dataset.blockRow === fieldId && element.dataset.blockFace === face
+    );
+    if (action && !action.disabled) action.focus();
+    else row?.focus();
+  }
+
+  async function moveBlockRow(face: TemplateFace, fieldId: string, delta: -1 | 1): Promise<void> {
     if (readonly || activeTemplate?.mode !== 'blocks') return;
+    const currentIndex = activeTemplate[face].findIndex((block) => block.field_id === fieldId);
+    const targetIndex = currentIndex + delta;
+    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= activeTemplate[face].length) return;
     emit(moveBlockByStep(definition, activeTemplate.id, face, fieldId, delta));
+    announceMove(face, targetIndex + 1);
+    await focusMovedBlock(fieldId, face);
+  }
+
+  async function moveBlockToOtherFace(face: TemplateFace, fieldId: string): Promise<void> {
+    if (readonly || activeTemplate?.mode !== 'blocks') return;
+    const targetFace: TemplateFace = face === 'front' ? 'back' : 'front';
+    if (placedOn(targetFace, fieldId)) return;
+    const targetIndex = activeTemplate[targetFace].length;
+    emit(moveBlock(definition, activeTemplate.id, face, fieldId, targetFace, targetIndex));
+    announceMove(targetFace, targetIndex + 1);
+    await focusMovedBlock(fieldId, targetFace);
+  }
+
+  function requestMode(mode: 'blocks' | 'html'): void {
+    if (readonly || !activeTemplate || !onModeChange || activeTemplate.mode === mode) return;
+    onModeChange(activeTemplate.id, mode);
   }
 
   function handleAddTemplate(): void {
@@ -259,33 +311,36 @@
   }
 </script>
 
-<section class="block-template-editor" aria-label="블록 템플릿 편집">
-  <div class="mobile-toggle" role="group" aria-label="편집 또는 미리보기">
-    <button
-      type="button"
-      class="toggle-btn"
-      class:active={mobileView === 'edit'}
-      aria-pressed={mobileView === 'edit'}
-      onclick={() => (mobileView = 'edit')}
-    >
-      편집
-    </button>
-    <button
-      type="button"
-      class="toggle-btn"
-      class:active={mobileView === 'preview'}
-      aria-pressed={mobileView === 'preview'}
-      onclick={() => (mobileView = 'preview')}
-    >
-      미리보기
-    </button>
-  </div>
+<section class="block-template-editor" aria-label="블록 템플릿 편집" bind:this={rootElement}>
+  <p class="visually-hidden" aria-live="polite" role="status">{liveMessage}</p>
+  {#if !showingHtmlEditor}
+    <div class="mobile-toggle" role="group" aria-label="편집 또는 미리보기">
+      <button
+        type="button"
+        class="toggle-btn"
+        class:active={mobileView === 'edit'}
+        aria-pressed={mobileView === 'edit'}
+        onclick={() => (mobileView = 'edit')}
+      >
+        편집
+      </button>
+      <button
+        type="button"
+        class="toggle-btn"
+        class:active={mobileView === 'preview'}
+        aria-pressed={mobileView === 'preview'}
+        onclick={() => (mobileView = 'preview')}
+      >
+        미리보기
+      </button>
+    </div>
+  {/if}
 
   {#if readonly}
     <p class="readonly-note" role="note">기본 유형은 복제 후 편집할 수 있습니다.</p>
   {/if}
 
-  <div class="layout">
+  <div class="layout" class:html-mode={showingHtmlEditor}>
     <section
       class="editor-pane"
       class:mobile-hidden={mobileView !== 'edit'}
@@ -356,7 +411,8 @@
                 type="button"
                 class:active={activeTemplate.mode === 'blocks'}
                 aria-pressed={activeTemplate.mode === 'blocks'}
-                disabled
+                disabled={!modeChangeAvailable || activeTemplate.mode === 'blocks'}
+                onclick={() => requestMode('blocks')}
               >
                 블록
               </button>
@@ -364,10 +420,11 @@
                 type="button"
                 class:active={activeTemplate.mode === 'html'}
                 aria-pressed={activeTemplate.mode === 'html'}
-                disabled
-                title="HTML/CSS 편집은 다음 단계에서 제공됩니다"
+                disabled={!modeChangeAvailable || activeTemplate.mode === 'html'}
+                onclick={() => requestMode('html')}
               >
-                HTML/CSS <span class="soon">다음 단계</span>
+                HTML/CSS
+                {#if !onModeChange}<span class="soon">다음 단계</span>{/if}
               </button>
             </div>
           </div>
@@ -460,12 +517,20 @@
                   <span class="muted small">{faceBlocks.length}개</span>
                 </div>
                 {#if faceBlocks.length === 0}
-                  <p class="drop-hint">필드를 여기로 끌어 놓거나 추가 메뉴로 추가하세요.</p>
+                  <p class="drop-hint face-warning" role="status">
+                    {face === 'front' ? '앞면' : '뒷면'}이 비었습니다. 필드를 추가하세요.
+                  </p>
                 {:else}
                   <ul class="block-list">
                     {#each faceBlocks as block, index (block.field_id)}
+                      {@const faceLabel = face === 'front' ? '앞면' : '뒷면'}
+                      {@const otherFace = face === 'front' ? 'back' : 'front'}
+                      {@const otherFaceLabel = otherFace === 'front' ? '앞면' : '뒷면'}
                       <li
                         class="block-row"
+                        data-block-row={block.field_id}
+                        data-block-face={face}
+                        tabindex="-1"
                         draggable={!readonly}
                         ondragstart={(event) =>
                           handleDragStart(event, {
@@ -484,7 +549,7 @@
                         <select
                           value={block.style}
                           disabled={readonly}
-                          aria-label={`${fieldName(definition, block.field_id)} ${face === 'front' ? '앞면' : '뒷면'} 텍스트 스타일`}
+                          aria-label={`${fieldName(definition, block.field_id)} ${faceLabel} 텍스트 스타일`}
                           onchange={(event) => changeStyle(face, block.field_id, event)}
                         >
                           {#each BLOCK_STYLES as option (option.id)}
@@ -494,23 +559,34 @@
                         <div class="block-actions">
                           <button
                             type="button"
-                            aria-label={`${fieldName(definition, block.field_id)} ${face === 'front' ? '앞면' : '뒷면'} 위로 이동`}
+                            aria-label={`${fieldName(definition, block.field_id)} ${faceLabel} 위로 이동`}
                             disabled={readonly || index === 0}
-                            onclick={() => moveBlockRow(face, block.field_id, -1)}
+                            onclick={() => void moveBlockRow(face, block.field_id, -1)}
                           >
                             ↑
                           </button>
                           <button
                             type="button"
-                            aria-label={`${fieldName(definition, block.field_id)} ${face === 'front' ? '앞면' : '뒷면'} 아래로 이동`}
+                            aria-label={`${fieldName(definition, block.field_id)} ${faceLabel} 아래로 이동`}
                             disabled={readonly || index === faceBlocks.length - 1}
-                            onclick={() => moveBlockRow(face, block.field_id, 1)}
+                            onclick={() => void moveBlockRow(face, block.field_id, 1)}
                           >
                             ↓
                           </button>
                           <button
                             type="button"
-                            aria-label={`${fieldName(definition, block.field_id)} ${face === 'front' ? '앞면' : '뒷면'} 제거`}
+                            class="cross-move"
+                            data-block-field={block.field_id}
+                            data-block-face={face}
+                            aria-label={`${fieldName(definition, block.field_id)} 다른 면으로 이동 (${faceLabel} → ${otherFaceLabel})`}
+                            disabled={readonly || placedOn(otherFace, block.field_id)}
+                            onclick={() => void moveBlockToOtherFace(face, block.field_id)}
+                          >
+                            다른 면으로 이동
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`${fieldName(definition, block.field_id)} ${faceLabel} 제거`}
                             disabled={readonly}
                             onclick={() => removeField(face, block.field_id)}
                           >
@@ -524,6 +600,8 @@
               </section>
             {/each}
           </div>
+        {:else if htmlEditor}
+          {@render htmlEditor(activeTemplate)}
         {:else}
           <p class="muted small html-note">
             HTML/CSS 템플릿은 코드 편집기에서 편집합니다. 블록 편집기는 블록 방식 템플릿에만
@@ -533,49 +611,51 @@
       {/if}
     </section>
 
-    <section
-      class="preview-pane"
-      class:mobile-hidden={mobileView !== 'preview'}
-      aria-label="미리보기"
-    >
-      <div class="section-head">
-        <h3>미리보기</h3>
-        <span class="muted small">예시 값 기준</span>
-      </div>
-      {#if availability}
-        <p class="status" class:warning={!availability.generatesCard} role="status">
-          {#if availability.generatesCard}
-            이 예시 값으로 카드가 생성됩니다.
-          {:else}
-            {availabilityMessage}
-          {/if}
-        </p>
-      {/if}
-      {#if preview}
-        <div class="preview-faces">
-          <div class="preview-face">
-            <h4>앞면</h4>
-            <CardView
-              html={preview.front}
-              mode={preview.mode}
-              face="front"
-              css={preview.mode === 'html' ? definition.css : ''}
-            />
-          </div>
-          <div class="preview-face">
-            <h4>뒷면</h4>
-            <CardView
-              html={preview.back}
-              mode={preview.mode}
-              face="back"
-              css={preview.mode === 'html' ? definition.css : ''}
-            />
-          </div>
+    {#if !showingHtmlEditor}
+      <section
+        class="preview-pane"
+        class:mobile-hidden={mobileView !== 'preview'}
+        aria-label="미리보기"
+      >
+        <div class="section-head">
+          <h3>미리보기</h3>
+          <span class="muted small">예시 값 기준</span>
         </div>
-      {:else}
-        <p class="muted small">미리보기할 방향이 없습니다.</p>
-      {/if}
-    </section>
+        {#if availability}
+          <p class="status" class:warning={!availability.generatesCard} role="status">
+            {#if availability.generatesCard}
+              이 예시 값으로 카드가 생성됩니다.
+            {:else}
+              {availabilityMessage}
+            {/if}
+          </p>
+        {/if}
+        {#if preview}
+          <div class="preview-faces">
+            <div class="preview-face">
+              <h4>앞면</h4>
+              <CardView
+                html={preview.front}
+                mode={preview.mode}
+                face="front"
+                css={preview.mode === 'html' ? definition.css : ''}
+              />
+            </div>
+            <div class="preview-face">
+              <h4>뒷면</h4>
+              <CardView
+                html={preview.back}
+                mode={preview.mode}
+                face="back"
+                css={preview.mode === 'html' ? definition.css : ''}
+              />
+            </div>
+          </div>
+        {:else}
+          <p class="muted small">미리보기할 방향이 없습니다.</p>
+        {/if}
+      </section>
+    {/if}
   </div>
 </section>
 
@@ -627,6 +707,10 @@
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
     gap: var(--dims-space-2);
     align-items: start;
+  }
+
+  .layout.html-mode {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .editor-pane,
@@ -976,6 +1060,12 @@
 
   .block-actions {
     flex: 0 0 auto;
+    flex-wrap: wrap;
+  }
+
+  .block-row:focus {
+    outline: var(--dims-focus-ring) solid var(--dims-focus);
+    outline-offset: var(--dims-focus-offset);
   }
 
   .html-note {

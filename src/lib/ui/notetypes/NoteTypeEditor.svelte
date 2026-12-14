@@ -10,16 +10,27 @@
     NoteTypeVersionRow
   } from '../../client/db/tables.js';
   import {
+    decompileTemplateHtml,
     diffVersions,
+    htmlToBlocksPreview,
     isBuiltinNoteTypeId,
+    serializeTemplateHtml,
+    starterTemplate,
     templatesReferencingField,
-    validateFieldName
+    validateFieldName,
+    type HtmlToBlocksPreview
   } from '../../core/notetype/index.js';
   import { uuidv7 } from '../../core/ids/uuidv7.js';
-  import type { FieldKind, NoteTypeDefinition, NoteTypeField } from '../../shared/types.js';
+  import type {
+    FieldKind,
+    NoteTypeDefinition,
+    NoteTypeField,
+    NoteTypeTemplateHtml
+  } from '../../shared/types.js';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import TextField from '../components/TextField.svelte';
   import BlockTemplateEditor from '../note-types/BlockTemplateEditor.svelte';
+  import HtmlCssEditor from '../note-types/HtmlCssEditor.svelte';
   import { getRuntime } from '../runtime.js';
   import {
     buildBlankDefinition,
@@ -58,6 +69,12 @@
   let draft = $state<NoteTypeDefinition | null>(null);
   let originalDefinition = $state<NoteTypeDefinition | null>(null);
   let activeTab = $state<'fields' | 'templates'>('fields');
+  let selectedTemplateId = $state('');
+  let pendingBlocksConversion = $state<{
+    templateId: string;
+    templateName: string;
+    preview: HtmlToBlocksPreview;
+  } | null>(null);
 
   let fieldError = $state('');
 
@@ -114,13 +131,16 @@
     notice = '';
     showErrors = false;
     fieldError = '';
+    pendingBlocksConversion = null;
     try {
       if (isNew) {
         typeRow = null;
         builtin = false;
         archived = false;
         newName = '';
-        draft = buildBlankDefinition(() => uuidv7(Date.now()));
+        const blank = buildBlankDefinition(() => uuidv7(Date.now()));
+        draft = blank;
+        selectedTemplateId = blank.templates[0]?.id ?? '';
         originalDefinition = null;
         versions = [];
         notes = [];
@@ -146,6 +166,7 @@
       newName = row.name;
       originalDefinition = cloneDefinition(definition);
       draft = cloneDefinition(definition);
+      selectedTemplateId = definition.templates[0]?.id ?? '';
       const [versionRows, noteRows] = await Promise.all([
         store.db.note_type_version.where('type_id').equals(typeId).toArray(),
         store.db.note
@@ -361,6 +382,101 @@
     activeTab = tab;
   }
 
+  function handleTemplateChange(next: NoteTypeDefinition): void {
+    if (readOnly) return;
+    touch();
+    draft = next;
+  }
+
+  function handleTemplateSelect(templateId: string): void {
+    selectedTemplateId = templateId;
+  }
+
+  function handleModeChange(templateId: string, mode: 'blocks' | 'html'): void {
+    if (!draft || readOnly) return;
+    const template = draft.templates.find((candidate) => candidate.id === templateId);
+    if (!template || template.mode === mode) return;
+    if (mode === 'html') {
+      if (template.mode !== 'blocks') return;
+      const starter = starterTemplate({
+        fields: draft.fields,
+        blocks: { front: template.front, back: template.back }
+      });
+      const nextTemplate: NoteTypeTemplateHtml = {
+        id: template.id,
+        name: template.name,
+        mode: 'html',
+        front_html: serializeTemplateHtml(starter.frontHtml, draft.fields),
+        back_html: serializeTemplateHtml(starter.backHtml, draft.fields)
+      };
+      touch();
+      draft = {
+        ...draft,
+        css: draft.css.trim() ? draft.css : starter.css,
+        templates: draft.templates.map((candidate) =>
+          candidate.id === templateId ? nextTemplate : candidate
+        )
+      };
+      selectedTemplateId = templateId;
+      return;
+    }
+    if (template.mode !== 'html') return;
+    pendingBlocksConversion = {
+      templateId,
+      templateName: templateLabel(template),
+      preview: htmlToBlocksPreview(template.front_html, template.back_html, draft.fields)
+    };
+  }
+
+  function confirmBlocksConversion(): void {
+    const pending = pendingBlocksConversion;
+    pendingBlocksConversion = null;
+    if (!pending || !draft || readOnly) return;
+    const template = draft.templates.find((candidate) => candidate.id === pending.templateId);
+    if (!template || template.mode !== 'html') return;
+    touch();
+    draft = {
+      ...draft,
+      templates: draft.templates.map((candidate) =>
+        candidate.id === pending.templateId
+          ? {
+              id: candidate.id,
+              name: candidate.name,
+              mode: 'blocks' as const,
+              front: pending.preview.front.map((block) => ({ ...block })),
+              back: pending.preview.back.map((block) => ({ ...block }))
+            }
+          : candidate
+      )
+    };
+    selectedTemplateId = pending.templateId;
+  }
+
+  function handleHtmlChange(
+    templateId: string,
+    code: { frontHtml: string; backHtml: string; css: string }
+  ): void {
+    if (!draft || readOnly) return;
+    const fields = draft.fields;
+    const templates = draft.templates.map((template) =>
+      template.id === templateId && template.mode === 'html'
+        ? {
+            ...template,
+            front_html: serializeTemplateHtml(code.frontHtml, fields),
+            back_html: serializeTemplateHtml(code.backHtml, fields)
+          }
+        : template
+    );
+    touch();
+    draft = { ...draft, css: code.css, templates };
+  }
+
+  function templateEditorHtml(template: NoteTypeTemplateHtml, face: 'front' | 'back'): string {
+    if (!draft) return '';
+    const source = face === 'front' ? (template.front_html ?? '') : (template.back_html ?? '');
+    return decompileTemplateHtml(source, draft.fields);
+  }
+
   function goBack() {
     if (!readOnly && dirty) {
       leaveOpen = true;
@@ -478,13 +594,25 @@
         {/if}
         <BlockTemplateEditor
           definition={draft}
+          templateId={selectedTemplateId}
           readonly={readOnly}
-          onChange={(next) => {
-            if (readOnly) return;
-            touch();
-            draft = next;
-          }}
-        />
+          onModeChange={handleModeChange}
+          onSelectTemplate={handleTemplateSelect}
+          onChange={handleTemplateChange}
+        >
+          {#snippet htmlEditor(template)}
+            <HtmlCssEditor
+              fields={draft?.fields ?? []}
+              frontHtml={templateEditorHtml(template, 'front')}
+              backHtml={templateEditorHtml(template, 'back')}
+              css={draft?.css ?? ''}
+              sortFieldId={draft?.sort_field_id}
+              onchange={(code) => {
+                if (draft) handleHtmlChange(template.id, code);
+              }}
+            />
+          {/snippet}
+        </BlockTemplateEditor>
       </section>
     {:else}
       <section class="fields-panel" aria-label="필드 관리">
@@ -714,6 +842,35 @@
         </ul>
       {/if}
     </div>
+  {/if}
+</ConfirmDialog>
+
+<ConfirmDialog
+  open={pendingBlocksConversion !== null}
+  title="블록 방식으로 되돌리기"
+  confirmLabel="블록으로 되돌리기"
+  onconfirm={confirmBlocksConversion}
+  oncancel={() => (pendingBlocksConversion = null)}
+>
+  {#if pendingBlocksConversion}
+    <p class="dialog-lead">
+      <strong>{pendingBlocksConversion.templateName}</strong> 템플릿의 HTML을 버리고 블록 방식으로 되돌립니다.
+    </p>
+    <div class="dialog-section">
+      <h3>바뀌는 내용</h3>
+      <ul>
+        <li>
+          버릴 HTML 줄: {pendingBlocksConversion.preview.lineCount}줄 (앞면
+          {pendingBlocksConversion.preview.frontLineCount}줄, 뒷면
+          {pendingBlocksConversion.preview.backLineCount}줄)
+        </li>
+        <li>
+          블록으로 옮길 필드: {pendingBlocksConversion.preview.fieldCount}개 (블록
+          {pendingBlocksConversion.preview.blockCount}개)
+        </li>
+      </ul>
+    </div>
+    <p class="muted small">유형 CSS는 유지됩니다.</p>
   {/if}
 </ConfirmDialog>
 
