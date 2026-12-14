@@ -67,11 +67,6 @@ describe('diffVersions', () => {
       ],
       css: '.card { color: red; }'
     });
-    // f2 removed? no, renamed and made optional; use a definition that removes f4 for excluded
-    const withRemovedField = {
-      ...to,
-      fields: [...to.fields, field('f4', 'Removed', false)]
-    };
     const diff = diffVersions(from, to);
     expect(diff.changed).toBe(true);
     expect(diff.fields.added.map((item) => item.id)).toEqual(['f3']);
@@ -83,14 +78,16 @@ describe('diffVersions', () => {
     expect(diff.templates.changed.map((item) => item.id)).toEqual(['t1']);
     expect(diff.cssChanged).toBe(true);
 
-    const removedDiff = diffVersions(
-      definition({
-        fields: [field('f1', 'Front'), field('f2', 'Back'), field('f4', 'Removed', false)]
-      }),
-      definition()
-    );
+    const fromWithRemoved = definition({
+      fields: [field('f1', 'Front'), field('f2', 'Back'), field('f4', 'Removed', false)]
+    });
+    const removedDiff = diffVersions(fromWithRemoved, definition());
+    expect(removedDiff.changed).toBe(true);
+    expect(removedDiff.fields.removed.map((item) => item.id)).toEqual(['f4']);
+    expect(removedDiff.fields.removed[0]).toMatchObject({ name: 'Removed', required: false });
+    expect(removedDiff.fields.added).toEqual([]);
+    expect(removedDiff.fields.changed).toEqual([]);
     expect(removedDiff.excluded.fields.map((item) => item.id)).toEqual(['f4']);
-    expect(withRemovedField.fields.some((item) => item.id === 'f4')).toBe(true);
   });
 
   it('reports sort field and template content changes', () => {

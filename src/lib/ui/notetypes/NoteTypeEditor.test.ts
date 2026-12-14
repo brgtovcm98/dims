@@ -4,13 +4,27 @@
  * and the new-version confirmation dialog preserving template definitions.
  */
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
+import type { BeforeNavigate } from '$app/navigation';
 import { getRuntime } from '../runtime.js';
 import { seedBuiltinData } from '../../client/__fixtures__/testing.js';
 import { saveNoteTypeLocally } from '../../client/write/actions/entities.js';
 import { saveNoteLocally } from '../../client/write/actions/note.js';
 import type { NoteTypeDefinition } from '../../shared/types.js';
+
+const nav = vi.hoisted(() => ({
+  beforeNavigate: null as null | ((navigation: BeforeNavigate) => void),
+  goto: vi.fn(async (_url: string) => undefined)
+}));
+
+vi.mock('$app/navigation', () => ({
+  beforeNavigate: (callback: (navigation: BeforeNavigate) => void) => {
+    nav.beforeNavigate = callback;
+  },
+  goto: nav.goto
+}));
+
 import NoteTypeEditor from './NoteTypeEditor.svelte';
 
 const NOW = 1_700_000_000_000;
@@ -40,6 +54,7 @@ afterEach(async () => {
   for (const instance of instances.splice(0)) await unmount(instance);
   for (const target of targets.splice(0)) target.remove();
   document.body.innerHTML = '';
+  nav.goto.mockClear();
 });
 
 beforeEach(async () => {
@@ -141,15 +156,120 @@ describe('NoteTypeEditor fields (P09)', () => {
     await waitFor(() => document.querySelector('.dialog') === null);
     await waitFor(() => target.querySelectorAll('tbody tr').length === 3);
 
-    const firstRowDelete = buttonByText(target.querySelectorAll('tbody tr')[0]!, '삭제');
+    const firstRowDelete = buttonByLabel(target, 'Front 삭제');
     firstRowDelete.click();
     await waitFor(() => target.textContent?.includes('정렬 기준이라 삭제할 수 없습니다') ?? false);
     expect(target.querySelectorAll('tbody tr').length).toBe(3);
 
-    const secondRowDelete = buttonByText(target.querySelectorAll('tbody tr')[1]!, '삭제');
+    const secondRowDelete = buttonByLabel(target, 'Back 삭제');
     secondRowDelete.click();
     await waitFor(() => target.textContent?.includes('참조하는 템플릿이 있습니다') ?? false);
     expect(target.querySelectorAll('tbody tr').length).toBe(3);
+    expect(buttonByLabel(target, '예문 삭제')).toBeTruthy();
+  });
+
+  it('guards dirty internal navigation and browser back with confirmation', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    instances.push(mount(NoteTypeEditor, { target, props: { typeId: 'custom' } }));
+
+    await waitFor(() => target.querySelectorAll('tbody tr').length === 2);
+    await waitFor(() => nav.beforeNavigate !== null);
+
+    const navigate = (input: {
+      type: 'link' | 'popstate';
+      href: string;
+      delta?: number;
+    }): boolean => {
+      let cancelled = false;
+      nav.beforeNavigate!({
+        type: input.type,
+        to: { url: new URL(input.href) },
+        from: null,
+        willUnload: false,
+        cancel: () => {
+          cancelled = true;
+        },
+        ...(input.type === 'popstate' ? { delta: input.delta ?? -1 } : {})
+      } as unknown as BeforeNavigate);
+      return cancelled;
+    };
+
+    // Clean state navigates without a dialog.
+    expect(navigate({ type: 'link', href: 'http://localhost/notes' })).toBe(false);
+    expect(document.querySelector('.dialog')).toBeNull();
+
+    const firstName = target.querySelector<HTMLInputElement>(
+      'input[aria-label="Front 표시 이름"]'
+    )!;
+    await inputValue(firstName, 'Word');
+
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+
+    expect(navigate({ type: 'link', href: 'http://localhost/notes' })).toBe(true);
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    expect(document.querySelector('.dialog')?.textContent).toContain('저장하지 않은 변경');
+    buttonByText(document.querySelector('.dialog') as HTMLElement, '취소').click();
+    await waitFor(() => document.querySelector('.dialog') === null);
+    expect(nav.goto).not.toHaveBeenCalled();
+
+    expect(navigate({ type: 'popstate', href: 'http://localhost/note-types', delta: -1 })).toBe(
+      true
+    );
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    const historyGo = vi.spyOn(window.history, 'go').mockImplementation((delta) => {
+      // Simulate the SvelteKit navigation callback triggered by history.go.
+      nav.beforeNavigate!({
+        type: 'popstate',
+        to: { url: new URL('http://localhost/note-types') },
+        from: null,
+        willUnload: false,
+        delta,
+        cancel: () => undefined
+      } as unknown as BeforeNavigate);
+    });
+    try {
+      buttonByText(document.querySelector('.dialog') as HTMLElement, '나가기').click();
+      expect(historyGo).toHaveBeenCalledWith(-1);
+    } finally {
+      historyGo.mockRestore();
+    }
+
+    expect(navigate({ type: 'link', href: 'http://localhost/notes' })).toBe(true);
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    buttonByText(document.querySelector('.dialog') as HTMLElement, '나가기').click();
+    await waitFor(() => nav.goto.mock.calls.length > 0);
+    expect(nav.goto).toHaveBeenCalledWith('/notes');
+  });
+
+  it('does not create a new version when only trimmed field names are unchanged', async () => {
+    const runtime = getRuntime();
+    await saveNoteTypeLocally(runtime.store, {
+      typeId: 'empty',
+      name: 'Empty',
+      definition,
+      versionId: 'v1',
+      parentId: null,
+      now: NOW
+    });
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    instances.push(mount(NoteTypeEditor, { target, props: { typeId: 'empty' } }));
+
+    await waitFor(() => target.querySelectorAll('tbody tr').length === 2);
+    const firstName = target.querySelector<HTMLInputElement>(
+      'input[aria-label="Front 표시 이름"]'
+    )!;
+    await inputValue(firstName, 'Front ');
+    buttonByText(target, '새 버전 저장').click();
+    await waitFor(() => target.textContent?.includes('변경 사항이 없습니다') ?? false);
+
+    expect(await runtime.db.note_type_version.where('type_id').equals('empty').count()).toBe(1);
+    expect((await runtime.db.note_type.get('empty'))?.current_version_id).toBe('v1');
   });
 
   it('confirms a new version when notes exist, cancels safely and preserves templates', async () => {

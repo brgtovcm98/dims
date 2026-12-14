@@ -39,7 +39,7 @@ import {
   handleSettings
 } from './entity-ops.js';
 import { handleReset, handleReview, handleUndo } from './review-ops.js';
-import { prepareOps } from './prepare.js';
+import { prepareNote } from './prepare.js';
 import type { OpResult, PreparedNote, SyncContext } from './types.js';
 import type { z } from 'zod';
 
@@ -158,10 +158,14 @@ export async function pushSync(ctx: SyncContext, rawBody: unknown): Promise<Push
   });
 
   const ops = [...body.ops].sort((left, right) => left.device_seq - right.device_seq);
-  const prepared = await prepareOps(ctx.db, ops);
   const results: PushResponse['results'] = [];
 
   for (const op of ops) {
+    // Prepare right before this op's transaction so a note_type version
+    // created earlier in the same batch is visible to cardgen (F 5절).
+    const prepared = new Map<number, PreparedNote>();
+    const preparedNote = await prepareNote(ctx.db, op);
+    if (preparedNote) prepared.set(op.device_seq, preparedNote);
     const result = ctx.db.transaction((tx) => {
       const current = tx.select().from(device).where(eq(device.id, ctx.deviceId)).get();
       if (!current || current.revokedAt !== null) {

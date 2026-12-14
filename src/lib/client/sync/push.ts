@@ -74,13 +74,16 @@ export async function pushOutbox(
     const results = new Map(body.results.map((result) => [result.device_seq, result]));
     let contiguousAck = state.ack_seq;
     let processed = 0;
+    let retainedConflict = false;
     const appliedNoteIds: Array<{ noteId: string; cardIds: string[] }> = [];
 
     await db.transaction('rw', db.outbox, db.schema_conflict, db.sync_state, db.deck, async () => {
+      let ackBlocked = false;
       for (const op of ops) {
         const result = results.get(op.device_seq);
         if (!result) break;
 
+        let keepOp = false;
         if (result.status === 'applied' || result.status === 'duplicate') {
           outcome.applied += 1;
         } else if (result.status === 'conflict_resolved') {
@@ -105,6 +108,11 @@ export async function pushOutbox(
               payload: op.payload,
               reason
             });
+            // F 5절: keep the original outbox op until conflict recovery;
+            // do not acknowledge past it.
+            keepOp = true;
+            retainedConflict = true;
+            ackBlocked = true;
           }
         }
 
@@ -112,8 +120,10 @@ export async function pushOutbox(
           appliedNoteIds.push({ noteId: op.entity_id, cardIds: result.card_ids });
         }
 
-        await db.outbox.delete(op.device_seq);
-        contiguousAck = op.device_seq;
+        if (!keepOp) {
+          await db.outbox.delete(op.device_seq);
+          if (!ackBlocked) contiguousAck = op.device_seq;
+        }
         processed += 1;
       }
 
@@ -134,14 +144,14 @@ export async function pushOutbox(
       await reconcileServerCardIds(db, item.noteId, item.cardIds, nowMs);
     }
 
-    if (processed < ops.length || ops.length < PUSH_BATCH_SIZE) break;
+    if (retainedConflict || processed < ops.length || ops.length < PUSH_BATCH_SIZE) break;
   }
 
   return outcome;
 }
 
 export function isVersionConflict(reason: string): boolean {
-  return /version|conflict/i.test(reason);
+  return /schema_changed|version|conflict/i.test(reason);
 }
 
 /**

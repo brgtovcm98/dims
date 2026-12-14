@@ -235,6 +235,7 @@ export function noteTypeOp(
   input: {
     id?: string;
     versionId?: string;
+    parentId?: string | null;
     fieldName?: string;
     updatedAt?: number;
     deviceId?: string;
@@ -261,7 +262,7 @@ export function noteTypeOp(
       version: {
         id: versionId,
         type_id: id,
-        parent_id: null,
+        parent_id: input.parentId ?? null,
         definition: {
           fields: [
             { id: 'front', name: input.fieldName ?? '앞면', kind: 'markdown', required: true }

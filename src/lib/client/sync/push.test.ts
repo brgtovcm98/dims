@@ -207,7 +207,7 @@ describe('pushOutbox', () => {
           {
             device_seq: request.ops[0].device_seq,
             status: 'rejected',
-            reason: 'note type version conflict'
+            reason: 'schema_changed'
           }
         ]
       }
@@ -215,7 +215,39 @@ describe('pushOutbox', () => {
 
     const outcome = await pushOutbox(db, transport, () => NOW);
     expect(outcome.conflicts).toBe(1);
-    expect((await db.schema_conflict.get(1))?.version_id).toBe('basic@1');
+    expect(outcome.ackSeq).toBe(0);
+    expect(await db.schema_conflict.get(1)).toMatchObject({
+      note_id: 'note-1',
+      version_id: 'basic@1',
+      reason: 'schema_changed'
+    });
+    // F 5절: the original outbox op is preserved for conflict recovery.
+    expect(await db.outbox.count()).toBe(1);
+    expect((await db.outbox.get(1))?.entity_id).toBe('note-1');
+  });
+
+  it('deletes non-conflict rejections from the outbox', async () => {
+    await upsertDeckLocally(store, {
+      id: 'deck-invalid',
+      groupName: 'Group',
+      name: 'Invalid',
+      now: NOW
+    });
+    const transport = transportReturning({});
+    transport.push = async (request) => ({
+      status: 200,
+      body: {
+        applied_through: request.ops[0].device_seq,
+        server_time: NOW,
+        results: [
+          { device_seq: request.ops[0].device_seq, status: 'rejected', reason: 'invalid_input' }
+        ]
+      }
+    });
+
+    const outcome = await pushOutbox(db, transport, () => NOW);
+    expect(outcome.conflicts).toBe(0);
+    expect(await db.schema_conflict.count()).toBe(0);
     expect(await db.outbox.count()).toBe(0);
   });
 });

@@ -12,14 +12,19 @@ import { planVersionApply, type VersionApplyPlan } from '../../../core/notetype/
 import { checksum } from '../../../core/text/normalize.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import { toStudySettings } from '../../db/mappers.js';
-import type { CardRow, NoteRow, NoteTypeVersionRow } from '../../db/tables.js';
+import type { CardRow, NoteRow, NoteTagRow, NoteTypeVersionRow } from '../../db/tables.js';
 import type { ClientStore } from '../context.js';
+import { normalizeTags } from './note.js';
 
 export interface ApplyNoteVersionInput {
   noteId: string;
   toVersionId: string;
   /** Current editor field values; old ids not in the target are ignored. */
   fields?: Record<string, string>;
+  /** Current editor deck selection; omitted keeps the stored note deck. */
+  deckId?: string;
+  /** Current editor tags; omitted keeps the stored note tags. */
+  tags?: readonly string[];
   now?: number;
 }
 
@@ -109,6 +114,7 @@ export async function applyNoteVersionLocally(
   }
 
   const definition = definitionOf(to);
+  const deckId = input.deckId ?? note.deck_id;
   const sortText = extractSortText(
     { id: note.id, notetype: note.notetype, fields: plan.fields },
     { id: to.id, typeId: note.notetype, definition }
@@ -117,6 +123,7 @@ export async function applyNoteVersionLocally(
 
   const noteRow: NoteRow = {
     ...note,
+    deck_id: deckId,
     version_id: to.id,
     fields: { ...plan.fields },
     sort_text: sortText,
@@ -125,15 +132,20 @@ export async function applyNoteVersionLocally(
     deleted_at: null
   };
 
-  const [existingCards, settingsRow] = await Promise.all([
+  const [existingCards, existingTags, settingsRow] = await Promise.all([
     db.card.where('note_id').equals(note.id).toArray(),
+    db.note_tag.where('note_id').equals(note.id).toArray(),
     db.settings.get('singleton')
   ]);
   const existingById = new Map(existingCards.map((row) => [row.id, row]));
   const computedById = new Map(plan.computedCards.map((card) => [card.id, card]));
   const modelVersion = settingsRow ? toStudySettings(settingsRow).model : 'FSRS-7';
 
-  await store.write(['note', 'card'], async (write) => {
+  const activeTags = existingTags.filter((row) => row.deleted_at === null);
+  const existingTagNames = new Set(activeTags.map((row) => row.tag));
+  const wantedTags = input.tags === undefined ? null : new Set(normalizeTags(input.tags));
+
+  await store.write(['note', 'card', 'note_tag'], async (write) => {
     await write.put('note', noteRow);
 
     for (const id of plan.cards.create) {
@@ -144,7 +156,7 @@ export async function applyNoteVersionLocally(
         note_id: note.id,
         template_id: computed.templateId,
         card_ord: computed.cardOrd,
-        deck_id: note.deck_id,
+        deck_id: deckId,
         state: 0,
         due_at: now,
         stability: null,
@@ -174,7 +186,7 @@ export async function applyNoteVersionLocally(
         ...row,
         template_id: computed.templateId,
         card_ord: computed.cardOrd,
-        deck_id: note.deck_id,
+        deck_id: deckId,
         deleted_at: null,
         updated_at: now
       });
@@ -187,7 +199,7 @@ export async function applyNoteVersionLocally(
       if (
         row.template_id === computed.templateId &&
         row.card_ord === computed.cardOrd &&
-        row.deck_id === note.deck_id
+        row.deck_id === deckId
       ) {
         continue;
       }
@@ -196,7 +208,7 @@ export async function applyNoteVersionLocally(
         ...row,
         template_id: computed.templateId,
         card_ord: computed.cardOrd,
-        deck_id: note.deck_id,
+        deck_id: deckId,
         updated_at: now
       });
     }
@@ -205,6 +217,40 @@ export async function applyNoteVersionLocally(
       const row = existingById.get(id);
       if (!row) continue;
       await write.put('card', { ...row, deleted_at: now, updated_at: now });
+    }
+
+    if (wantedTags) {
+      // D11 saves editor tag changes in the same transaction/outbox (B 3절).
+      for (const tag of wantedTags) {
+        if (existingTagNames.has(tag)) continue;
+        const row: NoteTagRow = {
+          note_id: note.id,
+          tag,
+          created_at: now,
+          updated_at: now,
+          deleted_at: null,
+          device_id: null,
+          server_seq: 0
+        };
+        await write.put('note_tag', row);
+        await write.outbox('upsert', 'note_tag', `${note.id}:${tag}`, {
+          note_id: note.id,
+          tag,
+          created_at: now,
+          updated_at: now
+        });
+      }
+
+      for (const row of activeTags) {
+        if (wantedTags.has(row.tag)) continue;
+        await write.put('note_tag', { ...row, deleted_at: now, updated_at: now });
+        await write.outbox('delete', 'note_tag', `${note.id}:${row.tag}`, {
+          note_id: note.id,
+          tag: row.tag,
+          updated_at: now,
+          deleted_at: now
+        });
+      }
     }
 
     await write.outbox('upsert', 'note', note.id, {
