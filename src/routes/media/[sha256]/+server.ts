@@ -1,27 +1,14 @@
 import { Readable } from 'node:stream';
 import { DATA_DIR } from '$app/env/private';
 import { getDb } from '#lib/server/db/index.js';
-import { DOMAIN_ERROR_STATUS, isDomainError } from '#lib/server/service/errors.js';
+import { fail, toErrorResponse } from '#lib/server/http/errors.js';
 import { openMedia } from '#lib/server/service/media/index.js';
 import type { RequestHandler } from './$types.js';
-
-function failure(error: unknown): Response {
-  if (isDomainError(error)) {
-    return Response.json(
-      { error: { code: error.code, message: error.message, details: error.details } },
-      { status: DOMAIN_ERROR_STATUS[error.code] }
-    );
-  }
-  return Response.json({ error: { code: 'internal', message: 'internal error' } }, { status: 500 });
-}
 
 export const GET: RequestHandler = async (event) => {
   const deviceId = (event.locals as { deviceId?: unknown }).deviceId;
   if (typeof deviceId !== 'string' || deviceId.length === 0) {
-    return Response.json(
-      { error: { code: 'unauthorized', message: 'session required' } },
-      { status: 401 }
-    );
+    return fail('unauthorized', 'session required');
   }
 
   try {
@@ -46,6 +33,6 @@ export const GET: RequestHandler = async (event) => {
       headers: result.headers
     });
   } catch (error) {
-    return failure(error);
+    return toErrorResponse(error);
   }
 };

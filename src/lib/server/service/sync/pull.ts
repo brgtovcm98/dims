@@ -8,7 +8,7 @@
  * mismatch check are counted in the same transaction on the last page.
  */
 import { count, eq, gt, isNull } from 'drizzle-orm';
-import { DomainError } from '../../http/errors.js';
+import { DomainError } from '../errors.js';
 import { SYNC_PULL_MAX_ROWS, SYNC_PROTOCOL } from '../../../shared/limits.js';
 import type {
   PullQuery,

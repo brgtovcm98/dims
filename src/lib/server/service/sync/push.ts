@@ -7,7 +7,7 @@
  * applying anything twice.
  */
 import { and, eq, lte } from 'drizzle-orm';
-import { DomainError } from '../../http/errors.js';
+import { DomainError } from '../errors.js';
 import { device, schemaRejection } from '../../db/schema.js';
 import {
   cardPayloadSchema,

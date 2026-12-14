@@ -11,6 +11,7 @@ import { diffCards } from '../../../core/cardgen/index.js';
 import { uuidv7 } from '../../../core/ids/uuidv7.js';
 import { validateNoteTypeDefinition } from '../../../core/notetype/index.js';
 import { plainText } from '../../../core/text/plain.js';
+import { normalizeGroupName, normalizeTag } from '../../../core/text/normalize.js';
 import { nextServerSeq } from '../../db/seq.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import {
@@ -25,13 +26,7 @@ import {
 } from '../../db/schema.js';
 import { cascadeDeleteDeck, cascadeDeleteNote, type SyncExecutor } from './cascade.js';
 import type { OpResult, PreparedNote, SyncContext } from './types.js';
-import {
-  deckNameKey,
-  incomingWins,
-  normalizeGroupName,
-  normalizeTag,
-  type LwwRow
-} from './util.js';
+import { deckNameKey, incomingWins, type LwwRow } from './util.js';
 import type {
   CardPayload,
   DeleteNotePayload,
@@ -601,6 +596,12 @@ export function handleDeleteNote(
   }
 
   const deletedAt = payload.deleted_at ?? payload.updated_at ?? ctx.now;
+
+  // The cascade must run while the note row is still active: `planCascade`
+  // skips already-deleted notes, and the note stamp below would hide its
+  // cards and tags from the plan.
+  cascadeDeleteNote(tx, noteId, { now: ctx.now, deviceId: ctx.deviceId, deletedAt });
+
   tx.update(note)
     .set({
       deletedAt,
@@ -616,7 +617,6 @@ export function handleDeleteNote(
     insertAudit(tx, ctx, 'ui', 'note_delete_confirmed', [noteId], 'pending_delete confirmed');
   }
 
-  cascadeDeleteNote(tx, noteId, { now: ctx.now, deviceId: ctx.deviceId, deletedAt });
   return { status: 'applied' };
 }
 

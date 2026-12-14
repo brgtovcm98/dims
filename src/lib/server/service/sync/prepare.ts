@@ -6,12 +6,12 @@
  */
 import { eq } from 'drizzle-orm';
 import { computeCards, extractSortText } from '../../../core/cardgen/index.js';
+import { checksum } from '../../../core/text/normalize.js';
 import type { AppDatabase } from '../../db/client.js';
 import { noteTypeVersion } from '../../db/schema.js';
 import type { SyncOp } from '../../../shared/schema/sync.js';
 import { notePayloadSchema } from '../../../shared/schema/sync.js';
 import type { PreparedNote } from './types.js';
-import { checksumOf } from './util.js';
 
 export async function prepareOps(
   db: AppDatabase,
@@ -43,7 +43,7 @@ export async function prepareOps(
           { id: payload.data.id, notetype: payload.data.notetype, fields: payload.data.fields },
           { id: version.id, typeId: version.typeId, definition: version.definition }
         );
-      const checksum = payload.data.checksum ?? (await checksumOf(sortText));
+      const noteChecksum = payload.data.checksum ?? (await checksum(sortText));
 
       prepared.set(op.device_seq, {
         cards: cards.map((computed) => ({
@@ -52,7 +52,7 @@ export async function prepareOps(
           cardOrd: computed.cardOrd
         })),
         sortText,
-        checksum
+        checksum: noteChecksum
       });
     } catch {
       // The handler answers `cardgen_failed`; a malformed definition must not

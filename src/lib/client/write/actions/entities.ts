@@ -3,10 +3,13 @@ import {
   toStoredNoteTypeDefinition,
   validateNoteTypeDefinition
 } from '../../../core/notetype/index.js';
+import { normalizeGroupName } from '../../../core/text/normalize.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import { defaultSettingsRow } from '../../db/mappers.js';
 import type { DeckRow, NoteTypeRow, NoteTypeVersionRow, SettingsRow } from '../../db/tables.js';
 import type { ClientStore } from '../context.js';
+
+export { normalizeGroupName };
 
 /**
  * Settings wire payload. The server zod (`settingsPayloadSchema`) expects
@@ -87,11 +90,6 @@ export async function upsertDeckLocally(
   });
 
   return row;
-}
-
-export function normalizeGroupName(value: string | null | undefined): string | null {
-  const trimmed = (value ?? '').trim();
-  return trimmed.length === 0 ? null : trimmed;
 }
 
 export async function setNoteStatusLocally(

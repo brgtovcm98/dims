@@ -3,7 +3,7 @@
  * transaction. Card creation is never sent as an outbox op (F 3절).
  */
 import { computeCards, diffCards, extractSortText } from '../../../core/cardgen/index.js';
-import { checksum } from '../../../core/text/normalize.js';
+import { checksum, normalizeTag } from '../../../core/text/normalize.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import { toStudySettings } from '../../db/mappers.js';
 import type { CardRow, NoteRow, NoteTagRow } from '../../db/tables.js';
@@ -186,10 +186,14 @@ export async function saveNoteLocally(store: ClientStore, input: SaveNoteInput):
   return noteRow;
 }
 
+/**
+ * Tag names for `note_tag` rows, normalized with the shared `core/text` rule
+ * (B 3절) so the device key matches the server key.
+ */
 export function normalizeTags(tags: readonly string[]): string[] {
   const seen = new Set<string>();
   for (const raw of tags) {
-    const tag = raw.trim().toLowerCase();
+    const tag = normalizeTag(raw);
     if (tag.length > 0) seen.add(tag);
   }
   return [...seen].sort();
