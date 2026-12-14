@@ -1,0 +1,254 @@
+/**
+ * P04 note list model (H P04, J 8절 "노트 목록").
+ *
+ * Pure helpers over the local IndexedDB rows: row projection, text/structured
+ * filters, status labels and badge counts. The screen keeps only view state.
+ */
+import type {
+  CardRow,
+  DeckRow,
+  NoteRow,
+  NoteTagRow,
+  NoteTypeRow,
+  SettingsRow
+} from '../../client/db/tables.js';
+import { plainText } from '../../core/text/plain.js';
+import { normalizeSortText } from '../../core/text/normalize.js';
+
+export type NoteTab = 'notes' | 'review';
+export type NoteStatusFilter = 'all' | 'active' | 'draft' | 'pending_delete';
+export type CardStateFilter = 'all' | 'new' | 'learning' | 'review' | 'relearning';
+export type SuspendedFilter = 'all' | 'yes' | 'no';
+
+export interface NoteFilters {
+  tab: NoteTab;
+  search: string;
+  deck: string;
+  tag: string;
+  notetype: string;
+  status: NoteStatusFilter;
+  cardState: CardStateFilter;
+  suspended: SuspendedFilter;
+  leech: boolean;
+}
+
+export const EMPTY_FILTERS: NoteFilters = {
+  tab: 'notes',
+  search: '',
+  deck: 'all',
+  tag: 'all',
+  notetype: 'all',
+  status: 'all',
+  cardState: 'all',
+  suspended: 'all',
+  leech: false
+};
+
+export interface NoteListItem {
+  id: string;
+  sortText: string;
+  notetype: string;
+  notetypeName: string;
+  deckId: string;
+  deckLabel: string;
+  groupName: string | null;
+  tags: string[];
+  status: string;
+  nextDueAt: number | null;
+  cardStates: number[];
+  suspended: boolean;
+  leech: boolean;
+  updatedAt: number;
+  searchText: string;
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  active: '활성',
+  draft: '초안',
+  pending_delete: '삭제 대기'
+};
+
+const CARD_STATE_LABELS: Record<number, string> = {
+  0: '신규',
+  1: '학습 중',
+  2: '복습',
+  3: '재학습'
+};
+
+export function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status;
+}
+
+export function cardStateLabel(state: number): string {
+  return CARD_STATE_LABELS[state] ?? String(state);
+}
+
+export function deckLabel(deck: Pick<DeckRow, 'group_name' | 'name'> | undefined): string {
+  if (!deck) return '알 수 없는 덱';
+  return deck.group_name ? `${deck.group_name} / ${deck.name}` : deck.name;
+}
+
+export function buildNoteListItems(input: {
+  notes: readonly NoteRow[];
+  cards: readonly CardRow[];
+  tags: readonly NoteTagRow[];
+  decks: readonly DeckRow[];
+  types: readonly NoteTypeRow[];
+  settings: SettingsRow | null;
+}): NoteListItem[] {
+  const deckById = new Map(input.decks.map((row) => [row.id, row]));
+  const typeNameById = new Map(input.types.map((row) => [row.id, row.name]));
+  const tagsByNote = new Map<string, string[]>();
+  for (const row of input.tags) {
+    if (row.deleted_at !== null) continue;
+    const list = tagsByNote.get(row.note_id) ?? [];
+    list.push(row.tag);
+    tagsByNote.set(row.note_id, list);
+  }
+
+  const cardsByNote = new Map<string, CardRow[]>();
+  for (const row of input.cards) {
+    if (row.deleted_at !== null) continue;
+    const list = cardsByNote.get(row.note_id) ?? [];
+    list.push(row);
+    cardsByNote.set(row.note_id, list);
+  }
+
+  const threshold = input.settings?.leech_threshold ?? 8;
+
+  return input.notes
+    .filter((row) => row.deleted_at === null)
+    .map((row) => {
+      const cards = cardsByNote.get(row.id) ?? [];
+      const tags = (tagsByNote.get(row.id) ?? []).sort();
+      const deck = deckById.get(row.deck_id);
+      const dueValues = cards
+        .map((card) => card.due_at)
+        .filter((value): value is number => Number.isFinite(value));
+
+      return {
+        id: row.id,
+        sortText: row.sort_text,
+        notetype: row.notetype,
+        notetypeName: typeNameById.get(row.notetype) ?? row.notetype,
+        deckId: row.deck_id,
+        deckLabel: deckLabel(deck),
+        groupName: deck?.group_name ?? null,
+        tags,
+        status: row.status,
+        nextDueAt: dueValues.length > 0 ? Math.min(...dueValues) : null,
+        cardStates: [...new Set(cards.map((card) => card.state))].sort(),
+        suspended: cards.some((card) => card.suspended === 1),
+        leech: tags.includes('leech') || cards.some((card) => card.lapses >= threshold),
+        updatedAt: row.updated_at,
+        searchText: normalizeSortText(
+          `${row.sort_text} ${Object.values(row.fields ?? {})
+            .map(plainText)
+            .join(' ')}`
+        )
+      } satisfies NoteListItem;
+    });
+}
+
+export function filterNoteItems(
+  items: readonly NoteListItem[],
+  filters: NoteFilters
+): NoteListItem[] {
+  const search = normalizeSortText(filters.search);
+
+  return items
+    .filter((item) => {
+      const reviewStatus = item.status === 'draft' || item.status === 'pending_delete';
+      if (filters.tab === 'review' && !reviewStatus) return false;
+      if (filters.tab === 'notes' && filters.status !== 'all' && item.status !== filters.status) {
+        return false;
+      }
+
+      if (filters.deck.startsWith('deck:') && item.deckId !== filters.deck.slice(5)) {
+        return false;
+      }
+      if (filters.deck.startsWith('group:') && item.groupName !== filters.deck.slice(6)) {
+        return false;
+      }
+      if (filters.tag !== 'all' && !item.tags.includes(filters.tag)) return false;
+      if (filters.notetype !== 'all' && item.notetype !== filters.notetype) return false;
+
+      if (filters.cardState !== 'all') {
+        const state = { new: 0, learning: 1, review: 2, relearning: 3 }[filters.cardState];
+        if (!item.cardStates.includes(state)) return false;
+      }
+
+      if (filters.suspended === 'yes' && !item.suspended) return false;
+      if (filters.suspended === 'no' && item.suspended) return false;
+      if (filters.leech && !item.leech) return false;
+      if (search.length > 0 && !item.searchText.includes(search)) return false;
+
+      return true;
+    })
+    .sort((left, right) =>
+      left.sortText === right.sortText
+        ? left.id.localeCompare(right.id)
+        : left.sortText.localeCompare(right.sortText)
+    );
+}
+
+export function countReviewBadge(items: readonly NoteListItem[]): number {
+  return items.filter((item) => item.status === 'draft' || item.status === 'pending_delete').length;
+}
+
+export function collectTags(items: readonly NoteListItem[]): string[] {
+  return [...new Set(items.flatMap((item) => item.tags))].sort();
+}
+
+export interface DeckFilterOption {
+  value: string;
+  label: string;
+  group: string | null;
+}
+
+export function buildDeckFilterOptions(decks: readonly DeckRow[]): DeckFilterOption[] {
+  const active = decks.filter((row) => row.deleted_at === null);
+  const groups = [
+    ...new Set(active.map((row) => row.group_name).filter((name) => name !== null))
+  ].sort();
+  const options: DeckFilterOption[] = groups.map((group) => ({
+    value: `group:${group}`,
+    label: `${group} (그룹 전체)`,
+    group
+  }));
+  for (const deck of active.sort((left, right) =>
+    deckLabel(left).localeCompare(deckLabel(right))
+  )) {
+    options.push({ value: `deck:${deck.id}`, label: deckLabel(deck), group: deck.group_name });
+  }
+  return options;
+}
+
+/** Next review label in the settings timezone; `null` means no active card. */
+export function formatDue(dueAt: number | null, now: number, timezone: string): string {
+  if (dueAt === null) return '—';
+  if (dueAt <= now) return '지금';
+  const formatter = new Intl.DateTimeFormat('ko-KR', {
+    timeZone: timezone,
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+  return formatter.format(new Date(dueAt));
+}
+
+export function findDuplicateNote(
+  notes: readonly NoteRow[],
+  notetype: string,
+  checksum: number,
+  excludeId: string
+): NoteRow | undefined {
+  return notes.find(
+    (row) =>
+      row.deleted_at === null &&
+      row.id !== excludeId &&
+      row.notetype === notetype &&
+      row.checksum === checksum
+  );
+}

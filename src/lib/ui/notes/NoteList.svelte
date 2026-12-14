@@ -1,0 +1,671 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { saveNoteLocally } from '../../client/write/actions/note.js';
+  import { setCardSuspendedLocally } from '../../client/write/actions/card.js';
+  import { resetCardLocally } from '../../client/write/actions/reset.js';
+  import type {
+    CardRow,
+    DeckRow,
+    NoteRow,
+    NoteTagRow,
+    NoteTypeRow,
+    SettingsRow
+  } from '../../client/db/tables.js';
+  import {
+    buildDeckFilterOptions,
+    buildNoteListItems,
+    collectTags,
+    countReviewBadge,
+    EMPTY_FILTERS,
+    filterNoteItems,
+    type NoteFilters
+  } from './model.js';
+  import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
+  import { parseTagInput } from './editor.js';
+  import { getNoteScreenStore } from './store.js';
+  import ConfirmDialog from './ConfirmDialog.svelte';
+  import NoteEditor from './NoteEditor.svelte';
+  import NoteTable from './NoteTable.svelte';
+
+  const store = getNoteScreenStore();
+  const deleteReady = noteDeleteAvailable();
+
+  let loading = $state(true);
+  let error = $state('');
+  let notice = $state('');
+
+  let notes = $state<NoteRow[]>([]);
+  let cards = $state<CardRow[]>([]);
+  let tags = $state<NoteTagRow[]>([]);
+  let decks = $state<DeckRow[]>([]);
+  let types = $state<NoteTypeRow[]>([]);
+  let settings = $state<SettingsRow | null>(null);
+
+  let filters = $state<NoteFilters>({ ...EMPTY_FILTERS });
+  const selected = new SvelteSet<string>();
+  let panelNoteId = $state<string | null>(null);
+  let bulkDeckId = $state('');
+  let bulkTag = $state('');
+  let busy = $state(false);
+
+  let confirmState = $state<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    run: () => Promise<void>;
+  } | null>(null);
+
+  let items = $derived(buildNoteListItems({ notes, cards, tags, decks, types, settings }));
+  let visible = $derived(filterNoteItems(items, filters));
+  let reviewBadge = $derived(countReviewBadge(items));
+  let allTags = $derived(collectTags(items));
+  let deckOptions = $derived(buildDeckFilterOptions(decks));
+  let now = $derived(Date.now());
+
+  onMount(() => {
+    void load();
+  });
+
+  async function load() {
+    loading = true;
+    error = '';
+    try {
+      const [noteRows, cardRows, tagRows, deckRows, typeRows, settingsRow] = await Promise.all([
+        store.db.note.filter((row) => row.deleted_at === null).toArray(),
+        store.db.card.filter((row) => row.deleted_at === null).toArray(),
+        store.db.note_tag.filter((row) => row.deleted_at === null).toArray(),
+        store.db.deck.filter((row) => row.deleted_at === null).toArray(),
+        store.db.note_type.toArray(),
+        store.db.settings.get('singleton')
+      ]);
+      notes = noteRows;
+      cards = cardRows;
+      tags = tagRows;
+      decks = deckRows;
+      types = typeRows;
+      settings = settingsRow ?? null;
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : '노트를 불러오지 못했습니다';
+    } finally {
+      loading = false;
+    }
+  }
+
+  function toggle(id: string) {
+    if (selected.has(id)) selected.delete(id);
+    else selected.add(id);
+  }
+
+  function openRow(id: string, event: MouseEvent) {
+    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches) {
+      event.preventDefault();
+      panelNoteId = id;
+    }
+  }
+
+  async function noteTags(noteId: string): Promise<string[]> {
+    return tags.filter((row) => row.note_id === noteId).map((row) => row.tag);
+  }
+
+  async function selectedNotes(): Promise<NoteRow[]> {
+    return notes.filter((row) => selected.has(row.id));
+  }
+
+  async function runBulk(work: (note: NoteRow) => Promise<void>) {
+    if (selected.size === 0) return;
+    busy = true;
+    error = '';
+    try {
+      for (const note of await selectedNotes()) await work(note);
+      selected.clear();
+      await load();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : '일괄 작업에 실패했습니다';
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function moveSelected() {
+    if (!bulkDeckId) return;
+    await runBulk(async (note) => {
+      await saveNoteLocally(store, {
+        id: note.id,
+        deckId: bulkDeckId,
+        notetype: note.notetype,
+        versionId: note.version_id,
+        fields: note.fields,
+        tags: await noteTags(note.id),
+        status: note.status,
+        source: note.source,
+        sourceRef: note.source_ref
+      });
+    });
+    notice = '덱을 옮겼습니다';
+  }
+
+  async function editTags(mode: 'add' | 'remove') {
+    const wanted = parseTagInput(bulkTag);
+    if (wanted.length === 0) return;
+    await runBulk(async (note) => {
+      const current = await noteTags(note.id);
+      const next =
+        mode === 'add'
+          ? [...current, ...wanted.filter((tag) => !current.includes(tag))]
+          : current.filter((tag) => !wanted.includes(tag));
+      await saveNoteLocally(store, {
+        id: note.id,
+        deckId: note.deck_id,
+        notetype: note.notetype,
+        versionId: note.version_id,
+        fields: note.fields,
+        tags: next,
+        status: note.status,
+        source: note.source,
+        sourceRef: note.source_ref
+      });
+    });
+    bulkTag = '';
+    notice = mode === 'add' ? '태그를 추가했습니다' : '태그를 제거했습니다';
+  }
+
+  async function setSuspended(suspended: boolean) {
+    await runBulk(async (note) => {
+      for (const card of cards.filter((row) => row.note_id === note.id)) {
+        await setCardSuspendedLocally(store, { cardId: card.id, suspended });
+      }
+    });
+    notice = suspended ? '카드를 보류했습니다' : '보류를 해제했습니다';
+  }
+
+  function askReset() {
+    confirmState = {
+      title: '기억 초기화',
+      message:
+        '선택한 노트의 카드를 신규 상태로 되돌립니다. 복습 기록은 남고 카드의 스케줄만 초기화됩니다.',
+      confirmLabel: '초기화',
+      run: async () => {
+        await runBulk(async (note) => {
+          for (const card of cards.filter((row) => row.note_id === note.id)) {
+            await resetCardLocally(store, { cardId: card.id });
+          }
+        });
+        notice = '기억을 초기화했습니다';
+      }
+    };
+  }
+
+  function askDelete() {
+    const deletePanel = panelNoteId !== null && selected.has(panelNoteId);
+    confirmState = {
+      title: '노트 삭제',
+      message: `선택한 노트 ${selected.size}개를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다.`,
+      confirmLabel: '삭제',
+      run: async () => {
+        await runBulk(async (note) => {
+          await deleteNoteThroughContract(store, note.id);
+        });
+        if (deletePanel) panelNoteId = null;
+        notice = '노트를 삭제했습니다';
+      }
+    };
+  }
+
+  function editSelected() {
+    const id = [...selected][0];
+    if (!id) return;
+    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches) {
+      panelNoteId = id;
+    } else {
+      void goto(resolve('/(local)/notes/[id]', { id }));
+    }
+  }
+
+  async function runConfirm() {
+    const action = confirmState;
+    confirmState = null;
+    if (action) await action.run();
+  }
+
+  function resetFilters() {
+    const tab = filters.tab;
+    filters = { ...EMPTY_FILTERS, tab };
+  }
+</script>
+
+<div class="notes-screen">
+  <header class="head">
+    <div>
+      <h1>노트</h1>
+      <p class="sub">검색·편집과 AI 검토 대기 노트를 한곳에서 봅니다.</p>
+    </div>
+    <a class="primary" href={resolve('/(local)/notes/new')}>+ 노트 추가</a>
+  </header>
+
+  <nav class="tabs" aria-label="노트 보기">
+    <button
+      type="button"
+      class:active={filters.tab === 'notes'}
+      aria-pressed={filters.tab === 'notes'}
+      onclick={() => (filters.tab = 'notes')}
+    >
+      전체 노트
+    </button>
+    <button
+      type="button"
+      class:active={filters.tab === 'review'}
+      aria-pressed={filters.tab === 'review'}
+      onclick={() => (filters.tab = 'review')}
+    >
+      AI 검토
+      {#if reviewBadge > 0}<span class="badge">{reviewBadge}</span>{/if}
+    </button>
+  </nav>
+
+  {#if filters.tab === 'review'}
+    <p class="note-line">AI가 만든 초안과 삭제 제안을 표시합니다. 승인·거부는 M5에서 연결됩니다.</p>
+  {/if}
+
+  <section class="filters" aria-label="노트 필터">
+    <label class="search">
+      <span>검색</span>
+      <input type="search" placeholder="노트 내용 검색" bind:value={filters.search} />
+    </label>
+
+    <label>
+      <span>그룹·덱</span>
+      <select bind:value={filters.deck}>
+        <option value="all">전체</option>
+        {#each deckOptions as option (option.value)}
+          <option value={option.value}>{option.label}</option>
+        {/each}
+      </select>
+    </label>
+
+    <label>
+      <span>태그</span>
+      <select bind:value={filters.tag}>
+        <option value="all">전체</option>
+        {#each allTags as tag (tag)}
+          <option value={tag}>{tag}</option>
+        {/each}
+      </select>
+    </label>
+
+    <label>
+      <span>노트 유형</span>
+      <select bind:value={filters.notetype}>
+        <option value="all">전체</option>
+        {#each types as type (type.id)}
+          <option value={type.id}>{type.name}</option>
+        {/each}
+      </select>
+    </label>
+
+    {#if filters.tab === 'notes'}
+      <label>
+        <span>노트 상태</span>
+        <select bind:value={filters.status}>
+          <option value="all">전체</option>
+          <option value="active">활성</option>
+          <option value="draft">초안</option>
+          <option value="pending_delete">삭제 대기</option>
+        </select>
+      </label>
+    {/if}
+
+    <label>
+      <span>카드 상태</span>
+      <select bind:value={filters.cardState}>
+        <option value="all">전체</option>
+        <option value="new">신규</option>
+        <option value="learning">학습 중</option>
+        <option value="review">복습</option>
+        <option value="relearning">재학습</option>
+      </select>
+    </label>
+
+    <label>
+      <span>보류</span>
+      <select bind:value={filters.suspended}>
+        <option value="all">전체</option>
+        <option value="yes">보류만</option>
+        <option value="no">보류 제외</option>
+      </select>
+    </label>
+
+    <label class="check">
+      <input type="checkbox" bind:checked={filters.leech} />
+      <span>거머리만</span>
+    </label>
+
+    <button type="button" class="ghost" onclick={resetFilters}>필터 초기화</button>
+  </section>
+
+  {#if selected.size > 0}
+    <section class="bulk" aria-label="선택한 노트 작업">
+      <strong>{selected.size}개 선택</strong>
+
+      <label>
+        덱 이동
+        <select bind:value={bulkDeckId}>
+          <option value="">덱 선택</option>
+          {#each decks as deck (deck.id)}
+            <option value={deck.id}>
+              {deck.group_name ? `${deck.group_name} / ${deck.name}` : deck.name}
+            </option>
+          {/each}
+        </select>
+      </label>
+      <button type="button" onclick={moveSelected} disabled={!bulkDeckId || busy}>이동</button>
+
+      <label>
+        태그
+        <input bind:value={bulkTag} placeholder="태그 입력" />
+      </label>
+      <button type="button" onclick={() => editTags('add')} disabled={busy}>추가</button>
+      <button type="button" onclick={() => editTags('remove')} disabled={busy}>제거</button>
+
+      <button type="button" onclick={() => setSuspended(true)} disabled={busy}>보류</button>
+      <button type="button" onclick={() => setSuspended(false)} disabled={busy}>보류 해제</button>
+      <button type="button" onclick={askReset} disabled={busy}>기억 초기화</button>
+      <button type="button" onclick={editSelected} disabled={busy || selected.size !== 1}>
+        편집
+      </button>
+      <button
+        type="button"
+        class="danger"
+        onclick={askDelete}
+        disabled={busy || !deleteReady}
+        title={deleteReady ? undefined : '삭제 동작 연결 대기 중'}
+      >
+        삭제
+      </button>
+    </section>
+  {/if}
+
+  {#if error}
+    <p class="error" role="alert">{error}</p>
+  {/if}
+  {#if notice}
+    <p class="notice" role="status">{notice}</p>
+  {/if}
+
+  <div class="body">
+    <div class="list">
+      {#if loading}
+        <p class="empty">불러오는 중…</p>
+      {:else if notes.length === 0}
+        <div class="empty">
+          <p>노트가 없습니다.</p>
+          <a class="primary" href={resolve('/(local)/notes/new')}>첫 노트 추가</a>
+        </div>
+      {:else}
+        <NoteTable
+          rows={visible}
+          {selected}
+          timezone={settings?.timezone ?? 'UTC'}
+          {now}
+          onToggle={toggle}
+          onActivate={openRow}
+        />
+        <p class="count">{visible.length} / {items.length}개</p>
+      {/if}
+    </div>
+
+    {#if panelNoteId}
+      <aside class="panel" aria-label="노트 편집">
+        {#key panelNoteId}
+          <NoteEditor
+            noteId={panelNoteId}
+            mode="panel"
+            onSaved={() => load()}
+            onClose={() => (panelNoteId = null)}
+            onDeleted={() => {
+              panelNoteId = null;
+              void load();
+            }}
+          />
+        {/key}
+      </aside>
+    {/if}
+  </div>
+</div>
+
+<ConfirmDialog
+  open={confirmState !== null}
+  title={confirmState?.title ?? ''}
+  message={confirmState?.message ?? ''}
+  confirmLabel={confirmState?.confirmLabel ?? '확인'}
+  danger
+  onconfirm={runConfirm}
+  oncancel={() => (confirmState = null)}
+/>
+
+<style>
+  .notes-screen {
+    display: grid;
+    gap: 16px;
+    padding: 24px;
+    color: var(--dims-content-body, #24272c);
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 24px;
+  }
+
+  .sub {
+    margin: 4px 0 0;
+    color: var(--dims-content-muted, #5c626b);
+  }
+
+  .primary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: var(--dims-radius-8, 8px);
+    background: var(--dims-surface-action, #2f6fed);
+    color: var(--dims-content-inverse, #fff);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 8px;
+    border-bottom: 1px solid var(--dims-border-line, #d8dbe0);
+  }
+
+  .tabs button {
+    min-height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--dims-content-muted, #5c626b);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .tabs button.active {
+    border-bottom-color: var(--dims-content-accent, #2f6fed);
+    color: var(--dims-content-ink, #111318);
+  }
+
+  .badge {
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--dims-surface-warning, #fff4d6);
+    color: var(--dims-content-warning, #7a5b00);
+    font-size: 12px;
+  }
+
+  .note-line {
+    margin: 0;
+    color: var(--dims-content-muted, #5c626b);
+    font-size: 13px;
+  }
+
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+  }
+
+  .filters label {
+    display: grid;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--dims-content-muted, #5c626b);
+  }
+
+  .filters input,
+  .filters select,
+  .bulk input,
+  .bulk select {
+    min-height: 40px;
+    padding: 0 8px;
+    border: 1px solid var(--dims-border-control, #c4c8ce);
+    border-radius: var(--dims-radius-8, 8px);
+    background: var(--dims-surface-paper, #fff);
+    color: var(--dims-content-body, #24272c);
+    font: inherit;
+  }
+
+  .filters .search {
+    min-width: 220px;
+    flex: 1;
+  }
+
+  .filters .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+  }
+
+  .filters .check input {
+    width: 20px;
+    height: 20px;
+  }
+
+  button {
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--dims-border-control, #c4c8ce);
+    border-radius: var(--dims-radius-8, 8px);
+    background: var(--dims-surface-paper, #fff);
+    color: var(--dims-content-body, #24272c);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  button.danger {
+    border-color: var(--dims-border-danger, #d99);
+    color: var(--dims-content-danger, #a12b1f);
+  }
+
+  .ghost {
+    background: transparent;
+  }
+
+  .bulk {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--dims-border-selected, #b6cdfb);
+    border-radius: var(--dims-radius-8, 8px);
+    background: var(--dims-surface-tint, #eef4ff);
+  }
+
+  .bulk label {
+    display: grid;
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .body {
+    display: grid;
+    gap: 16px;
+  }
+
+  .panel {
+    display: none;
+  }
+
+  .count {
+    margin: 8px 0 0;
+    color: var(--dims-content-muted, #5c626b);
+    font-size: 12px;
+  }
+
+  .error {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: var(--dims-radius-8, 8px);
+    background: var(--dims-surface-alert, #fdecea);
+    color: var(--dims-content-danger, #a12b1f);
+  }
+
+  .notice {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: var(--dims-radius-8, 8px);
+    background: var(--dims-surface-success, #e7f6ec);
+    color: var(--dims-content-success, #1d6b37);
+  }
+
+  .empty {
+    padding: 32px 12px;
+    text-align: center;
+    color: var(--dims-content-muted, #5c626b);
+  }
+
+  @media (min-width: 1024px) {
+    .body {
+      grid-template-columns: minmax(0, 1fr) minmax(380px, 44%);
+      align-items: start;
+    }
+
+    .panel {
+      display: block;
+      position: sticky;
+      top: 16px;
+      max-height: calc(100vh - 32px);
+      overflow: auto;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .notes-screen {
+      padding: 16px;
+    }
+
+    .filters .search {
+      min-width: 100%;
+    }
+  }
+</style>
