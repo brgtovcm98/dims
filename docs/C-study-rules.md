@@ -1,0 +1,124 @@
+# C. 학습 규칙
+
+카드가 언제, 어떤 순서로 나오는지 정의한다. 기본값은 FSRS 권장값과 검증된 간격 반복 원칙을 따른다.
+
+## 1. 카드 상태
+
+| 상태 | 의미 | 다음 상태 |
+|---|---|---|
+| New | 아직 학습하지 않음 | 첫 평가 후 Learning (Easy면 Review) |
+| Learning | 학습 단계 진행 중 | 단계 완료 시 Review |
+| Review | 졸업한 카드 | Again이면 Relearning, 그 외 Review |
+| Relearning | 잊은 카드의 재학습 | 단계 완료 시 Review |
+
+상태 값과 전이는 `ts-fsrs`가 계산한다. 앱은 결과를 저장하고 큐를 만든다.
+
+## 2. 스케줄러
+
+### 라이브러리
+- `ts-fsrs` 6의 선언형 API를 쓴다: `defineScheduler({ model: FSRS7Model, chrono: dateChrono })`에 미들웨어를 `.use(...)`로 붙이고 `.create({ config })`로 전역 스케줄러 인스턴스를 만든다 ([ts-fsrs 빠른 시작](https://open-spaced-repetition.github.io/ts-fsrs/ja-JP/guide/quick-start.md)).
+- 레거시 API(`fsrs()`, `createEmptyCard`, `generatorParameters`)는 쓰지 않는다 ([ts-fsrs 이전 가이드](https://open-spaced-repetition.github.io/ts-fsrs/ja-JP/guide/migration.md)).
+- FSRS-7은 `fractionalDays: true`를 쓰고, 카드에 `stabilityFast`가 추가된다.
+- `review()`는 입력 카드를 바꾸지 않고 새 카드와 로그를 돌려준다. 이 결과를 그대로 `card`와 `review_log`에 저장한다.
+- 스케줄러 정의는 앱 전역에서 한 번 만들고, `settings`의 학습 설정이 바뀔 때만 인스턴스를 다시 만든다.
+
+### 전역 학습 설정 기본값 (`settings`)
+
+| 설정 | 기본값 | 근거 |
+|---|---|---|
+| desired_retention | 0.90 (보통) | FSRS 내부 값. UI에서는 복습 빈도 3단계(가끔 0.85 · 보통 0.90 · 자주 0.94)로 선택 |
+| learning_steps | `1m 10m` | FSRS에서는 하루 안에 끝나는 짧은 단계 권장 |
+| relearning_steps | `10m` | |
+| maximum_interval | 36500일 | |
+| enable_fuzz | true | 같은 날 몰림 방지 |
+| new_per_day | 20 | 일일 신규 카드 상한 |
+| reviews_per_day | 200 | 일일 복습 카드 상한 |
+| bury_siblings | true | 형제 카드 자동 매장 (단일 on/off) |
+| leech_threshold | 8 | 실패 누적 임계값 ([Anki 거머리](https://docs.ankiweb.net/leeches.html)) |
+| leech_action | `tag_and_suspend` | 노트에 `leech` 태그 + 카드 보류 (`tag_only` 선택 가능) |
+
+설정 화면은 복습 빈도(가끔·보통·자주)를 학습 설정의 가장 위에 두고, 학습 단계에 1일 이상을 넣으면 경고한다.
+
+### 평가 버튼
+Again(1), Hard(2), Good(3), Easy(4). 화면에 각 버튼의 다음 간격을 표시한다. 도움말에 "기억하지 못했으면 Hard가 아니라 Again"을 명시한다. Hard를 실패로 쓰면 간격이 비정상적으로 길어진다 ([Anki 덱 옵션](https://docs.ankiweb.net/deck-options.html)).
+
+## 3. 하루 경계
+- "오늘"은 `settings.timezone`에서 `settings.day_start_hour`(기본 4시)부터 다음 날 같은 시각까지다.
+- 하루 한도, 매장 해제, 통계의 날짜 집계는 모두 이 경계를 쓴다.
+- 시간대나 `day_start_hour`를 바꾸면 **즉시 적용**한다(지연 적용 대기 열은 두지 않는다).
+- 학습 단계가 하루 경계를 넘으면 일 단위로 바뀐다. 예: 경계까지 5시간 남았는데 단계가 6시간이면 다음 날로 넘어간다.
+
+## 4. 큐 구성
+
+### 학습 단위
+- **개별 덱**(`/study/[deckId]`) 또는 **그룹 전체**(`/study/group?name=...`)를 학습 대상으로 선택할 수 있다.
+- 그룹 전체 학습은 `deck.group_name = group`인 모든 활성 덱의 카드를 모아 하나의 큐로 구성한다.
+
+### 수집 순서
+당일 학습 카드 → 일 단위 학습 카드 → 복습 카드 → 신규 카드 순으로 모은다.
+
+| 그룹 | 조건 | 정렬 |
+|---|---|---|
+| 당일 학습 | state ∈ {Learning, Relearning}, due_at ≤ now, 단계가 하루 미만 | due_at 오름차순. 다른 카드가 없으면 최대 20분 앞당겨 표시 |
+| 일 단위 학습 | 하루 이상 단계, due_at < 오늘 끝 | 복습 카드와 섞음 |
+| 복습 | state = Review, due_at < 오늘 끝 | 기한 순, 같은 날은 무작위 |
+| 신규 | state = New | 노트 ID 오름차순(UUIDv7이라 만든 순서), 같은 노트 안에서는 현재 노트 버전의 `card_ord` 순. 사용자 정의 카드도 각각 독립된 FSRS 상태를 갖는다 |
+
+공통 제외 조건: `suspended = 1`, `buried_until > now`, 노트 `status != 'active'`(`draft`, `pending_delete`), 소프트 삭제(`deleted_at IS NOT NULL`).
+
+### 하루 한도
+- 한도는 전역 설정(`new_per_day`, `reviews_per_day`)을 기준으로 **선택한 학습 대상(개별 덱 또는 그룹)**에 적용한다.
+- 신규 한도: 오늘 처음 학습한 신규 카드 수(오늘 날짜의 첫 `review_log` 기준)를 뺀 값.
+- 복습 한도: 일 단위 학습 카드와 복습 카드를 합산한다. 신규 카드도 복습 한도에 포함되어, 복습 한도에 도달하면 신규를 보여 주지 않는다.
+- 밀린 복습이 신규 한도의 10배를 넘으면 홈 화면에 "신규 카드를 잠시 멈추세요" 안내를 표시한다.
+
+### 신규와 복습 섞기
+신규 카드는 복습 사이에 고르게 섞는다. 다른 방식은 설정으로 두지 않는다.
+
+## 5. 매장(Bury)
+- `bury_siblings`가 켜져 있으면, 카드를 평가할 때 같은 노트의 다른 카드(다른 사용자 정의 템플릿 포함, 형제)를 `buried_until = 다음 하루 시작`으로 설정한다. (`reversed`의 반대 방향 카드, `cloze`의 다른 번호 카드가 같은 날 연달아 나오는 것을 방지)
+- 수동 매장: 학습 중 단축키로 현재 카드 또는 같은 노트의 모든 카드를 다음 하루 시작까지 매장한다.
+
+## 6. 보류(Suspend)와 기억 초기화(Reset)
+- **보류**: 보류된 카드는 모든 큐에서 빠진다. 스케줄 상태는 유지되며, 해제하면 원래 `due_at`으로 돌아간다.
+- **기억 초기화**: 노트 목록 일괄 작업에서 카드를 `New` 상태로 되돌린다. `review_log`에 `kind = 'reset'` 행을 추가하고 카드의 `state`, `due_at`, `last_review_at`, `stability`, `stability_fast`, `difficulty`, `step`, `reps`, `lapses`를 초기화한다. 과거 복습 로그는 그대로 남는다.
+
+## 7. 거머리(Leech)
+- `Review` 상태에서 `Again`을 누르면 `lapses`가 증가한다. `lapses`가 `leech_threshold`(기본 8)에 도달하면 거머리로 판정한다.
+- 이후 임계값의 절반 간격(8이면 12, 16 …)마다 다시 알린다.
+- **처리 주체**: 평가를 수행하는 **클라이언트(`client` + `core`)**가 거머리 도달 여부를 판정한다. `review` op를 기록하는 같은 로컬 트랜잭션에서 `note_tag`에 `leech` 태그 추가 op를 넣고, `leech_action = 'tag_and_suspend'`이면 카드 `suspended = 1` upsert op를 함께 아웃박스에 적재한다. 화면에는 토스트로 "거머리 카드로 보류되었습니다 · 편집"을 알린다.
+- 노트 목록 화면의 `거머리` 필터에서 편집, 보류 해제, 삭제를 처리한다.
+
+## 8. 되돌리기(Undo)
+- 학습 중 직전 평가를 되돌릴 수 있다(연속 되돌리기 최대 10회, 같은 세션 안).
+- 되돌리기는 `review_undo` 행을 추가하고, 카드를 로그의 `*_before` 스냅샷(`state_before`, `due_before`, `last_review_before`, `stability_before`, `stability_fast_before`, `difficulty_before`, `step_before`, `reps_before`, `lapses_before`)으로 복원한다. 로그의 `buried_card_ids`에 있는 형제의 매장도 해제한다.
+- `review_log` 원 행은 지우지 않는다. 재생 시 되돌린 복습을 건너뛴다.
+- 위 스냅샷 복원은 기기 안에서 하는 처리다. 서버는 `undo` op를 받으면 `review_undo`를 추가한 뒤, 되돌린 복습이 서버 기준으로 그 카드의 마지막 복습(되돌리지 않은 것 중)이면 `*_before`로 복원하고, 아니면 9절 재생으로 다시 계산한다. 그사이 다른 기기가 같은 카드를 복습했으면 스냅샷 복원이 그 복습 결과를 지우기 때문이다 (F 문서 5절 복습 처리). 형제 매장 해제도 서버에서 같은 방식으로 한다.
+- 거머리 발동 시 별도 op로 기록된 `leech` 태그·보류는 자동 취소하지 않으며, 필요 시 토스트의 "편집" 또는 노트 목록에서 해제한다.
+
+## 9. 기억 상태 재계산(재생)
+- 카드의 스케줄 열은 `review_log`에서 다시 만들 수 있어야 한다.
+- 재생 대상: 해당 카드의 생성 시점 또는 마지막 `reset` 이후의 로그 중, `review_undo`에 없는 것. `review_time` 순서.
+- 같은 모델과 가중치 버전으로 재생한다. 가중치가 바뀌었으면 기존 `due_at`은 유지하고 기억 상태만 갱신한다.
+- 전역 설정(학습 단계 등)은 버전을 두지 않으므로 재생은 현재 `settings` 값으로 한다. 설정이 바뀐 뒤 재생하면 저장된 상태와 조금 다를 수 있고, 이 차이는 허용한다.
+- 쓰이는 곳: 동기화로 과거 시각의 복습이 늦게 도착했을 때(F 문서 5절), 데이터 검증 작업.
+
+## 10. 통계 (요약)
+별도 상세 통계 페이지는 두지 않고, 홈 화면(`/`)과 MCP `get_stats`에서 핵심 지표만 제공한다.
+- 오늘 요약: 학습 수, 소요 시간, 신규·복습·재학습 수.
+- 덱/그룹별: 신규·학습 중·복습 예정 수.
+- 실제 기억률: 지난 30일 `Review` 상태 평가 중 `Again`이 아닌 비율. 홈 화면에는 목표치를 노출하지 않고 실제 기억률만 표시한다.
+- 히트맵, 30일 예측 막대그래프, 시뮬레이터, 파라미터 최적화(`@open-spaced-repetition/binding`)는 후순위.
+
+## 11. 테스트 케이스 (M1 완료 기준)
+1. 신규 카드 Good → Learning, 10분 뒤 due. 다시 Good → Review.
+2. Review 카드 Again → Relearning, `lapses + 1`.
+3. `lapses` 8 도달 → `leech` 태그와 보류 op 생성. 12에서 재알림.
+4. 신규 한도 20: 21번째 신규는 큐에 없음. 하루 경계 후 다시 20.
+5. 복습 한도 도달 시 신규 미표시.
+6. 형제 매장: `bury_siblings = true`일 때 카드 A 평가 후 같은 노트 카드 B가 다음 날 4시까지 제외.
+7. 되돌리기: Learning·Review 카드 평가 → 되돌리기 → 카드 상태(`state`, `step`, `reps`, `lapses` 포함), 형제 매장, 오늘 카운트가 평가 전과 같음.
+8. 하루 경계: 03:59와 04:01 평가가 서로 다른 날로 집계.
+9. 재생: 설정을 바꾸지 않은 상태에서 로그를 순서대로 재생한 결과가 저장된 카드 상태와 같음. `reset` 이후 로그만 재생됨.
+10. `draft` 및 `pending_delete` 노트의 카드는 큐에 없음.
+11. 그룹 전체 학습: 같은 `group_name`에 속한 여러 덱의 카드가 하나의 큐로 수집됨.

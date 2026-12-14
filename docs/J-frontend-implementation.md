@@ -1,0 +1,327 @@
+# J. 프론트엔드 구현 상세
+
+A~H 문서가 정한 규칙을 브라우저(PWA)에서 **어떻게** 구현할지 정리한다. 규칙 자체는 A~H가 기준이고, 이 문서와 어긋나면 A~H가 우선한다. 화면 목록과 화면별 동작은 H 문서, 서버와 공용 `core`는 I 문서가 다룬다.
+
+- 범위: `src/lib/client`(IndexedDB 사본, 아웃박스, 동기화 클라이언트, 미디어 캐시), `src/lib/ui`(컴포넌트, 상태, 스타일), `src/routes`의 페이지, `src/service-worker`.
+- 파일·함수 이름은 구현 기준안이다. 라이브러리 API(Svelte 5, SvelteKit 3, Dexie)는 공식 문서로 M0에서 확인한 뒤 확정한다.
+- 화면 디자인 기준은 Figma 파일 [dims](https://www.figma.com/design/bUNVFiowyMK9UDT9e7cQrS/dims)이고, 토큰 대응은 10절에 있다.
+- 13절에 이 문서를 쓰면서 찾아 결정한 항목과 반영한 문서를 모았다.
+
+## 1. 모듈 배치
+
+```
+src/
+  lib/
+    client/
+      db/            dexie.ts(스키마·버전), tables.ts(행 타입은 shared/types 재사용)
+      repo/          core/repo.ts 인터페이스의 IndexedDB 구현
+      write/         local-write.ts(데이터+아웃박스 한 트랜잭션), actions/*.ts(쓰기 동작별)
+      sync/          engine.ts(실행 순서·잠금), push.ts, pull.ts, media-upload.ts, triggers.ts, recovery.ts
+      media/         attach.ts(첨부·sha256), cache.ts(media_cache·상한 정리), resolve.ts(blob URL)
+      session.ts     로그인 상태, device_id, 로그아웃
+      bus.ts         BroadcastChannel('local-db') 송수신
+    ui/
+      components/    CardView, RatingBar, NoteEditor, TagInput, DeckPicker, ConfirmDialog, Toast, StatusBar, …
+      state/         *.svelte.ts (Svelte 5 룬 기반 상태)
+      styles/        tokens.css, base.css, card-base.css
+      device.ts      기기 종류 판정(탐색 메뉴 형태)
+      shortcuts.ts   학습 화면 단축키
+  routes/            H 8절 경로 구조
+  service-worker/    index.ts, tsconfig.json (M6)
+```
+
+- 화면 컴포넌트는 `client/repo`와 `client/write/actions`만 부른다. Dexie 표를 화면에서 직접 열지 않는다. 그래야 쓰기가 항상 아웃박스를 거친다(A 3절 규칙 5).
+- 계산(큐, 카드 생성, 렌더링 문자열, 검색 정규화)은 `core`를 그대로 import해서 쓴다. 브라우저용으로 다시 구현하지 않는다(F 2절).
+- 별칭은 `#lib/…`이고 가져올 때 확장자를 붙인다(A 2절).
+
+## 2. 경로와 레이아웃
+
+H 8절 경로 구조를 그대로 쓴다. 각 레이아웃이 하는 일:
+
+| 파일 | 하는 일 |
+|---|---|
+| `+layout.svelte` | 테마 적용(10절), 공통 요소 C1~C6·C8 배치, 동기화 엔진 시작(브라우저에서만), `bus` 구독 |
+| `(local)/+layout.ts` | `ssr = false`. `load`에서 IndexedDB의 `sync_state`를 읽어 로컬 사본이 없으면 `/login?next=…`로 이동. 초기 전체 풀 중이면 진행 상태 화면을 보여 줌 |
+| `(online)/+layout.server.ts` | 서버에서 로그인 검사(I 2절) |
+| `(online)/+layout.svelte` | `navigator.onLine`이 거짓이면 본문 대신 `C7` |
+| `+error.svelte` | P08. 오프라인이고 캐시에 없는 주소면 `C7` 안내 |
+
+- 학습 화면(`/study/*`)과 폰의 `P09` 편집 하위 화면(`/note-types/[id]`)은 레이아웃에서 탐색 메뉴(`C6`)를 숨긴다. 경로 정보(`page.route.id`)로 판단한다(H 2절, H 8절).
+- `(local)` 페이지는 데이터를 `load`가 아니라 컴포넌트 안의 상태 객체(4절)로 읽는다. `load`는 IndexedDB 열기와 로그인 판단만 한다. 다른 탭의 변경을 받아 다시 읽어야 하는데 `load`를 다시 돌리면 화면 전체가 다시 그려지기 때문이다.
+
+## 3. IndexedDB 사본 (Dexie)
+
+### 표와 인덱스
+B 6절 클라이언트 표와 동기화 대상 표를 Dexie 스키마로 선언한다. 키 문법은 Dexie 문서로 M0에서 확인한다.
+
+| 표 | 기본 키 | 인덱스 | 쓰는 곳 |
+|---|---|---|---|
+| `settings` | `id` | | 스케줄러·하루 경계 |
+| `deck` | `id` | `group_name`, `server_seq` | 홈, `DeckPicker` |
+| `note_type` | `id` | | 유형 목록 |
+| `note_type_version` | `id` | `type_id` | 렌더링, 카드 생성 |
+| `note` | `id` | `deck_id`, `status`, `[notetype+checksum]`, `updated_at` | 목록, 중복 경고 |
+| `card` | `id` | `note_id`, `[deck_id+suspended+state+due_at]`, `buried_until` | 큐, 남은 수 |
+| `note_tag` | `[note_id+tag]` | `tag`, `note_id` | 태그 필터, 자동 완성 |
+| `review_log` | `id` | `card_id`, `review_time`, `[card_id+review_time]` | 되돌리기, 오늘 수, 기억률 |
+| `review_undo` | `id` | `review_id` | 되돌리기 판정 |
+| `media` | `sha256` | | 업로드 상태 표시 |
+| `outbox` | `device_seq` | `entity_id` | 동기화, 풀 뒤 재적용 |
+| `media_cache` | `sha256` | `uploaded`, `last_used_at` | 미디어 표시·업로드 |
+| `schema_inbox` | `server_seq` | `entity` | 정의 도착 전 보류 |
+| `schema_conflict` | `device_seq` | `note_id` | 버전 충돌 복구함 |
+| `sync_state` | 고정 키 `singleton` | | 커서, `device_id`, 시계 오차 |
+
+- `sync_state`는 B 6절 열을 그대로 둔 단일 행이다.
+- 검색 색인 표는 두지 않는다. 노트 목록 검색은 `note`를 훑으면서 `core/text.plainText` 결과와 비교한다(E 2절). 5만 장에서 느리면 `note`에 `plain_text` 캐시 열을 추가하는 방안을 먼저 측정한다.
+- Dexie 스키마 버전은 정수로 올리고, 열 의미가 바뀌는 업그레이드는 B 5절 두 단계 원칙을 따른다.
+
+### 저장소 구현 (`client/repo`)
+`core/repo.ts` 인터페이스를 Dexie로 구현한다. 읽기는 모두 `deleted_at`이 빈 행만 돌려주는 것이 기본이고, 동기화 코드만 삭제 행을 함께 다루는 내부 함수를 쓴다.
+
+## 4. 화면 상태와 다시 읽기
+
+- 상태는 Svelte 5 룬으로 만든다. 화면 데이터마다 `*.svelte.ts` 파일에 클래스 하나를 둔다(예: `HomeState`, `StudySession`, `NoteListState`). 클래스는 `$state` 필드와 `reload()`를 갖는다.
+- 다시 읽는 계기는 두 가지다.
+  1. 이 탭의 로컬 쓰기 또는 동기화 적용이 끝남 → `bus.emit({ tables })`.
+  2. 다른 탭에서 `BroadcastChannel('local-db')` 메시지가 옴(F 2절).
+  상태 클래스는 자기가 읽는 표가 `tables`에 있을 때만 `reload()`한다. 짧은 시간에 여러 번 오면 다음 애니메이션 프레임에 한 번으로 합친다.
+- Dexie의 자체 변경 관찰 기능은 쓰지 않는다. F 2절이 `BroadcastChannel`을 기준으로 정했고, 두 방식을 섞으면 다시 읽기가 두 번 일어난다.
+- 불러오는 중 표시: 0.3초가 지나도 첫 결과가 없을 때만 뼈대를 보여 준다(H 2절). 상태 클래스에 `loadedAt`을 두고 컴포넌트가 타이머로 판단한다.
+
+## 5. 로컬 쓰기 경로
+
+### `localWrite`
+모든 쓰기는 `client/write/local-write.ts`의 함수 하나를 거친다.
+
+```ts
+await localWrite(['note', 'card', 'note_tag'], async (w) => {
+  // w.put(table, row), w.softDelete(table, id), w.outbox(kind, entity, entityId, payload)
+});
+```
+
+- 하나의 Dexie 읽기·쓰기 트랜잭션에서 데이터 변경과 `outbox` 행 추가를 함께 한다(F 3절). `device_seq`는 같은 트랜잭션에서 `sync_state.next_device_seq`를 읽고 올려 받는다.
+- 트랜잭션이 끝나면 `bus.emit`과 동기화 예약(6절 "시점")을 한다.
+- 시각(`updated_at`, `client_time`)은 `Date.now()`를 호출부에서 한 번 읽어 `w`에 넘긴다. `core` 함수에는 그 값을 인자로 넘긴다.
+
+### 동작별 구현 (`client/write/actions`)
+
+| 동작 | 로컬 변경 | 아웃박스 |
+|---|---|---|
+| 평가 | `core/scheduler.review` 결과로 카드 갱신, `review_log` 추가, 형제 매장(`bury_siblings`), 거머리 판정 → `leech` 태그·보류 | `review` 1건 + (거머리면) `note_tag` upsert, `card` upsert(`suspended`) |
+| 되돌리기 | `review_undo` 추가, `*_before`로 카드 복원, `buried_card_ids` 매장 해제 | `undo` 1건 |
+| 카드·노트 매장, 보류·해제 | `card.buried_until` 또는 `suspended` | `card` upsert(해당 열만) |
+| 기억 초기화 | `review_log(kind='reset')`, 카드 초기화 | `reset` 카드마다 |
+| 노트 추가·수정 | `note` 행, `core/cardgen`으로 카드 생성·되살림·소프트 삭제, 태그 | `note` upsert, `note_tag` upsert·delete. 카드 생성은 op로 보내지 않음(F 3절) |
+| 노트 삭제 | `core/cascade`로 카드·태그 소프트 삭제 | `note` delete 1건 |
+| AI 검토 승인·거부·확정·취소 | `note.status` 변경 또는 삭제 | `note` upsert 또는 delete |
+| 덱 만들기·수정·삭제, 그룹 이름 변경 | `deck` 행(그룹 변경은 소속 덱마다) | `deck` upsert·delete |
+| 덱 이동(일괄) | `note.deck_id`와 그 노트의 `card.deck_id` | `note` upsert |
+| 노트 유형 저장 | 새 `note_type_version`(UUIDv7) + `note_type.current_version_id` | `note_type` upsert(payload에 버전 전체, F 5절) |
+| 새 버전 적용(D11) | `core/notetype.planVersionApply` 결과로 노트 필드·`version_id`, 카드 | `note` upsert(원래 버전 ID 포함, F 5절) |
+| 설정 변경 | `settings` 행 | `settings` upsert |
+
+- 노트 저장 전에 `core/notetype` 검증과 `cardgen` 결과 0장 검사를 한다. 실패하면 쓰기를 시작하지 않는다(D 1절).
+- 덱 이름 중복은 같은 그룹 안에서 로컬 사본으로 먼저 막는다(D01). 다른 기기와의 충돌은 서버가 ` (2)`로 해결하고 풀로 돌아온다.
+
+## 6. 동기화 클라이언트
+
+### 실행 순서 (`sync/engine.ts`)
+`requestSync(reason)`이 불리면:
+
+1. `navigator.locks.request('sync', …)` 안에서 실행한다. 잠금을 기다리는 요청이 이미 있으면 새 요청은 그 요청에 합친다(F 2절).
+2. 미디어 업로드 → 푸시 → 풀 순서(F 4절).
+3. 끝나면 `bus.emit`, 상태(`C1`) 갱신, 미전송이 남았으면 30초 재시도 예약.
+
+엔진 상태는 `idle | syncing | offline | auth_required | device_revoked | device_changed | upgrade_required | error`이고 `StatusBar`(C1)가 이 값을 그린다.
+
+### 시점 (`sync/triggers.ts`)
+F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라인일 때만), 앱 시작, `online` 이벤트, `visibilitychange`로 보이게 될 때, 학습 화면 진입, 미전송이 있으면 30초마다, 수동 버튼. 앱 시작과 수동 버튼만 풀에 `counts=1`을 붙인다.
+
+### 미디어 업로드 (`sync/media-upload.ts`)
+`media_cache`에서 `uploaded = false`인 파일을 하나씩 `POST /api/v1/media`로 올린다. 성공하면 `uploaded = true`, 실패하면 `upload_error`를 남기고 다음 파일로 간다. 실패가 있어도 푸시는 계속한다(F 4절).
+
+### 푸시 (`sync/push.ts`)
+1. 아웃박스를 `device_seq` 순으로 최대 500건 읽어 `{ protocol, device_id, ack_seq, ops }`를 보낸다.
+2. 결과별 처리:
+   - `applied`, `duplicate`, `conflict_resolved`: 아웃박스에서 지운다. `conflict_resolved`의 `renamed_to`는 로컬 덱 이름에 반영하고 토스트(C5).
+   - `rejected` 버전 충돌: 원문을 `schema_conflict`로 옮긴 뒤 아웃박스에서 지운다(F 4절).
+   - 그 밖의 `rejected`: 아웃박스에서 지우고 토스트와 설정 기기 섹션 오류 목록에 남긴다.
+   - 노트 upsert의 `card_ids`: 로컬 카드 목록과 맞춘다(F 5절 3단계).
+3. `ack_seq`를 결과 보관까지 끝낸 마지막 연속 번호로 올린다. 아웃박스가 500건보다 많으면 반복한다.
+4. `server_time`으로 시계 오차를 계산해 `sync_state.clock_offset_ms`에 저장. 5분 넘으면 `C3`.
+5. 응답을 잃으면 같은 op를 그대로 다시 보낸다. 새 `device_seq`를 만들지 않는다(AGENTS.md).
+
+### 풀 (`sync/pull.ts`)
+1. `since = sync_state.last_server_seq`, `epoch = sync_state.server_epoch`로 요청한다.
+2. 응답 한 페이지를 Dexie 트랜잭션 하나로 적용한다(F 4절):
+   - 행 적용 순서: `note_type_version` → `note_type` → `deck` → `note` → `card` → `note_tag` → `review_log`·`review_undo` → `settings`·`media`.
+   - 참조하는 정의가 아직 없는 행은 `schema_inbox`에 넣고, 정의가 도착한 페이지에서 꺼내 적용한다(F 5절).
+   - 아웃박스에 남은 op가 있는 행은 덮어쓴 뒤 그 op들을 `device_seq` 순으로 로컬에서 다시 적용한다.
+   - `last_server_seq`, `server_epoch`, `last_backup_at` 저장.
+3. `has_more`면 반복한다. 마지막 페이지에 `counts`가 있고 아웃박스가 비어 있으면 로컬 활성 행 수와 비교해 다르면 설정 기기 섹션에 경고를 남긴다.
+4. 학습 화면이 열려 있으면 풀이 끝난 뒤 남은 큐를 다시 계산한다(보고 있는 카드 유지, F 4절).
+5. 풀이 끝나면 오늘 큐의 카드가 참조하는 미디어를 미리 받는다(F 2절).
+
+### 상태 코드 처리 (`sync/recovery.ts`)
+
+| 응답 | 처리 |
+|---|---|
+| `401` | 엔진 상태 `auth_required`, `C1`에 "다시 로그인 필요". 화면 이동 없음. 로컬 쓰기는 계속 아웃박스에 쌓음(F 6절) |
+| `403` (기기 폐기) | 엔진 상태 `device_revoked`, `C1`에 "이 기기는 폐기됨 · 다시 로그인". 화면 이동 없음. 동기화 재시도를 멈춤(F 6절) |
+| `410` | 미전송 푸시 → `schema_conflict`·`schema_inbox`는 보존 → 동기화 사본 표 비움 → `since=0` 전체 풀(F 6절) |
+| `426` | 아웃박스 보존, 엔진 상태 `upgrade_required`, `C4` 전체 화면 |
+| 네트워크 오류 | `offline`. `online` 이벤트나 30초 재시도에서 다시 |
+
+로그인 뒤 기기 확인(`client/session.ts`): 로그인 요청에 저장된 `sync_state.device_id`를 함께 보내고, 응답의 `device_id`와 비교한다.
+- 같거나 저장된 값이 없었으면(첫 로그인) 새 `device_id`를 저장하고 동기화를 이어 간다.
+- 다르면 새 `device_id`를 저장하고 엔진 상태를 `device_changed`로 둔다. 아웃박스가 비어 있으면 바로 `idle`로 돌아간다. 남아 있으면 동기화를 멈추고 `D12`에 건수(변경·미업로드 미디어)를 보여 준다. 시작 상태가 `401`이었어도(세션 만료와 폐기가 겹침) 같게 처리한다(F 6절).
+  - "새 기기로 보내기": 한 Dexie 트랜잭션에서 아웃박스 행을 `device_seq` 순서 그대로 `next_device_seq = 1`부터 새로 번호 매기고 `ack_seq = 0`으로 되돌린 뒤 동기화를 시작한다. 미업로드 미디어는 `sha256`이 같으므로 그대로 둔다.
+  - "버리기": 아웃박스를 비우고 미업로드 미디어(`uploaded = false`)를 `media_cache`에서 지운 뒤, 동기화 사본 표를 비우고 `since=0` 전체 풀로 서버 상태에 맞춘다. 버린 변경이 로컬 사본에 남지 않게 하기 위해서다. `schema_conflict`·`schema_inbox`는 보존한다.
+
+## 7. 카드 렌더링 (`CardView`)
+
+D 4절 처리 순서 중 3~5단계를 맡는다.
+
+1. `core/render.renderFaces`로 앞면·뒷면 HTML 문자열을 받는다.
+2. DOMPurify로 정제한다. 설정은 모드별 두 개(`blocks`, `html`)를 모듈 수준에서 한 번 만든다. 허용 태그·속성은 D 4절 3단계 목록 그대로이고, `/media/<sha256>`이 아닌 `src`는 훅(`uponSanitizeAttribute`류, M1에서 DOMPurify 3 문서로 확인)으로 지운다.
+3. 미디어 주소 해석: 정제 결과의 `img`, `audio`에서 `/media/<sha256>`을 찾아 `media/resolve.ts`로 바꾼다.
+   - `media_cache`에 있으면 `URL.createObjectURL(blob)`. 만든 URL은 컴포넌트가 목록으로 들고 있다가 카드가 바뀌거나 언마운트될 때 `revokeObjectURL`.
+   - 없고 온라인이면 원래 주소를 그대로 쓰고, 뒤에서 `fetch`로 받아 `media_cache`에 넣는다.
+   - 없고 오프라인이면 "미디어 없음" 자리 표시 요소로 바꾼다.
+   - 표시한 파일은 `last_used_at`을 갱신한다(캐시 정리 기준).
+4. 블록 방식: 카드 영역 요소에 그대로 넣는다. 앱 기본 카드 스타일(`card-base.css`)이 적용된다.
+5. HTML 방식: 호스트 요소에 `attachShadow({ mode: 'open' })`, 뿌리 `<div class="card front|back">`에 넣고, `core/render/css.sanitizeCss` 결과 + 앱이 덧붙이는 `:host { contain: layout paint; overflow: hidden }` + 기본 카드 스타일을 `CSSStyleSheet`로 만들어 `adoptedStyleSheets`에 붙인다. 같은 유형 버전의 시트는 캐시해 카드마다 다시 해석하지 않는다.
+6. 호스트 요소에 `data-theme="light|dark"`를 달아 사용자 CSS가 `:host([data-theme="dark"])`로 맞출 수 있게 한다. 앱 테마 변수(`--dims-*`)는 상속으로 Shadow DOM 안에 이어진다(D 4절).
+7. 입력형(`type`) 카드는 앞면 아래 입력창을 `CardView` 밖의 Svelte 컴포넌트로 그리고, 정답 보기 시 `core/render/typediff` 결과를 뒷면 위에 그린다.
+
+`{@html}`은 2단계 정제 결과를 넣는 이 컴포넌트 한 곳에서만 쓴다. 다른 컴포넌트에서 `{@html}`을 쓰지 않는다(AGENTS.md).
+
+## 8. 화면별 구현 메모
+
+### 학습 (P03) — `StudySession`
+- 진입 시 `requestSync('study')`를 기다리지 않고 로컬 큐로 시작한다.
+- 큐 계산: 대상 덱(또는 그룹의 덱 목록)의 카드를 `[deck_id+suspended+state+due_at]` 인덱스로 거른 뒤 `core/queue.build`에 넣는다. 오늘 로그 요약은 `review_log`의 `review_time ≥ dayStart`로 센다.
+- 상태: `current`, `revealed`, `typedAnswer`, `undoStack`(최대 10, 같은 세션), `remaining`. 회전이나 화면 크기 변경에도 이 객체를 그대로 두므로 카드·공개 여부·입력값이 유지된다(H P03).
+- 평가 후 바로 다음 카드로 넘어간다. 토스트를 띄우지 않는다(거머리 제외).
+- 평가 버튼의 다음 간격은 카드가 바뀔 때 `previewIntervals`로 한 번 계산한다.
+- 오입력 방지: 정답 공개 직후 300ms 동안 평가 버튼과 카드 영역 탭 입력을 무시한다(H P03). 시간 값은 실제 기기에서 조정한다.
+- 단축키(`ui/shortcuts.ts`): G 1절 표. `keydown`을 학습 화면에서만 등록한다. 입력형 입력창에 포커스가 있으면 `Enter` 외 단축키를 모두 무시한다. 대화상자가 열려 있으면 단축키를 끈다. 한글 입력기 조합 중(`event.isComposing`)인 키는 무시한다.
+- 편집(D06): 패널을 닫으면 현재 카드를 다시 렌더링한다. 편집으로 카드가 없어졌으면 다음 카드로 간다.
+- 완료 상태: 남은 학습 단계 카드의 가장 이른 `due_at`으로 "N분 뒤 카드 M장"을 보여 주고, 그 시각에 큐를 다시 계산하는 타이머를 건다.
+
+### 홈 (P02)
+- 그룹·덱별 신규·학습 중·복습 예정 수는 `core/queue.counts`로 계산한다(전역 한도 반영, H P02). 덱마다 큐 전체를 만들지 않고 수만 센다.
+- 오늘 요약과 30일 실제 기억률은 `review_log`에서 계산한다(C 10절). 기억률은 홈을 열 때 한 번, 평가가 있으면 다시.
+- C9 조건(밀린 복습 > 신규 한도 × 10)도 같은 계산에서 나온다.
+
+### 노트 목록 (P04)
+- 필터는 인덱스가 있는 조건(`deck_id`, `status`, `tag`)으로 먼저 줄이고, 나머지(텍스트, 카드 상태, 보류, 거머리)는 메모리에서 거른다.
+- 목록은 가상 스크롤로 보이는 행만 그린다. 행 높이를 고정해 계산을 단순하게 한다.
+- PC 오른쪽 패널과 폰 `/notes/[id]`는 같은 `NoteEditor`를 쓴다.
+- AI 검토 탭 배지는 `status`가 `draft`·`pending_delete`인 노트 수다. 사이드바·아래쪽 탭 배지도 같은 값을 쓴다.
+
+### 노트 편집 (P05, `NoteEditor`)
+- 유형 버전의 `fields[]` 순서대로 입력란을 만든다. 필드 형식별 입력: Markdown은 `textarea`, 이미지·오디오는 첨부 버튼과 미리보기.
+- 미리보기는 입력이 멈춘 뒤 150ms 디바운스로 `CardView`를 다시 그린다. 템플릿이 여러 개면 탭으로 고른다.
+- 미디어 첨부(`media/attach.ts`): 파일 선택 → 크기 확인(20MB, 미업로드 합계 200MB, B 6절) → `sha256` 계산 → `media_cache`에 Blob 저장(`uploaded = false`) → 커서 위치에 `![](/media/<sha256>)` 또는 `[sound:<sha256>]` 삽입. 이미지 EXIF 제거는 하지 않는다(AGENTS.md: 하려면 D 문서 규칙을 먼저 추가).
+- 클로즈 삽입: 선택 영역을 `{{cN::…}}`로 감싼다. `N`은 텍스트에 있는 가장 큰 번호 + 1.
+- 중복 경고: 저장 전 `[notetype+checksum]` 인덱스로 같은 값이 있는지 본다. 저장은 막지 않는다.
+- 추가 화면은 저장 뒤 필드만 비우고 유형·덱·태그를 남긴다(H P05).
+
+### 노트 유형 관리 (P09)
+- 편집 중인 정의는 메모리의 초안 객체로 들고 있다가 저장할 때만 새 버전을 쓴다. 저장 전 이탈 시 확인창을 띄운다(폰은 아래쪽 탭이 없으므로 뒤로 버튼과 브라우저 뒤로 가기만 막으면 된다).
+- 블록 방식 배치: 포인터 드래그와 이동 메뉴(위로, 아래로, 다른 면에 추가, 제거)를 둘 다 둔다. 메뉴는 Enter 또는 길게 누르기로 연다. 이동 뒤 포커스를 옮긴 블록에 두고, `aria-live="polite"` 영역에 "뒷면 3번째로 이동" 같은 문장을 넣는다(G 1절).
+- HTML/CSS 코드 편집기: `textarea` 위에 줄 번호 열을 겹치는 방식으로 시작한다(G 1절 "UI 라이브러리 없이 시작"). 고정폭 글꼴, 가로 스크롤, 탭 키는 공백 2칸 삽입, `Esc` 뒤 탭 키는 포커스 이동. 필드 목록을 누르면 커서 위치에 `{{필드 이름}}`을 넣는다. 입력이 멈추면 `core/render/template.compileTemplate`과 `sanitizeCss`를 돌려 줄 번호가 붙은 오류·경고 목록을 갱신한다.
+- 저장 확인창: `core/notetype.diffVersions`와 이 유형을 쓰는 노트 수(`note` 표에서 `notetype`으로 셈)로 H P09의 내용을 채운다. 쓰는 노트가 없으면 확인창 없이 저장한다.
+
+### 설정 (P07)
+- 상단 탭 5개를 쿼리(`?tab=general|types|devices|tokens|data`)로 연다. 새로고침과 링크(C8의 백업 섹션 이동)가 같은 탭을 열게 하기 위해서다.
+- 온라인 전용 섹션(다른 기기, 토큰·활동 기록, 데이터·백업)은 탭을 열 때 API를 부른다. 오프라인이면 부르지 않고 "인터넷 연결 시 표시"를 보여 준다.
+- 토큰 발급 결과(D03)의 원문은 대화상자 컴포넌트의 지역 상태에만 두고, 닫을 때 지운다. 저장소나 로그에 남기지 않는다.
+- 로그아웃: 미전송 변경·미디어가 있으면 D05 → 온라인이면 `POST /api/v1/auth/logout` → IndexedDB 데이터베이스 삭제 → `/login`.
+
+### 임포트 (P06)
+- `(online)` 경로이므로 form action과 `fetch`로 서버 API를 부른다(I 2절). 미리보기 렌더링은 서버가 준 필드 값으로 브라우저의 `CardView`가 그린다.
+- 실행 결과의 노트는 다음 풀로 로컬 사본에 들어온다. 결과 화면의 "노트 목록으로"는 풀을 한 번 요청한 뒤 이동한다.
+
+## 9. 공통 요소 구현
+
+| 요소 | 구현 |
+|---|---|
+| C1 `StatusBar` | 동기화 엔진 상태, 아웃박스 건수, `media_cache`의 `uploaded=false` 수, 마지막 동기화 시각. 클릭하면 `requestSync('manual')`, `auth_required`·`device_revoked`면 `/login?next=현재 주소`, `device_changed`면 `D12` |
+| C2 업데이트 배너 | 서비스 워커 `waiting` 상태 감지(11절). 아웃박스가 비어 있지 않으면 "먼저 동기화" 문구 추가 |
+| C3 시계 오차 | `sync_state.clock_offset_ms` 절댓값 > 5분 |
+| C4 업데이트 필요 | 엔진 `upgrade_required`일 때 레이아웃 최상단에 전체 화면으로 |
+| C5 `Toast` | 큐 하나, 4초. 거머리 토스트는 "편집" 동작 버튼 포함 |
+| C6 탐색 메뉴 | 10절 기기 판정으로 사이드바 또는 아래쪽 탭 |
+| C7 온라인 필요 | `(online)` 레이아웃과 오류 페이지 |
+| C8 백업 경고 | `sync_state.last_backup_at`이 36시간보다 오래됨 |
+| C9 신규 멈춤 | 홈 계산 결과 |
+
+## 10. 스타일·테마
+
+### 토큰
+Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 옮긴다. 이름은 `/`를 `-`로 바꾸고 `--dims-` 접두사를 붙인다(D 4절의 `--dims-*`).
+
+| Figma 변수 | CSS 변수 | 쓰임 |
+|---|---|---|
+| `content/ink`, `content/body`, `content/muted`, `content/inverse` | `--dims-content-ink` 등 | 글자 색 |
+| `content/accent`, `content/success`, `content/warning`, `content/danger` | `--dims-content-accent` 등 | 강조·상태 글자 |
+| `surface/canvas`, `surface/paper`, `surface/soft`, `surface/tint`, `surface/active`, `surface/info`, `surface/action` | `--dims-surface-*` | 배경 |
+| `surface/alert`, `surface/warning`, `surface/success` | `--dims-surface-*` | 상태 배경 |
+| `border/line`, `border/control`, `border/selected`, `border/warning`, `border/danger` | `--dims-border-*` | 테두리 |
+| `space/4`~`space/56`, `radius/4`~`radius/16` | `--dims-space-*`, `--dims-radius-*` | 간격·모서리 |
+
+- `styles/tokens.css`에 `:root`(밝게)와 `:root[data-theme="dark"]`(어둡게) 두 벌을 둔다. 값은 Figma에서 내보내 손으로 고치지 않는다. 옮기는 방법은 M3 시작 때 정해 G 1절에 적는다.
+- 컴포넌트 CSS는 색·간격 값을 직접 쓰지 않고 이 변수만 쓴다.
+
+### 테마 전환
+- `settings.theme`이 `system`이면 `matchMedia('(prefers-color-scheme: dark)')`를 따르고 바뀌면 즉시 반영한다. `light`·`dark`면 고정한다(B `settings`, G 1절).
+- `<html data-theme>`를 `+layout.svelte`에서 정한다. 첫 화면 깜박임을 막으려고 `app.html`의 작은 인라인 스크립트가 마지막 테마를 `localStorage`에서 읽어 먼저 적용한다. CSP `script-src 'self'`에서 이 스크립트가 SvelteKit `csp` 해시로 허용되는지 M1에서 확인한다(G 6절).
+
+### 글꼴
+- Figma 글자 스타일 기준: 한국어 Noto Sans KR, 일본어 카드 Noto Sans JP, 라틴 숫자·영문 Inter, 코드 JetBrains Mono.
+- 오프라인과 CSP(`font-src 'self'`, G 6절)를 위해 글꼴 파일은 앱과 함께 배포하고 서비스 워커가 캐시한다. 외부 글꼴 CDN을 쓰지 않는다. 한글·일본어 글꼴은 크므로 `unicode-range`로 나눈 파일을 쓴다.
+
+### 기기 판정과 배치 (`ui/device.ts`)
+- H 2절: 폭이 아니라 기기 종류로 탐색 메뉴를 정한다. 기준안: `matchMedia('(pointer: coarse)')`이고 화면의 짧은 변(`min(screen.width, screen.height)`)이 768px 미만이면 폰 → 아래쪽 탭. 그 밖에 창 폭 1024px 이상이면 사이드바, 그 사이(태블릿)는 접을 수 있는 사이드바.
+- 학습 화면의 가로 배치(카드 오른쪽 2×2 평가 버튼)는 폰이면서 가로일 때(`orientation: landscape`)만 쓴다(H P03 시안).
+- 안전 영역은 `env(safe-area-inset-*)`로 조작 영역에 여백을 준다. `viewport-fit=cover`를 `app.html`에 둔다.
+
+## 11. 서비스 워커 (M6)
+
+- `src/service-worker/index.ts`는 `$app/manifest`의 빌드 산출물·정적 자산 목록과 `$app/env`의 `version`으로 캐시 이름을 정한다(F 2절, A 2절).
+- 설치: 산출물, 정적 자산(글꼴 포함), `(local)` 껍데기 HTML을 미리 캐시한다.
+- 요청 처리:
+  - 탐색 요청 중 `(local)` 주소 → 캐시한 껍데기 HTML(네트워크 우선 없이 캐시 우선). 오프라인에서도 열린다.
+  - `(online)` 주소·`/login` → 네트워크. 실패하면 `C7`을 그릴 껍데기를 돌려준다.
+  - `/api/*`, `/mcp` → 서비스 워커가 건드리지 않는다.
+  - `/media/<sha256>` → 건드리지 않는다. 미디어 캐시는 IndexedDB `media_cache` 하나로 관리한다(F 2절). 두 곳에 두면 상한 정리가 어긋난다.
+- 갱신: 새 워커가 `waiting`이면 C2를 띄우고, 사용자가 누르면 `skipWaiting` 메시지 → `controllerchange`에서 새로고침. 자동으로 `skipWaiting`하지 않는다(학습 중 새로고침 방지).
+- 설치 안내(D09)와 지속 저장 요청(`navigator.storage.persist()`)은 설치 직후와 설정 기기 섹션에서 한다(F 7절).
+
+## 12. 테스트 배치
+
+| 대상 | 종류 | 근거 |
+|---|---|---|
+| `client/write`, `client/sync`의 아웃박스·재적용·복구 | 단위(Vitest)와 IndexedDB 대체 구현(A 8절, 구현 선택은 M2) | F 8절 2, 13, 14, 16, 17, 20, 22, 23 |
+| `CardView` 정제·Shadow DOM·CSS 격리 | 브라우저 테스트(Playwright) | D 6절 HTML/CSS 정제, G 6절 |
+| 화면 시나리오 | E2E(Playwright) 360px·1280px | H 9절 1~17 |
+| 오프라인 | Playwright 네트워크 차단 | H 9절 8, 9 |
+| 키보드 학습 | Playwright | H 9절 10 |
+
+실행 명령은 M0에서 `package.json` 스크립트가 생기면 AGENTS.md에 적는다. 화면 변경은 dev 서버를 띄워 360px 폰·데스크톱 뷰포트에서 직접 확인하고, `(local)` 화면은 네트워크를 끊은 상태도 확인한다(CLAUDE.md).
+
+## 13. 결정 기록
+
+이 문서를 쓰면서 찾은 미정 항목이다. 결정해 기준 문서에 반영했다(A 문서 9절 2026-12-14 기록). 3, 4는 방법만 정했고 구체 선택은 표의 시점에 확정한다.
+
+| # | 항목 | 결정 | 반영 문서 |
+|---|---|---|---|
+| 1 | `sync_state`의 `device_id`, `next_device_seq` | 두 열 추가 | B 6절 |
+| 2 | 기기 ID가 바뀐 로그인(기기 폐기 등) 뒤의 미전송 아웃박스 | 로그인 응답의 `device_id`가 저장값과 다르면 자동으로 보내지 않고 `D12`에서 "새 기기로 보내기" 또는 "버리기". 폐기된 기기의 세션은 `403` | E 4절, F 6절, H 4절 |
+| 3 | Figma 변수 → `tokens.css` | `tokens.css` 하나에서만 정의하고 손으로 고치지 않음. 옮기는 방법은 M3 시작 때 G 1절에 적음 | G 1절 |
+| 4 | 클라이언트 동기화 단위 테스트 환경 | Vitest + IndexedDB 대체 구현. 구현 선택은 M2 시작 때 | A 8절 |
+| 5 | CSP `style-src`·`font-src` | `style-src 'self'`(SvelteKit 스타일 해시 포함), `font-src 'self'` | G 6절 |
+| 6 | 정답 공개 직후 입력 무시 시간 | 300ms로 시작, 실제 기기 시험 후 확정 | H P03 |

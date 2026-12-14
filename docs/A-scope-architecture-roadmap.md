@@ -1,0 +1,192 @@
+# Dims · A. 범위·아키텍처·로드맵
+
+Dims는 개인용 간격 반복(SRS) 학습 웹 앱이다. 이 문서는 설계 문서 8종(A~H) 중 A로, 다른 문서의 전제가 되는 범위, 기술 스택, 모듈 구조, 개발 순서를 정의한다. I·J는 A~H의 규칙을 코드로 옮기는 방법을 적은 구현 상세 문서이며, 내용이 어긋나면 A~H가 우선한다.
+
+| 문서 | 내용 |
+|---|---|
+| A | 범위·아키텍처·로드맵 (이 문서) |
+| B | 데이터 모델 |
+| C | 학습 규칙 |
+| D | 콘텐츠·임포트 |
+| E | API·MCP·인증 |
+| F | 동기화·오프라인 |
+| G | UI·배포·운영 |
+| H | 화면 설계 (화면 목록과 상세의 기준) |
+| I | 백엔드 구현 상세 (공용 `core`, 서버 DB·서비스·API·MCP·작업) |
+| J | 프론트엔드 구현 상세 (IndexedDB 사본, 동기화 클라이언트, 화면 상태, 카드 렌더링, 테마, 서비스 워커) |
+
+## 1. 목적과 범위
+
+### 목적
+- FSRS 스케줄러 기반의 심플한 개인용 간격 반복 웹 앱을 만든다.
+- Claude 등 AI 클라이언트가 MCP로 카드를 만들고 삭제를 제안할 수 있게 하되, 추가(`draft`)와 삭제(`pending_delete`) 모두 사람이 최종 검토한다.
+- 홈서버에서 24시간 운영하고, 폰과 PC에서 오프라인으로도 학습과 편집을 이어 갈 수 있게 한다.
+
+### 전제
+- 사용자는 1명이다. 다중 사용자, 공유 덱, 권한 체계는 만들지 않는다.
+- 기존 Anki와의 호환(`.apkg`, AnkiWeb 동기화, Anki 템플릿 문법, Anki 텍스트 헤더)은 목표가 아니다. 사용자 정의 유형의 HTML/CSS 템플릿은 Dims 자체 문법으로 지원한다(D 문서 1절). Anki 코드를 쓰지 않으므로 AGPL 의무도 없다.
+- 1인 사용자의 단순한 운영을 우선한다. 기본 4종과 사용자 정의 노트 유형, `그룹 + 덱` 2단계 구조, 전역 학습 설정 1개로 복잡도를 최소화한다.
+
+### 포함 / 제외
+
+| 구분 | 포함 (MVP~1차) | 후순위 |
+|---|---|---|
+| 학습 | FSRS-7 복습, 신규·복습 한도, 보류, 형제 매장, 거머리, 되돌리기, 기억 초기화 | 시뮬레이터, 파라미터 최적화, Easy Days, 검색 기반 임시 세션 |
+| 콘텐츠 | 필드·카드 템플릿 편집(블록 방식, 사용자 정의 유형의 HTML/CSS 방식), 기본 4종(`basic`, `reversed`, `cloze`, `type`), Markdown + 정제 렌더링, 태그, 2단계 덱(`그룹 + 덱`), 이미지·오디오 첨부 | 템플릿 안 스크립트, 이미지 가리기, 후리가나 필터, TTS |
+| 임포트 | CSV/TSV(자동 구분자 감지, 컬럼 매핑, 미리보기, 중복 건너뛰기) | CSV 내보내기, `.apkg`, Anki 헤더 지시어, 임포트 되돌리기 |
+| AI 연동 | MCP 서버(Bearer 토큰), AI 추가(`draft`)·삭제(`pending_delete`) 검토 흐름 | OAuth 2.1(ChatGPT), BYOK, 이미지·음성 생성, 공개 REST API |
+| 기기 | PWA(폰·PC), 오프라인 학습·편집, 단일 경로 동기화 | 네이티브 앱 래핑 |
+
+## 2. 기술 스택
+
+2026-12-13 기준 npm 최신 안정판으로 확인한 버전이다. 시작 시점에 `package.json`에 고정한다.
+
+| 영역 | 선택 | 버전 기준 | 근거 |
+|---|---|---|---|
+| 런타임 | Node.js 24 LTS | ≥ 24 | ts-fsrs 6이 Node 24 이상을 요구 ([ts-fsrs 빠른 시작](https://open-spaced-repetition.github.io/ts-fsrs/ja-JP/guide/quick-start.md)). SvelteKit 3은 22.17 이상 ([SvelteKit 3 이전 가이드](https://svelte.dev/docs/kit/migrating-to-sveltekit-3.md)) |
+| 언어 | TypeScript | ≥ 6 | SvelteKit 3 최소 요건 |
+| 프레임워크 | SvelteKit 3 + `@sveltejs/adapter-node` 6 | 3.x·6.x 최신 패치 | 2026-10-01 안정판 출시 ([SvelteKit 3 발표](https://svelte.dev/blog/sveltekit-3-is-here)). 보안 수정이 이어지므로 최신 패치를 유지 |
+| DB | SQLite + `better-sqlite3` 13 + `drizzle-orm` 0.45 / `drizzle-kit` 0.31 | 안정판 고정 | Drizzle 1.0은 아직 rc이므로 사용하지 않음. M0에서 드라이버 조합 동작 확인 |
+| 스케줄러 | `ts-fsrs` 6 (FSRS-7 모델) | 6.0.x | C 문서 |
+| MCP | `@modelcontextprotocol/server` 2.x + `mcp-handler` 2.x + `zod` 4 | 2.5.x | [mcp-handler](https://github.com/vercel-labs/mcp-handler) |
+| Markdown·정제 | `marked` + `DOMPurify` 3 | 최신 안정판 / 3.5.x | D 문서 |
+| 비밀번호 해시 | argon2id (`@node-rs/argon2` 등) | 최신 안정판 | E 문서 |
+| CSV 파서 | PapaParse | 최신 안정판 | D 문서 |
+| 클라이언트 저장소 | IndexedDB + Dexie | 최신 안정판 | F 문서 |
+| 테스트 | Vitest, Playwright | | 8절 |
+
+### SvelteKit 3에서 달라진 점 (구현 시 주의)
+[SvelteKit 3 이전 가이드](https://svelte.dev/docs/kit/migrating-to-sveltekit-3.md) 기준이다. 이전 대화와 대부분의 블로그 자료는 SvelteKit 2 기준이므로 아래를 따른다.
+- 설정은 `svelte.config.js`가 아니라 `vite.config.ts`의 `sveltekit({...})` 플러그인 옵션에 둔다.
+- `$lib` 별칭이 없어지고 `package.json`의 `imports`에 선언하는 `#lib`를 쓴다. 가져올 때 확장자(`.js`/`.ts`)를 붙인다.
+- `$app/environment`는 `$app/env`로 바뀌었다. 환경 변수는 `$app/env/private`, `$app/env/public`을 쓴다.
+- 서비스 워커는 `$service-worker` 대신 `$app/manifest`, `$app/env`, `$app/service-worker`를 쓴다. 파일은 `src/service-worker/index.ts`와 별도 `tsconfig.json`으로 둔다(F 문서).
+- 공개 주소는 `paths.origin` 옵션이 adapter-node의 `ORIGIN` 환경 변수보다 우선한다. 둘 중 하나로만 설정한다.
+- 응답 헬퍼 `json()`·`text()`는 폐기 예정이므로 `Response.json()`을 쓴다.
+- 이름에 `server`가 들어간 모든 파일·디렉터리가 서버 전용이 된다. 브라우저에서도 실행하는 `core`에는 이런 이름을 쓰지 않는다.
+
+## 3. 아키텍처
+
+```
+[폰/PC 브라우저(PWA)]          [Claude 등 MCP 클라이언트]
+  UI ─ core ─ IndexedDB             │ HTTPS (MCP, Bearer)
+   │ sync(push/pull)                │
+   └──────── HTTPS ── 터널 ── SvelteKit(Node) ──────┘
+                                ├ routes(UI·form action, /api/v1/auth·sync·media·imports·devices·tokens·audit·ops·export, /media/:sha256, /mcp)
+                                ├ service 계층
+                                ├ core (공용)
+                                └ SQLite + media/
+```
+
+### 계층 규칙
+1. `core`: 순수 TypeScript. 스케줄링, 큐 계산, 기본·사용자 정의 카드 생성, Markdown/클로즈/입력형 렌더링(HTML 정제는 브라우저가 담당, D 문서 4절), CSV 해석을 담는다. Node API, SvelteKit 모듈, DB 드라이버를 가져오지 않는다. 서버와 브라우저가 같은 코드를 실행한다.
+2. 저장소 인터페이스: `core`는 `NoteRepo`, `CardRepo`, `ReviewLogRepo` 같은 인터페이스만 안다. 서버는 SQLite 구현, 브라우저는 IndexedDB 구현을 쓴다.
+3. `service`(서버): 트랜잭션, 감사 로그, 권한 검사를 맡는다. 동기화 수신, MCP, 온라인 전용 기능의 API·form action이 모두 이 계층을 거친다. 진입점별로 비즈니스 로직을 따로 만들지 않는다.
+4. 진입점: `routes/`의 페이지와 서버 라우트는 입력 검증(zod)과 응답 변환만 한다.
+5. 쓰기 경로는 하나: 학습, 노트, 덱, 태그, 설정의 쓰기는 온라인이어도 항상 "로컬 사본 + 아웃박스 → 동기화"로 서버에 간다(F 문서). 웹 UI가 이 데이터를 서버에 직접 쓰는 별도 API는 만들지 않는다. 같은 규칙을 두 경로로 구현하고 테스트하는 일을 없애기 위해서다.
+
+### 디렉터리 구조
+
+```
+src/
+  lib/
+    core/            ids/, time/, scheduler/, queue/, cardgen/, notetype/, render/, import/, text/
+    shared/          zod 스키마, 타입, 오류 코드, 한도 (MCP·sync·API·form action 공용)
+    client/          IndexedDB 저장소, 로컬 쓰기·outbox, sync 클라이언트, 미디어 캐시
+    ui/              컴포넌트, 화면 상태, tokens.css
+    server/
+      db/            schema.ts, client.ts, migrations/
+      repo/          SQLite 저장소 구현
+      service/       auth, sync, notes, notetypes, decks, study, media, import, devices, tokens, audit, ops, export, search
+      mcp/           도구 정의
+      auth/          세션, Bearer 토큰, 로그인 잠금
+      jobs/          백업, 톰스톤 정리
+      http/          오류 응답, 로그
+  routes/
+    login/           로그인 (P01, form action)
+    (local)/         오프라인 가능 화면. ssr = false, 서버 load 없음 (H 문서 8절)
+    (online)/        온라인 전용 화면. +page.server.ts의 load·form action
+    api/v1/          auth/, sync/(push, pull), media/, imports/, devices/, tokens/, audit/, ops/, export/
+    media/[sha256]/+server.ts   미디어 다운로드
+    mcp/+server.ts   MCP 엔드포인트
+    healthz/         헬스체크
+  service-worker/    index.ts, tsconfig.json
+```
+
+파일 단위 배치는 I 문서 1절(서버·`core`)과 J 문서 1절(클라이언트·`ui`)에 있다.
+
+## 4. 품질 요건
+
+| 항목 | 기준 |
+|---|---|
+| 데이터 보존 | 복습 로그는 추가 전용. MCP 삭제는 `pending_delete`로 사람이 최종 확인. 소프트 삭제 톰스톤은 30일 보관 후 백업 직후 정리 |
+| 성능 | 카드 5만 장 기준 오늘 큐 계산 200ms 이하(서버·브라우저), 평가 후 다음 카드 표시 100ms 이하 |
+| 오프라인 | 인터넷 없이 오늘 복습, 노트 추가·수정·삭제, 미디어 첨부, 설정 변경 가능 (F 문서) |
+| 보안 | 외부 공개 엔드포인트는 모두 인증 필요. 카드 렌더링은 DOMPurify로 엄격히 정제하고, HTML/CSS 템플릿은 Shadow DOM으로 격리 |
+| 복구 | 매일 백업, 복구 절차 문서화와 분기 1회 복구 연습 (G 문서) |
+| 접근성 | 키보드만으로 학습 가능, 폰 한 손 조작 |
+
+## 5. 로드맵
+
+각 단계는 완료 기준을 만족해야 다음으로 넘어간다.
+
+| 단계 | 내용 | 완료 기준 |
+|---|---|---|
+| M0 기반 | 프로젝트 생성, adapter-node, Drizzle 스키마와 마이그레이션, `ping` MCP 도구. 라이브러리 조합 시험(SvelteKit 3 + mcp-handler + MCP SDK v2, ts-fsrs 6, Drizzle 0.45 + better-sqlite3 13, `(local)` 경로 묶음에서 네트워크를 끊은 뒤 화면 이동, 폰의 사설 HTTPS 접속에서 `crypto.subtle` 동작) | MCP Inspector로 `tools/list` 성공, `npm run build && node build` 실행, 시험 항목 모두 동작 |
+| M1 학습 코어·렌더링 | 기본·사용자 정의 노트·카드 생성, Markdown+DOMPurify 렌더링(클로즈·입력형 diff 포함), ts-fsrs 6 연동, 오늘 큐, 복습 로그, 되돌리기, 형제 매장, 거머리 | C 문서 11절 및 D 문서 6절 테스트 통과, XSS 테스트 통과 |
+| M2 로컬 저장소·동기화 | IndexedDB 전체 사본, 아웃박스, 미디어 업로드·푸시·풀, LWW·복습 재생·덱 이름 충돌(` (2)`), 건수 확인 | F 문서 8절 테스트 통과(오프라인은 네트워크 차단으로 흉내) |
+| M3 웹 UI | 로그인, 홈(그룹+덱·오늘 요약·30일 기억률), 학습, 노트 유형·필드·템플릿 관리(블록·HTML/CSS), 노트 목록·편집·AI 검토, 설정(학습·기기) | 폰·PC에서 한 사이클 학습, 두 기기 사이 동기화 |
+| M4 임포트 | CSV/TSV 파싱, 컬럼 매핑, 미리보기, 실행 | 샘플 CSV/TSV 파일 임포트 및 중복 건너뛰기 확인 |
+| M5 MCP | MCP 도구, `draft`·`pending_delete` 검토 흐름, Bearer 토큰 인증, 활동 기록 | Claude Code와 MCP Inspector에서 카드 생성·삭제 제안 후 웹 UI 검토 확인 |
+| M6 배포·PWA | Docker Compose, 터널, 백업·정리, 서비스 워커 앱 셸 캐시, 설치·지속 저장 안내 | 재부팅 후 자동 복구, 백업 복구 연습 성공, 비행기 모드에서 앱 실행·학습, claude.ai 커스텀 커넥터에서 카드 생성 |
+| 후순위 | OAuth 2.1(ChatGPT), 상세 통계 차트·히트맵, 파라미터 최적화, BYOK 미디어 생성, 이미지 가리기 | |
+
+M5까지는 로컬에서 검증하고, M6에서 처음 외부에 공개한다. 인증 없는 상태로 인터넷에 노출되는 구간을 만들지 않기 위해서다.
+
+M2부터 폰으로 시험할 때는 Tailscale Serve 같은 사설 HTTPS 주소로 접속한다. 기기에서 하는 sha256·UUIDv5 계산(`crypto.subtle`)과 지속 저장 요청은 HTTPS나 localhost에서만 동작해서, LAN의 http 주소로 붙이면 미디어 첨부와 노트 추가가 실패하기 때문이다. 사설망 안의 주소라 위의 공개 원칙과 충돌하지 않는다.
+
+동기화(M2)를 웹 UI(M3)보다 먼저 두는 이유: 쓰기 경로를 하나로 정했으므로(3절 규칙 5) 화면은 처음부터 로컬 사본과 아웃박스 위에서 만든다. 나중에 오프라인을 붙이면 화면의 데이터 접근을 다시 짜야 한다. 서비스 워커처럼 앱을 오프라인에서 여는 기능은 화면 구조와 무관하므로 M6에 둔다.
+
+## 6. 후순위 기능을 위한 확장 지점
+- 미디어 테이블(`sha256` 기준 불변 저장)과 필드 안의 미디어 참조 방식(D 문서)을 지금 정해 두면, 나중에 생성 이미지·음성도 같은 경로로 들어간다.
+- AI 호출 계층(`server/ai/`)은 아직 만들지 않는다. MCP, 동기화 수신, API·form action이 `service`만 호출하도록 지키면 나중에 추가해도 구조가 바뀌지 않는다.
+
+## 7. 위험과 대응
+
+| 위험 | 대응 |
+|---|---|
+| ts-fsrs v6 API가 v5와 크게 다름(`defineScheduler`, FSRS-7) | 처음부터 v6 API만 사용. 레거시 `fsrs()` 금지 ([ts-fsrs 이전 가이드](https://open-spaced-repetition.github.io/ts-fsrs/ja-JP/guide/migration.md)) |
+| SvelteKit 3 자료 부족 | 공식 문서와 `llms.txt` 기준으로 작성, 블로그 예제는 v2 여부 확인 |
+| 홈서버 장애 | 오프라인 학습으로 학습 중단을 막고, 백업과 자동 재시작으로 복구 |
+| 노트 콘텐츠 XSS | Markdown 변환 결과를 DOMPurify로 엄격히 정제 (D 문서 4절) |
+| 사용자 HTML/CSS가 앱 화면을 가리거나 외부로 요청 | 템플릿 HTML 정제, CSS 정제(외부 `url()`·`@import` 제거), Shadow DOM 격리와 `contain`, CSP(G 문서 6절) |
+
+## 8. 테스트 전략
+- 단위(Vitest): `core` 전체. 스케줄러와 큐는 고정 시각(`now`)으로 재현 가능한 테스트를 쓴다. 기본·사용자 정의 카드 생성과 Markdown/클로즈/입력형 렌더링은 골든 테스트를 둔다.
+- 통합: `service` 계층을 임시 SQLite 파일로 테스트한다. 동기화는 기기 2대를 흉내 낸 시나리오 테스트를 둔다.
+- 클라이언트: 아웃박스·푸시·풀·복구 로직(`client`)은 Vitest에서 IndexedDB 대체 구현(예: `fake-indexeddb`)으로 단위 테스트한다. 어떤 구현을 개발 의존성으로 넣을지는 M2 시작 때 확정한다.
+- E2E(Playwright): 학습 한 사이클, AI 검토(`draft`·`pending_delete`), 임포트, 오프라인 전환(네트워크 차단) 시나리오를 폰·데스크톱 뷰포트에서 실행한다.
+- MCP: MCP Inspector로 수동 확인하고, 도구 핸들러는 `service` 단위 테스트로 덮는다.
+
+## 9. 설계 개편 기록 (2026-12-14)
+
+초기 Anki 호환 설계를 **1인 사용자의 단순한 사용 + 오프라인 필수** 전제로 간소화하고, 교차 검토에서 드러난 모순을 함께 해결했다.
+
+| 구분 | 결정 내용 | 반영 문서 |
+|---|---|---|
+| 단순화 | 기본 4종 유지. 사용자 정의 필드와 순서가 있는 앞뒷면 블록을 지원한다. 임의 HTML/CSS 실행은 제외한다(D 1절). 이후 아래 "범위 변경" 행으로 HTML/CSS 템플릿을 다시 포함했다. | A, B, D, G, H |
+| 단순화 | 무제한 트리 덱(`parent_id`) 제거 → **`그룹(group_name) + 덱` 2단계 구조** | A, B, C, E, F, H |
+| 단순화 | `preset` 표·`day_rule_pending`·검색 기반 세션·플래그 제거 → 전역 `settings` 1개, 시간대·하루 시작 즉시 적용, 형제 매장 단일 on/off | B, C, H |
+| 단순화 | `entity_alias` 자동 병합·`note_revision`·직전 프로토콜 변환 계층 제거 → 덱 이름 충돌 ` (2)` 통일, 태그는 정규화 문자열 키(`note_tag`), 단순 `protocol` 일치 검사(426) | B, F |
+| 단순화 | Anki `#` 헤더 임포트·`external_id`·임포트 되돌리기·커스텀 검색 문법 파서 제거 → 단순 CSV/TSV 임포트, 텍스트 + 구조화 필터 검색 | D, E, H |
+| 단순화 | MCP 삭제를 `confirm_token` 2단계 호출 + 휴지통(`P13`) 대신 **`note.status = pending_delete` 후 사람이 웹 UI에서 최종 확인**으로 일원화. OAuth 2.1은 후순위 | A, B, C, E, H |
+| 단순화 | 핵심 8개 화면(`/login`, `/`, `/study/*`, `/notes`, `/notes/new·[id]`, `/note-types`, `/import`, `/settings`)으로 통합 | H |
+| 모순 해결 | `media` 참조를 `sha256` 기반으로 통일해 `sha256`·`filename` 이중 유니크 충돌 제거. `media`·`settings`를 오프라인 사본·동기화 대상에 명시 | B, D, F |
+| 모순 해결 | `review_log`에 `step_before`, `reps_before`, `lapses_before` 추가(Undo 정확성 확보), 아웃박스 `kind`에 `reset` 추가 | B, C, F |
+| 모순 해결 | 기기 관리 API(`GET /api/v1/devices`, `POST /api/v1/devices/:id/revoke`) 및 `pull` 응답의 `last_backup_at`(C8 경고용) 명시, `BODY_SIZE_LIMIT=25M` 및 단일 파일 순차 업로드 명시 | E, F, G, H |
+| 범위 변경 | 사용자 정의 유형에 HTML/CSS 템플릿 방식 추가. 블록 배치로는 필드 위치와 모양을 정할 수 없어서다. 블록 → HTML 전환 시 시작 코드(기본 카드 템플릿) 생성, Dims 자체 치환 문법(`{{필드}}`, `{{#}}`·`{{^}}` 구역, `{{@앞면}}`), 유형별 CSS 1개. 스크립트는 실행하지 않고, 템플릿 HTML·CSS 정제와 Shadow DOM 격리, CSP로 막는다. 기본 4종은 그대로 읽기 전용이며 빈칸·입력형은 HTML 방식에서 쓸 수 없다 | A, B, D, E, G, H |
+| 화면 결정 | Figma 디자인 리뷰 반영: 가로로 돌린 폰도 아래쪽 탭 4개를 유지(임포트는 탭에서 제외), 설정(`P07`)의 5개 섹션은 상단 탭으로 전환해 표시 | H |
+| 화면 결정 | 폰의 `P09` 유형 편집 하위 화면은 아래쪽 탭을 숨기고 헤더에 뒤로·저장만 둔다(`P05`는 유지). `P09` 저장 시 `ConfirmDialog`로 새 버전 번호, 바뀐 필드·템플릿, 기존 노트 수(현재 버전 유지), 새 버전 적용 시 제외될 필드·템플릿을 보여 주고, 쓰는 노트가 없으면 바로 저장 | D, H |
+| 문서 추가 | 구현 상세 문서 I(백엔드)·J(프론트엔드) 추가. 규칙은 A~H가 기준이고 I·J는 구현 방법만 적는다. 작성 중 찾은 미정 항목은 아래 행으로 결정해 반영했다(I 12절, J 13절) | A, I, J |
+| 구현 결정 | `server_seq` 카운터 `server_sync_state.last_seq`, 서버 전용 파생 검색 표 `note_fts`, 기기 `sync_state`에 `device_id`·`next_device_seq` 추가. 재로그인 시 같은 `device_id` 유지, 폐기된 기기(`403`)의 미전송은 사용자가 새 기기로 보내기·버리기 선택. 삭제 확정 감사는 `pending_delete` 노트의 삭제로 판별(`actor = 'ui'`), 로그인 잠금은 프로세스 메모리. 허용 미디어 형식 목록(SVG 제외), 백업 시각은 하루 시작 + 30분, CSP `style-src`·`font-src 'self'`, 색 토큰은 `tokens.css` 하나, 정답 공개 직후 300ms 입력 무시, 클라이언트 테스트는 IndexedDB 대체 구현. AGENTS.md의 옛 "HTML/CSS 템플릿 제외" 문구를 A 1절 범위에 맞춤 | A, B, D, E, F, G, H, I, J |
+| 교차 확인 정리 | 폐기된 기기 처리: 폐기해도 세션을 지우지 않고 그 세션 요청은 `403`(로그인 만료 `401`과 구분). 로그인 응답의 `device_id`가 저장값과 다르면 남은 아웃박스를 보내기 전에 새 대화상자 `D12`에서 "새 기기로 보내기"·"버리기"를 고름(세션 만료와 폐기가 겹친 `401` 경우 포함). 완료된 임포트 재실행은 `409`가 아니라 이전 결과 반환. 화면 검증 폰 폭은 H의 360px로 통일. 그 밖에 잘못된 절 참조, 3절 디렉터리 구조, 푸시 처리기 `delete note_tag`, AGENTS.md 교차 확인 범위(A~J)를 맞춤 | A, E, F, H, I, J, AGENTS.md, CLAUDE.md |

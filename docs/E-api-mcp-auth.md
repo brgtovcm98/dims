@@ -1,0 +1,114 @@
+# E. API·MCP·인증
+
+웹 UI, 기기의 동기화, AI 클라이언트가 서버를 쓰는 방식을 정의한다. 모든 경로가 같은 서비스 계층(`server/service`)을 호출하고, 규칙은 서비스 계층에만 둔다.
+
+## 1. 경로 구성
+
+### 쓰기 경로 원칙
+학습, 노트 유형과 버전, 노트, 덱, 태그, 설정의 쓰기는 온라인이어도 항상 기기의 로컬 사본과 아웃박스를 거쳐 동기화로 서버에 간다(F 문서). 그래서 웹 UI가 이 데이터를 서버에 직접 쓰는 REST 엔드포인트는 없다. 서버에 직접 쓰는 것은 아래 두 가지뿐이다.
+- 온라인 전용 기능: 로그인·임포트 화면은 SvelteKit의 load 함수·form action을 쓰고, `(local)` 설정 화면(`P07`) 내부의 온라인 섹션(다른 기기 조회·폐기, MCP 토큰 발급·폐기, 감사 로그, 백업·용량 상태)은 전용 JSON API를 호출한다. 데이터 변경 결과는 다음 풀에서 각 기기에 전달된다.
+- MCP: 서버에서 서비스 계층을 바로 호출한다. 결과는 다음 풀에서 각 기기에 전달된다.
+
+| 경로 | 사용자 | 인증 |
+|---|---|---|
+| 페이지, load 함수, form action | 웹 UI (로그인, 임포트 화면 로드 등 온라인 전용 화면) | 세션 쿠키 |
+| `POST /api/v1/auth/logout` | 웹 로그아웃 (세션 삭제. H 문서 P07 로그아웃 시 온라인이면 호출) | 세션 쿠키 |
+| `/api/v1/sync/push`, `/api/v1/sync/pull` | 모든 기기의 동기화 (F 문서 4절) | 세션 쿠키 |
+| `POST /api/v1/media`, `GET /media/:sha256` | 미디어 단일 파일 업로드, 다운로드(불변, 긴 캐시). 다중 첨부 시 클라이언트가 파일 1개씩 순차 호출 | 세션 쿠키 |
+| `POST /api/v1/imports`, `POST /api/v1/imports/:id/run`, `GET /api/v1/imports/:id/errors.csv` | CSV/TSV 임포트 파일 업로드·실행·오류 행 CSV 다운로드 (D 문서 5절) | 세션 쿠키 |
+| `GET /api/v1/devices`, `POST /api/v1/devices/:id/revoke` | 다른 기기 목록 조회 및 폐기 (H 문서 P07 기기 섹션, 온라인 시 호출) | 세션 쿠키 |
+| `GET/POST /api/v1/tokens`, `POST /api/v1/tokens/:id/revoke` | MCP 토큰 목록 조회·발급·폐기 (H 문서 P07 토큰 섹션, 온라인 시 호출) | 세션 쿠키 |
+| `GET /api/v1/audit` | 감사 로그(`audit_log`) 조회 (H 문서 P07 토큰 섹션, 온라인 시 호출) | 세션 쿠키 |
+| `GET /api/v1/ops/status` | 마지막 백업 시각·크기 및 DB·미디어·백업 디스크 용량 조회 (H 문서 P07 백업 섹션, 온라인 시 호출) | 세션 쿠키 |
+| `GET /api/v1/export` | 전체 JSON 내보내기 (백업 겸 이전용) | 세션 쿠키 |
+| `/mcp` | Claude 등 MCP 클라이언트 | Bearer 토큰 (OAuth 2.1은 후순위) |
+| `/healthz` | Docker 헬스체크 | 없음 (DB 연결 여부만 반환) |
+
+## 2. HTTP 엔드포인트 공통 규칙
+
+- JSON 요청·응답. 응답은 `Response.json()`으로 만든다(SvelteKit 3에서 `json()` 헬퍼는 폐기 예정). 시각은 UTC 밀리초 정수, 일반 ID는 UUID 문자열이며 기본 유형·기본 버전·미디어 등은 B 문서의 예약 키를 허용한다.
+- 입력은 `zod` 스키마로 검증하고, 같은 스키마를 MCP 도구 입력과 동기화 op 검증에도 쓴다.
+- 오류 형식: `{ "error": { "code": "not_found", "message": "…", "details": {…} } }`.
+- 재전송 중복은 엔드포인트별로 막는다: 동기화는 `(device_id, device_seq)`, 미디어는 `sha256`, 임포트는 작업 상태(완료된 작업은 다시 실행하지 않음). 별도의 멱등성 키 표는 두지 않는다.
+
+### 검색 (텍스트 + 구조화 필터)
+커스텀 검색 문법 파서(`deck:`, `prop:` 등)는 두지 않고, **자유 텍스트(`query`) + 구조화 필터** 조합으로 단순화한다.
+- 필터 파라미터: `deck_id`, `group_name`, `tag`, `notetype`(기본 또는 사용자 정의 유형 ID), `status`(`active` | `draft` | `pending_delete`), `state`(`new` | `learning` | `review` | `relearning`), `suspended`(bool), `leech`(bool).
+- 자유 텍스트(`query`):
+  - 브라우저(`/notes`): 로컬 IndexedDB 사본에서 마크다운 구문을 제거한 필드 텍스트의 대소문자 무시 부분 일치.
+  - 서버(MCP `search_notes`): 마크다운을 제거한 필드 텍스트를 SQLite FTS5 `trigram` 토크나이저 표(B 문서 `note_fts`)에 넣고 `LIKE '%검색어%'`로 찾는다. 한국어·일본어처럼 띄어쓰기로 단어를 나누기 어려운 언어에서도 부분 검색이 가능하며, 3글자 미만 검색어는 SQLite가 자동으로 표 전체 검색으로 처리한다([SQLite FTS5 문서](https://www.sqlite.org/fts5.html)).
+  - `ESCAPE`를 쓰면 색인을 쓰지 못하므로, 검색어에 `%`나 `_`가 있을 때만 `ESCAPE`를 붙인다.
+  - 브라우저와 서버가 같은 입력에서 같은 노트를 찾도록 공통 테스트로 맞춘다.
+
+## 3. MCP 서버
+
+### 구성
+- `mcp-handler`의 `createMcpHandler`로 SvelteKit 서버 라우트 `src/routes/mcp/+server.ts`에 붙이고 GET·POST를 내보낸다([mcp-handler](https://github.com/vercel-labs/mcp-handler)).
+- `withMcpAuth`로 Bearer 토큰을 검증한다.
+- 전송은 Streamable HTTP. SDK는 `@modelcontextprotocol/server` v2이며 2026-07-28 사양을 구현한다([MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)).
+- 도구 핸들러는 입력 검증 후 서비스 계층을 호출하는 얇은 계층으로 둔다.
+
+### 도구 목록
+| 도구 | 동작 | 위험도 |
+|---|---|---|
+| `list_note_types` | 사용 가능한 유형 ID·이름·현재 버전 목록 | 읽기 |
+| `get_note_type` | 유형 ID 및 선택 버전 ID로 필드 ID·이름·형식·필수 여부, 정렬 필드, 템플릿(HTML 방식이면 코드와 유형 CSS 포함) 조회 | 읽기 |
+| `list_decks` | 그룹·덱 목록과 카드 수 | 읽기 |
+| `search_notes` | 구조화 필터 + 텍스트로 노트 조회 (최대 100건) | 읽기 |
+| `get_note` | 노트 상세와 카드 상태 | 읽기 |
+| `get_stats` | 오늘 요약, 덱/그룹별 수, 최근 30일 실제 기억률, 거머리 목록 | 읽기 |
+| `add_notes` | 유형별 노트 여러 개 추가 (최대 100개/호출). 기본 `status=draft` | 쓰기 |
+| `update_note` | 필드·태그 수정 | 쓰기 |
+| `create_deck` | 덱 생성 (`name`, 선택 `group_name`, `description`) | 쓰기 |
+| `delete_notes` | 대상 노트를 `status=pending_delete`로 전환 (사람 최종 확인 대기) | 삭제 제안 |
+| `suspend_cards` | 카드 보류·해제 | 쓰기 |
+
+사용자 유형은 `list_note_types → get_note_type → add_notes` 순으로 사용한다. 각 노트는 `deck_id`, `notetype`, `version_id`, `fields`(필드 ID → 값)를 보낸다. 기본 4종은 기존 키와 버전 생략을 허용한다. `get_note`는 버전과 필드 ID, 카드의 템플릿 ID를 반환한다. `update_note`는 해당 노트의 버전으로 변경 필드만 병합해 전체를 검증한다. 유형 변경·버전 전환·정의 편집은 MCP에 노출하지 않는다.
+
+추가 시 서버의 현재 버전, 수정 시 저장된 노트 버전과 일치하지 않으면 쓰기 전에 `schema_changed`와 다시 조회할 버전 ID를 반환한다. 알 수 없는 필드, 잘못된 미디어, 필수 값 누락, 생성 카드 0장은 입력 인덱스와 필드별 사유를 반환한다. 한 호출의 입력을 전부 검증한 뒤 저장한다. 기본 초안 정책은 동일하다.
+
+평가(학습 기록) 도구는 두지 않는다. AI가 대신 평가하면 기억 데이터가 오염된다.
+
+### AI 검토 흐름 (`draft` · `pending_delete`)
+AI의 추가와 삭제 모두 사람이 웹 UI의 **AI 검토 탭**(`/notes?tab=review`)에서 최종 확인하는 구조를 쓴다.
+1. **추가(`draft`)**: AI가 `add_notes`로 노트를 만들면 `settings.mcp_notes_as_draft` 기본값에 따라 `status = 'draft'`로 저장된다. 학습 큐에서 제외되며, 사람이 웹 UI에서 승인(`active`)하거나 거부(삭제)한다. 사용자가 명시적으로 요청한 경우에만 `add_notes`의 `activate: true`로 바로 활성화할 수 있다.
+2. **삭제(`pending_delete`)**: AI가 `delete_notes`를 호출하면 노트를 즉시 지우지 않고 `status = 'pending_delete'`로 바꾼다. 학습 큐에서 즉시 제외되며, 응답에는 "웹 UI의 AI 검토 탭에서 최종 확인 후 삭제됩니다"라는 안내와 대상 요약을 돌려준다. 사람이 웹 UI에서 "삭제 확정"을 누르면 소프트 삭제(`deleted_at`)되고, "취소"를 누르면 `active`로 돌아간다.
+- 별도의 서버 메모리 `confirm_token`이나 휴지통 화면은 두지 않는다.
+
+### 출력 형식
+- 도구 결과는 사람이 읽을 요약 텍스트와 `structuredContent`(JSON)를 함께 준다.
+- 큰 결과는 잘라서 주고 다음 페이지 커서를 안내한다.
+
+## 4. 인증
+
+### 웹 로그인
+- 단일 사용자. 비밀번호 해시는 `ADMIN_PASSWORD_HASH` 환경 변수로만 넣는다. 웹에서 최초 비밀번호를 등록하는 화면은 만들지 않는다(공개 직후 남이 먼저 등록할 위험).
+- 비밀번호는 argon2id로 해시한다.
+- 세션: 무작위 256비트 토큰, DB `session` 표에는 SHA-256 해시만 저장. 쿠키는 `HttpOnly; Secure; SameSite=Lax`, 30일 슬라이딩 만료.
+- 로그인 실패 5회/15분이면 15분 동안 새 로그인을 막는다. 터널 뒤에서는 접속 IP를 구분하지 않으므로(`ADDRESS_HEADER` 미사용) 전역 잠금이다. 이미 로그인한 기기의 세션(30일 슬라이딩)은 영향을 받지 않는다. 잠금 상태는 프로세스 메모리에 두고 앱을 재시작하면 초기화한다(단일 프로세스, G 문서 2절). 남이 일부러 잠그는 일이 실제로 생기면 그때 `ADDRESS_HEADER=CF-Connecting-IP`로 IP별 잠금으로 바꾼다.
+- 기기: 로그인에 성공하면 서버가 `device` 행을 만들고 `device_id`를 응답으로 돌려준다. 기기는 이 값을 `sync_state.device_id`에 저장한다(B 문서 6절). 세션이 만료돼 같은 기기에서 다시 로그인할 때는 저장된 `device_id`를 함께 보내고, 서버는 그 기기가 있고 폐기되지 않았으면 새 세션을 그 기기에 연결한다. 폐기된 기기면 새 기기를 만든다. 기기는 응답의 `device_id`가 저장된 값과 다르면 남은 아웃박스를 바로 보내지 않고 사용자에게 처리를 묻는다(F 문서 6절).
+- 기기 폐기: 폐기해도 그 기기의 세션은 지우지 않는다. 폐기된 기기의 세션으로 온 요청은 `403`으로 거부해, 기기가 로그인 만료(`401`)와 구분해 안내하게 한다. 그 세션은 만료 뒤 정리 작업이 지운다.
+- SvelteKit 3의 CSRF 검사는 항상 켜져 있으므로 `ORIGIN` 환경 변수(또는 우선 적용되는 `paths.origin`)를 실제 공개 주소로 맞춘다([adapter-node 문서](https://svelte.dev/docs/kit/adapter-node.md), [SvelteKit 3 이전 가이드](https://svelte.dev/docs/kit/migrating-to-sveltekit-3.md)).
+
+### MCP용 Bearer 토큰
+- 설정 화면(`/settings`)의 MCP 토큰 섹션에서 발급한다. 원문은 발급 시 한 번만 보여 주고 DB에는 SHA-256 해시만 저장한다(`api_token` 표).
+- 토큰마다 이름, 범위(`read` / `write`), 만료일(선택), 마지막 사용 시각을 둔다. 폐기 즉시 무효. 웹 세션과 MCP 토큰은 서로의 경로에 쓸 수 없다.
+- Claude 웹·앱의 커스텀 커넥터는 Anthropic 클라우드에서 접속하므로 서버가 인터넷에 공개되어 있어야 하고, 정적 헤더(`Authorization: Bearer`) 인증을 지원한다([Claude 커스텀 커넥터 안내](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [Claude 커넥터 인증 문서](https://claude.com/docs/connectors/building/authentication)).
+- Claude Code는 `claude mcp add --transport http … --header "Authorization: Bearer …"`로 붙인다([Claude Code MCP 문서](https://code.claude.com/docs/en/mcp)).
+- ChatGPT 연동을 위한 OAuth 2.1(동적 클라이언트 등록, PKCE, 동의 화면)은 후순위 기능으로 남긴다.
+
+## 5. 감사
+- `audit_log`(B 문서)에는 MCP의 쓰기·삭제 제안, 동기화 이름 충돌 처리, 파괴·보안 작업(삭제 확정, 토큰 발급·폐기, 기기 폐기)만 기록한다: 시각, 주체(`ui`, `mcp`, `sync`)와 토큰 id, 동작, 대상 ID, 요약.
+- 웹 UI의 AI 검토 탭에서 누른 "삭제 확정"은 동기화의 노트 `delete` op로 서버에 온다. 서버는 삭제 직전 `status`가 `pending_delete`인 노트의 삭제를 삭제 확정으로 보고 `actor = 'ui'`로 기록한다. 그 밖의 웹 UI 노트 삭제(확인창 뒤 즉시 삭제)는 기록하지 않는다.
+- 설정의 MCP 토큰 섹션에 활동 기록을 보여 준다(H 문서 P07).
+- 토큰별 속도 제한은 두지 않는다. 사용자가 한 명이고 토큰은 폐기로 즉시 막을 수 있다. 무차별 대입 방어는 로그인 실패 잠금(4절)이 맡는다.
+
+## 6. 테스트 (M5 완료 기준)
+- 같은 임포트 작업을 두 번 실행 요청 → 한 번만 적용.
+- 2글자 검색어("구동")와 3글자 이상 검색어 + 구조화 필터(`deck_id`, `group_name`, `tag`, `status`)가 서버와 브라우저에서 같은 노트를 찾음.
+- 폐기한 토큰으로 MCP 호출 → 401.
+- `read` 범위 토큰으로 `add_notes`·`delete_notes` → 403.
+- `add_notes`로 추가한 노트는 `status=draft`이며 학습 큐에 없음.
+- `delete_notes` 호출 시 노트가 즉시 삭제되지 않고 `status=pending_delete`로 바뀌며 학습 큐에서 제외됨. 웹 UI에서 확정하면 삭제, 취소하면 `active` 복귀.
+- 다른 기기 폐기 API 호출 후 해당 기기의 동기화 요청 → 403 거부. 그 기기에서 다시 로그인하면 새 `device_id`를 받음.
+- Claude Code와 MCP Inspector로 도구 목록과 호출 확인.

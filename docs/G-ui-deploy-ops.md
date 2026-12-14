@@ -1,0 +1,103 @@
+# G. UI·배포·운영
+
+화면 조작 원칙, 홈서버 배포, 백업과 업데이트를 정의한다. 화면 목록과 화면별 상세(주소, 대화상자, 공통 요소, 단계)는 H 문서가 기준이다.
+
+## 1. 화면 조작
+
+### 학습 화면 조작
+| 키 | 동작 |
+|---|---|
+| Space / Enter | 정답 보기, 정답 화면에서는 Good |
+| 1 2 3 4 | Again Hard Good Easy |
+| Ctrl/Cmd+Z | 되돌리기 |
+| E | 편집 |
+| - / = | 카드 매장 / 노트 매장 |
+| @ | 보류 |
+
+- 입력형(`type`) 카드에서는 입력창에 포커스가 있을 때 모든 문자·숫자·공백 단축키(`Space`, `1`~`4`, `E`, `-`, `=`, `@`)를 끄고, `Enter`만 "정답 보기"로 동작한다.
+- 모바일에서는 카드 영역을 탭하면 정답을 공개한다. 스와이프 평가는 사용하지 않는다. 세로 기본 배치와 가로 오른손 배치 시안은 H 문서 P03에서 비교한다.
+- 다크 모드는 시스템 설정을 따르고 수동 전환을 제공한다.
+
+### 노트 유형 편집
+- 필드와 카드 앞뒷면 블록은 드래그 또는 이동 메뉴로 배치한다. 키보드와 터치에서도 위·아래 이동, 다른 면에 추가, 제거가 가능해야 한다. 이동 후 포커스를 따라가게 하고 순서를 읽어 준다.
+- 정의 변경과 미리보기는 로컬에서 처리한다. 필드명과 유형명은 일반 텍스트로 출력하고, 사용자 값은 D 4절의 정제 경로를 거친다.
+
+### UI 구현
+- Svelte 5 컴포넌트, 스타일은 CSS 변수 기반 자체 스타일(UI 라이브러리 없이 시작).
+- 색·간격·모서리 값은 Figma 변수 모음 `Dims · UI`(밝게·어둡게)를 `--dims-*` CSS 변수로 옮긴 `tokens.css` 하나에서만 정의한다(J 문서 10절). 값은 Figma에서 옮겨 오고 CSS에서 손으로 고치지 않는다. 옮기는 방법(내보내기 스크립트 또는 수동 절차)은 M3 시작 때 정해 여기에 적는다.
+- 접근성: 버튼에 텍스트 라벨, 키보드만으로 학습 가능, 대비 4.5:1 이상.
+
+## 2. 배포
+
+### 구성
+```
+[폰/PC 브라우저] ─HTTPS─ [Cloudflare] ─터널─ [홈서버: cloudflared] ─HTTP─ [app 컨테이너:3000] ─ /data (SQLite, media, backups)
+[Claude 등 MCP 클라우드] ─HTTPS─ 같은 경로 (/mcp)
+```
+
+- Claude 커스텀 커넥터는 Anthropic 클라우드에서 접속하므로 MCP 경로는 공개 주소가 필요하다([Claude 커스텀 커넥터 안내](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)). 공유기 포트를 열지 않고 공개하려고 Cloudflare Tunnel을 쓴다. Tailscale Funnel도 대안이다.
+- Cloudflare Access를 앞에 두면 클라우드 MCP 클라이언트가 접속하지 못하므로, 웹 경로에만 적용하거나 쓰지 않고 앱 인증에 맡긴다.
+
+### 컨테이너
+- 기본 이미지 `node:24-slim`. ts-fsrs 6이 Node 24 이상을 요구한다([npm ts-fsrs](https://www.npmjs.com/package/ts-fsrs)).
+- 다단계 빌드: 1단계 `npm ci` + `npm run build`(better-sqlite3 사전 빌드 바이너리가 없으면 빌드 도구로 컴파일), 2단계 `build/`, 운영 의존성, 마이그레이션 파일만 복사.
+- 실행: `node build`. adapter-node 환경 변수 `PORT=3000`, `HOST=0.0.0.0`, `ORIGIN=https://<공개 주소>`, `BODY_SIZE_LIMIT=25M`([adapter-node 문서](https://svelte.dev/docs/kit/adapter-node.md)). 파일당 20MB 업로드 시 multipart 헤더 여유를 확보하기 위해 25M으로 둔다. 공개 주소를 `paths.origin`으로 설정했다면 그쪽이 우선한다.
+- 미디어 다중 첨부 시 클라이언트는 한 요청에 여러 파일을 묶지 않고 파일 1개씩 순차 업로드한다(F 문서 4절).
+- 비루트 사용자로 실행, `/data`만 쓰기 가능.
+
+### docker-compose.yml (개요)
+```yaml
+services:
+  app:
+    image: srs:${APP_TAG}   # 날짜 태그, 되돌리기용
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+```
+
+### SQLite 설정
+- `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`.
+- DB 파일은 로컬 디스크(`/data`)에 둔다. NFS 같은 네트워크 파일 시스템 위에서는 WAL 잠금이 안전하지 않다.
+- 앱 프로세스는 하나만 실행한다(단일 쓰기 주체).
+
+## 3. 백업
+- 매일 하루 시작 30분 뒤(`settings.timezone` 기준 `day_start_hour` + 30분, 기본 04:30) `better-sqlite3`의 `db.backup()`으로 `/data/backups/srs-YYYYMMDD.db`를 만든다. 실행 중에도 일관된 사본이 나온다.
+- 미디어는 `sha256` 이름의 불변 파일이라 추가분만 복사하면 된다.
+- 보관: 일간 14개, 월간 12개.
+- 톰스톤 정리 작업: 백업이 성공한 직후 30일 지난 소프트 삭제 행을 영구 삭제하고 `purged_through_seq`를 갱신한다(B 문서 `server_sync_state`). 백업이 실패한 날은 정리하지 않는다.
+- 외부 사본: 백업 폴더를 다른 장소로 복사한다(예: `rclone`으로 클라우드 저장소, 또는 다른 기기). 같은 디스크의 백업만으로는 디스크 고장에 대비할 수 없다.
+- 설정 화면에 마지막 백업 시각과 크기를 표시하고, 36시간 넘게 없으면 경고 배너(`C8`)를 띄운다. 마지막 백업 시각은 동기화 `pull` 응답에도 함께 내려 보내 `(local)` 오프라인 가능 화면에서도 경고를 띄울 수 있게 한다(F 문서 4절).
+- 복구 절차: 앱 중지 → 복원 스크립트(컨테이너 안에서 백업 파일 경로를 받아 실행)로 DB 파일 교체와 `epoch` 갱신을 한 번에 함(B 문서 `server_sync_state`) → 앱 시작 → 각 기기는 다음 풀에서 `410`을 받아 미전송을 먼저 보낸 뒤 전체를 다시 받는다(F 문서 4절·6절). 분기마다 한 번 복구 연습을 한다.
+- 전체 JSON 내보내기(E 문서 1절)는 앱 없이도 데이터를 읽을 수 있는 이전용 사본이다.
+
+## 4. 마이그레이션과 업데이트
+- Drizzle Kit으로 만든 SQL 마이그레이션을 앱 시작 시 적용한다. 적용 전에 자동으로 백업을 한 번 만들고, 실패하면 시작하지 않는다.
+- 업데이트 순서: (동기화 프로토콜 변경 시 주요 기기 사전 동기화) → 새 이미지 빌드 → `docker compose up -d` → 헬스체크 확인 → 브라우저는 서비스 워커 갱신 안내(`C2`)를 띄운다.
+- 되돌리기: 이전 이미지 태그로 재시작 + 마이그레이션 직전 백업 복원. 그래서 이미지에 날짜 태그를 붙여 보관한다.
+- 의존성 업데이트는 월 1회. 보안 공지가 있으면 즉시. SvelteKit, adapter-node는 최신 패치 버전을 유지한다.
+
+## 5. 관찰
+- 로그: JSON 한 줄 형식으로 stdout. `docker compose logs`로 확인. 요청 경로, 상태, 소요 시간, 오류 스택. 카드 내용과 토큰은 기록하지 않는다.
+- `/healthz`: DB 쿼리 1회 성공 여부.
+- 디스크 사용량: 설정 화면에 DB·미디어·백업 크기 표시.
+
+## 6. 보안 점검표
+- [ ] `ORIGIN`(또는 `paths.origin`)이 실제 공개 주소와 같음
+- [ ] 관리자 비밀번호 설정, 기본값 없음
+- [ ] MCP 토큰은 해시 저장, 사용하지 않는 토큰 폐기
+- [ ] 카드 Markdown 렌더링의 DOMPurify 정제 확인 (D 문서 4절)
+- [ ] HTML/CSS 템플릿 정제와 Shadow DOM 격리 확인: 템플릿의 스크립트·외부 주소가 제거되고 카드 CSS가 앱 화면에 적용되지 않음 (D 문서 4절)
+- [ ] CSP 헤더 적용: `script-src 'self'`(SvelteKit `csp` 설정의 해시·nonce), `img-src`·`media-src`는 `'self' blob:`, `style-src 'self'`(SvelteKit이 넣는 스타일 해시 포함), `font-src 'self'`(글꼴은 앱과 함께 배포), `connect-src 'self'`, `object-src 'none'`, `frame-src 'none'`. `adoptedStyleSheets`로 붙인 카드 CSS가 이 정책에서 적용되는지 M1에서 확인
+- [ ] 백업이 다른 장소에 복사됨
+- [ ] 컨테이너 비루트 실행
+- [ ] 의존성 감사(`npm audit`) 월 1회
