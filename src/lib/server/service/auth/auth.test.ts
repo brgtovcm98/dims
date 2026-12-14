@@ -260,4 +260,19 @@ describe('session resolution and sliding expiry (I 7절)', () => {
     await expect(resolveSessionToken(db.db, seeded.token, NOW)).resolves.toBeNull();
     await expect(resolveSessionToken(db.db, 'missing-token', NOW)).resolves.toBeNull();
   });
+
+  it('marks a revoked device session as revoked without sliding renewal (E 4절)', async () => {
+    const { db } = setup();
+    const seeded = await seedTestSession(db.db, { now: NOW, token: 'revoked-token' });
+    db.db.update(device).set({ revokedAt: NOW }).where(eq(device.id, seeded.deviceId)).run();
+
+    const resolved = await resolveSessionToken(db.db, seeded.token, NOW + 2 * 24 * 60 * 60 * 1000);
+    expect(resolved).toMatchObject({
+      sessionId: seeded.sessionId,
+      deviceId: seeded.deviceId,
+      deviceRevoked: true,
+      expiresAt: seeded.expiresAt,
+      renewed: false
+    });
+  });
 });
