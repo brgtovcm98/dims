@@ -44,6 +44,37 @@ const definition = defineScheduler({
 
 export type DimsScheduler = ReturnType<typeof definition.create>;
 
+function schedulerKey(settings: SchedulerSettings & { updatedAt?: number }): string {
+  return [
+    settings.updatedAt ?? 0,
+    settings.desiredRetention,
+    settings.learningSteps,
+    settings.relearningSteps,
+    settings.maximumInterval,
+    settings.enableFuzz ? 1 : 0,
+    settings.weights?.join(',') ?? 'default'
+  ].join('|');
+}
+
+let cached: { key: string; scheduler: DimsScheduler } | undefined;
+
+/** Reuses the scheduler instance until the settings row changes (C 2절). */
+export function getScheduler(settings: SchedulerSettings & { updatedAt?: number }): DimsScheduler {
+  const key = schedulerKey(settings);
+  if (cached?.key === key) {
+    return cached.scheduler;
+  }
+
+  const scheduler = createScheduler(settings);
+  cached = { key, scheduler };
+  return scheduler;
+}
+
+/** For tests only. */
+export function clearSchedulerCacheForTest(): void {
+  cached = undefined;
+}
+
 export function createScheduler(settings: SchedulerSettings): DimsScheduler {
   const config = {
     desiredRetention: settings.desiredRetention,
@@ -53,6 +84,7 @@ export function createScheduler(settings: SchedulerSettings): DimsScheduler {
     maximumInterval: settings.maximumInterval,
     enableFuzz: settings.enableFuzz,
     fractionalDays: true,
+    allowModelOverride: false,
     weights:
       settings.weights && settings.weights.length > 0 ? settings.weights : FSRS7_DEFAULT_WEIGHTS
   };
