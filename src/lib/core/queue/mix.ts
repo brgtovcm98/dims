@@ -19,20 +19,40 @@ export function createRng(seed: number): () => number {
 export function sortReviewsByDue<T extends { id: string; dueAt: number }>(
   items: T[],
   seed: number,
-  dayStartOf: (dueAt: number) => number = (dueAt) => dueAt
+  dayStartOf: (dueAt: number) => number = (dueAt) => dueAt,
+  nextDayStartOf?: (dueAt: number) => number
 ): T[] {
   const rng = createRng(seed);
-  const random = new Map(items.map((item) => [item.id, rng()]));
-  return [...items].sort((a, b) => {
-    const dayA = dayStartOf(a.dueAt);
-    const dayB = dayStartOf(b.dueAt);
-    if (dayA !== dayB) {
-      return dayA - dayB;
+  // Random values are assigned in input order, then the day bucket is computed
+  // once per occupied day (timezone formatting is much more expensive than
+  // comparing numbers). This preserves the exact ordering of the per-item
+  // `dayStartOf` version while scaling to large queues.
+  const decorated = items.map((item) => ({ item, random: rng(), day: 0 }));
+  if (decorated.length > 0) {
+    if (!nextDayStartOf) {
+      for (const entry of decorated) {
+        entry.day = dayStartOf(entry.item.dueAt);
+      }
+    } else {
+      const byDue = [...decorated].sort((a, b) => a.item.dueAt - b.item.dueAt);
+      let day = dayStartOf(byDue[0].item.dueAt);
+      let dayEnd = nextDayStartOf(byDue[0].item.dueAt);
+      for (const entry of byDue) {
+        if (entry.item.dueAt >= dayEnd) {
+          day = dayStartOf(entry.item.dueAt);
+          dayEnd = nextDayStartOf(entry.item.dueAt);
+        }
+        entry.day = day;
+      }
     }
-    const ra = random.get(a.id) ?? 0;
-    const rb = random.get(b.id) ?? 0;
-    return ra === rb ? a.id.localeCompare(b.id) : ra - rb;
+  }
+  decorated.sort((a, b) => {
+    if (a.day !== b.day) {
+      return a.day - b.day;
+    }
+    return a.random === b.random ? a.item.id.localeCompare(b.item.id) : a.random - b.random;
   });
+  return decorated.map((entry) => entry.item);
 }
 
 /**

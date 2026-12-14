@@ -4,54 +4,233 @@
  * `core/repo.ts` does not exist yet; this module is the M2 read surface and a
  * candidate for extracting into the shared repo interface later.
  */
-import { buildQueue, type QueueResult, type QueueTarget } from '../../core/queue/build.js';
+import {
+  buildQueues,
+  type QueueLog,
+  type QueueResult,
+  type QueueTarget
+} from '../../core/queue/build.js';
 import { dayStart } from '../../core/time/day.js';
+import type { StudyCard, StudyNote } from '../../core/study/types.js';
 import type { DimsDB } from '../db/dexie.js';
 import { toStudyCard, toStudyDeck, toStudyNote, toStudySettings } from '../db/mappers.js';
-import type { SettingsRow } from '../db/tables.js';
+import type { DeckRow, ReviewLogRow, ReviewUndoRow, SettingsRow } from '../db/tables.js';
 
 export async function getSettings(db: DimsDB): Promise<SettingsRow | null> {
   return (await db.settings.get('singleton')) ?? null;
 }
 
-export async function buildQueueForTarget(
-  db: DimsDB,
-  options: { target: QueueTarget; now: number; seed: number }
-): Promise<QueueResult> {
-  const settingsRow = await getSettings(db);
-  if (!settingsRow) throw new Error('settings row is missing');
-  const settings = toStudySettings(settingsRow);
-  const [deckRows, noteRows, cardRows, logRows, undoRows] = await Promise.all([
-    db.deck.toArray(),
-    db.note.toArray(),
-    db.card.toArray(),
-    db.review_log
-      .where('review_time')
-      .aboveOrEqual(dayStart(options.now, settings.timezone, settings.dayStartHour))
-      .toArray(),
-    db.review_undo.toArray()
-  ]);
+interface DeckPartition {
+  cards: StudyCard[];
+  notes: StudyNote[];
+}
 
+export interface QueuePreload {
+  settingsRow?: SettingsRow;
+  deckRows?: DeckRow[];
+  /** Any log range containing today (home already reads 30 days for retention). */
+  logRows?: ReviewLogRow[];
+  undoRows?: ReviewUndoRow[];
+}
+
+export interface QueueTargetsOptions {
+  targets: QueueTarget[];
+  now: number;
+  seed: number;
+  preloaded?: QueuePreload;
+}
+
+async function loadDeckRowsForTarget(
+  db: DimsDB,
+  target: QueueTarget,
+  preloaded: QueuePreload | undefined
+): Promise<DeckRow[]> {
+  if (preloaded?.deckRows) return preloaded.deckRows;
+  if ('deckId' in target) {
+    const row = await db.deck.get(target.deckId);
+    return row ? [row] : [];
+  }
+  return db.deck.where('group_name').equals(target.groupName).toArray();
+}
+
+/** Same ordering as IndexedDB primary-key string comparison (card IDs). */
+function compareCardIds(left: { id: string }, right: { id: string }): number {
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+/**
+ * Loads cards and notes per active deck. Single-deck and group targets use
+ * indexed lookups: the compound `[deck_id+suspended+state+due_at]` range keeps
+ * suspended cards and other decks out of the scan (J 3절, I 3절); rules like
+ * buried/deleted/note status stay in `core/queue`.
+ *
+ * Exception for the home screen: when every active deck is a target, the
+ * whole-scope table scan (one read per table) is cheaper than hundreds of
+ * per-deck index lookups. This exception is recorded in I/J. Either way each
+ * deck partition is sorted by card ID so `core/queue` receives the same
+ * deterministic input order on all paths.
+ */
+async function loadDeckPartitions(
+  db: DimsDB,
+  activeDecks: DeckRow[],
+  scanAllDecks: boolean
+): Promise<Map<string, DeckPartition>> {
+  if (scanAllDecks) {
+    const [cardRows, noteRows] = await Promise.all([db.card.toArray(), db.note.toArray()]);
+    const partitions = new Map<string, DeckPartition>(
+      activeDecks.map((deck) => [deck.id, { cards: [], notes: [] }])
+    );
+    for (const row of cardRows) {
+      if (row.deleted_at !== null || row.suspended !== 0) continue;
+      const partition = partitions.get(row.deck_id);
+      if (!partition) continue;
+      partition.cards.push(toStudyCard(row));
+    }
+    for (const row of noteRows) {
+      if (row.deleted_at !== null || row.status !== 'active') continue;
+      const partition = partitions.get(row.deck_id);
+      if (!partition) continue;
+      partition.notes.push(toStudyNote(row));
+    }
+    for (const partition of partitions.values()) {
+      partition.cards.sort(compareCardIds);
+    }
+    return partitions;
+  }
+
+  const entries = await Promise.all(
+    activeDecks.map(async (deck) => {
+      const [cardRows, noteRows] = await Promise.all([
+        db.card
+          .where('[deck_id+suspended+state+due_at]')
+          .between(
+            [deck.id, 0, -Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER],
+            [deck.id, 0, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
+          )
+          .toArray(),
+        db.note.where('deck_id').equals(deck.id).toArray()
+      ]);
+      return [
+        deck.id,
+        {
+          cards: cardRows
+            .filter((row) => row.deleted_at === null)
+            .map(toStudyCard)
+            .sort(compareCardIds),
+          notes: noteRows
+            .filter((row) => row.deleted_at === null && row.status === 'active')
+            .map(toStudyNote)
+        }
+      ] as const;
+    })
+  );
+  return new Map(entries);
+}
+
+function toQueueLogs(
+  logRows: ReviewLogRow[],
+  undoRows: ReviewUndoRow[],
+  start: number
+): QueueLog[] {
   // C 8절: undone reviews do not count against the daily limits, matching the
   // server queue (`service/study/queue.ts`).
-  const undoneIds = new Set(undoRows.map((row) => row.review_id));
+  const undone = new Set(undoRows.map((row) => row.review_id));
+  const logs: QueueLog[] = [];
+  for (const row of logRows) {
+    if (row.review_time < start || undone.has(row.id)) continue;
+    logs.push({
+      cardId: row.card_id,
+      kind: row.kind,
+      stateBefore: row.state_before
+    });
+  }
+  return logs;
+}
 
-  return buildQueue({
-    cards: cardRows.map(toStudyCard),
-    notes: noteRows.map(toStudyNote),
-    decks: deckRows.map(toStudyDeck),
+/**
+ * Builds queues for many targets (home: every deck + every group) from one
+ * snapshot. Cards and notes are read once per active deck and partitioned, so
+ * the cost is O(total cards), not O(targets × cards). Every target receives
+ * cards sorted by card ID (matching the previous full-table primary-key order)
+ * so same-seed shuffle results are independent of the loading path. Returning
+ * results by index matches `options.targets`.
+ */
+export async function buildQueuesForTargets(
+  db: DimsDB,
+  options: QueueTargetsOptions
+): Promise<QueueResult[]> {
+  const preloaded = options.preloaded;
+  const settingsRow = preloaded?.settingsRow ?? (await getSettings(db));
+  if (!settingsRow) throw new Error('settings row is missing');
+  const settings = toStudySettings(settingsRow);
+  const start = dayStart(options.now, settings.timezone, settings.dayStartHour);
+
+  const [deckRows, logRows, undoRows] = await Promise.all([
+    preloaded?.deckRows ?? db.deck.toArray(),
+    preloaded?.logRows ?? db.review_log.where('review_time').aboveOrEqual(start).toArray(),
+    preloaded?.undoRows ?? db.review_undo.toArray()
+  ]);
+
+  const activeDecks = deckRows.filter((deck) => deck.deleted_at === null);
+  const deckTargetIds = new Set(
+    options.targets
+      .filter((target): target is { deckId: string } => 'deckId' in target)
+      .map((target) => target.deckId)
+  );
+  const scanAllDecks =
+    activeDecks.length >= 8 && activeDecks.every((deck) => deckTargetIds.has(deck.id));
+  const partitions = await loadDeckPartitions(db, activeDecks, scanAllDecks);
+  const logsToday = toQueueLogs(logRows, undoRows, start);
+
+  const batchTargets = options.targets.map((target) => {
+    const targetDecks = activeDecks.filter((deck) =>
+      'deckId' in target ? deck.id === target.deckId : deck.group_name === target.groupName
+    );
+
+    if (targetDecks.length === 1) {
+      const partition = partitions.get(targetDecks[0].id);
+      return {
+        cards: partition?.cards ?? [],
+        notes: partition?.notes ?? [],
+        decks: targetDecks.map(toStudyDeck),
+        target
+      };
+    }
+
+    const cards: StudyCard[] = [];
+    const notes: StudyNote[] = [];
+    for (const deck of targetDecks) {
+      const partition = partitions.get(deck.id);
+      if (!partition) continue;
+      for (const card of partition.cards) cards.push(card);
+      for (const note of partition.notes) notes.push(note);
+    }
+    cards.sort(compareCardIds);
+    return { cards, notes, decks: targetDecks.map(toStudyDeck), target };
+  });
+
+  return buildQueues({
     settings,
-    logsToday: logRows
-      .filter((row) => !undoneIds.has(row.id))
-      .map((row) => ({
-        cardId: row.card_id,
-        kind: row.kind,
-        stateBefore: row.state_before
-      })),
+    logsToday,
     now: options.now,
     seed: options.seed,
-    target: options.target
+    targets: batchTargets
   });
+}
+
+export async function buildQueueForTarget(
+  db: DimsDB,
+  options: { target: QueueTarget; now: number; seed: number; preloaded?: QueuePreload }
+): Promise<QueueResult> {
+  const deckRows = await loadDeckRowsForTarget(db, options.target, options.preloaded);
+  const preloaded: QueuePreload = { ...options.preloaded, deckRows };
+  const [queue] = await buildQueuesForTargets(db, {
+    targets: [options.target],
+    now: options.now,
+    seed: options.seed,
+    preloaded
+  });
+  return queue;
 }
 
 /** Media referenced by today's queue cards, used for offline prefetch (F 2절). */
@@ -61,13 +240,14 @@ export async function collectTodayQueueMediaShas(
   seed = 1
 ): Promise<string[]> {
   const decks = (await db.deck.toArray()).filter((deck) => deck.deleted_at === null);
+  const queues = await buildQueuesForTargets(db, {
+    targets: decks.map((deck) => ({ deckId: deck.id })),
+    now,
+    seed,
+    preloaded: { deckRows: decks }
+  });
   const cardIds = new Set<string>();
-  for (const deck of decks) {
-    const queue = await buildQueueForTarget(db, {
-      target: { deckId: deck.id },
-      now,
-      seed
-    });
+  for (const queue of queues) {
     for (const id of queue.cardIds) cardIds.add(id);
   }
 

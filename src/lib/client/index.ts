@@ -33,6 +33,7 @@ export {
 } from './write/actions/entities.js';
 export {
   buildQueueForTarget,
+  buildQueuesForTargets,
   collectTodayQueueMediaShas,
   countActiveRows,
   getSettings

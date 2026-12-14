@@ -2,8 +2,9 @@
  * P02 home state (H P02, C 4·10절). Derived counts come from the same
  * `core/queue` code the study screen uses, so group/deck numbers match.
  */
-import { buildQueueForTarget } from '#lib/client/repo/index.js';
+import { buildQueuesForTargets } from '#lib/client/repo/index.js';
 import { toStudySettings } from '#lib/client/db/mappers.js';
+import type { QueueTarget } from '#lib/core/queue/build.js';
 import { dayStart } from '#lib/core/time/day.js';
 import { getRuntime } from '../runtime.js';
 import { app } from './app.svelte.js';
@@ -99,13 +100,31 @@ class HomeState {
       const todayReviews = todayLogs.filter((log) => log.kind === 'review');
 
       const activeDecks = deckRows.filter((deck) => deck.deleted_at === null);
+      const groupNames = [
+        ...new Set(
+          activeDecks.map((deck) => deck.group_name).filter((name): name is string => name !== null)
+        )
+      ];
+      const targets: QueueTarget[] = [
+        ...activeDecks.map((deck) => ({ deckId: deck.id })),
+        ...groupNames.map((groupName) => ({ groupName }))
+      ];
+      const queues = await buildQueuesForTargets(db, {
+        targets,
+        now,
+        seed: 1,
+        preloaded: { settingsRow, deckRows, logRows: logs, undoRows }
+      });
+      const deckQueues = new Map(
+        activeDecks.map((deck, index) => [deck.id, queues[index]] as const)
+      );
+      const groupQueues = new Map(
+        groupNames.map((name, index) => [name, queues[activeDecks.length + index]] as const)
+      );
+
       const summaries: DeckSummary[] = [];
       for (const deck of activeDecks) {
-        const queue = await buildQueueForTarget(db, {
-          target: { deckId: deck.id },
-          now,
-          seed: 1
-        });
+        const queue = deckQueues.get(deck.id)!;
         const learning = queue.counts.learningToday + queue.counts.dayLearning;
         const review = queue.counts.reviews;
         const newCount = queue.counts.new;
@@ -145,11 +164,7 @@ class HomeState {
       // C 4절: group numbers must use one global queue, not the sum of
       // per-deck queues (the daily limits apply once per group).
       for (const group of this.groups) {
-        const queue = await buildQueueForTarget(db, {
-          target: { groupName: group.name },
-          now,
-          seed: 1
-        });
+        const queue = groupQueues.get(group.name)!;
         group.newCount = queue.counts.new;
         group.learningCount = queue.counts.learningToday + queue.counts.dayLearning;
         group.reviewCount = queue.counts.reviews;
