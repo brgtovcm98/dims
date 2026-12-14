@@ -37,7 +37,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    z-index: 40;
+    z-index: 55;
     display: grid;
     place-items: center;
     padding: 16px;
@@ -46,6 +46,9 @@
 
   .dialog {
     width: min(420px, 100%);
+    max-width: 100%;
+    max-height: min(88vh, 640px);
+    overflow: auto;
     border-radius: var(--dims-radius-8, 8px);
     background: var(--dims-surface-paper, #fff);
     color: var(--dims-content-body, #24272c);
@@ -88,5 +91,27 @@
 
   button.danger {
     background: var(--dims-content-danger, #c0392b);
+  }
+
+  @media (max-width: 767px) {
+    .backdrop {
+      place-items: end center;
+      padding: 0;
+    }
+
+    .dialog {
+      width: 100%;
+      border-radius: var(--dims-radius, 8px) var(--dims-radius, 8px) 0 0;
+      padding: var(--dims-space-2, 16px);
+      padding-bottom: calc(var(--dims-space-2, 16px) + env(safe-area-inset-bottom));
+    }
+
+    .actions {
+      flex-wrap: wrap;
+    }
+
+    .actions button {
+      flex: 1 1 auto;
+    }
   }
 </style>

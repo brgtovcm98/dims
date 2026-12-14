@@ -148,6 +148,10 @@ button {
 }
 
 @media (max-width: 767px) {
+  html {
+    scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+
   .dims-page {
     padding: var(--dims-space-2);
     padding-bottom: calc(84px + env(safe-area-inset-bottom));
