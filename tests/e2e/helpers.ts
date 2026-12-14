@@ -6,7 +6,7 @@
  * walk the real login form. Nothing here touches the production `/data`.
  */
 import { join } from 'node:path';
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { computeCards, extractSortText } from '../../src/lib/core/cardgen/index.js';
 import { uuidv7 } from '../../src/lib/core/ids/uuidv7.js';
 import { builtinNoteType, type BuiltinNoteTypeId } from '../../src/lib/core/notetype/index.js';
@@ -101,6 +101,121 @@ export async function serverNoteCount(notetype: string): Promise<number> {
         .all()
         .filter((row) => row.notetype === notetype).length
   );
+}
+
+export async function serverDeckRow(id: string) {
+  return withDb((db) =>
+    db
+      .select()
+      .from(deck)
+      .all()
+      .find((row) => row.id === id)
+  );
+}
+
+export async function serverNoteRow(id: string) {
+  return withDb((db) =>
+    db
+      .select()
+      .from(note)
+      .all()
+      .find((row) => row.id === id)
+  );
+}
+
+export async function serverCardRows(noteId: string) {
+  return withDb((db) =>
+    db
+      .select()
+      .from(card)
+      .all()
+      .filter((row) => row.noteId === noteId)
+  );
+}
+
+export async function serverCardRow(cardId: string) {
+  return withDb((db) =>
+    db
+      .select()
+      .from(card)
+      .all()
+      .find((row) => row.id === cardId)
+  );
+}
+
+export async function serverNoteTagRows(noteId: string) {
+  return withDb((db) =>
+    db
+      .select()
+      .from(noteTag)
+      .all()
+      .filter((row) => row.noteId === noteId)
+  );
+}
+
+export async function serverReviewLogRows(cardId: string) {
+  return withDb((db) =>
+    db
+      .select()
+      .from(reviewLog)
+      .all()
+      .filter((row) => row.cardId === cardId)
+  );
+}
+
+export interface LocalOutboxRow {
+  device_seq: number;
+  kind: string;
+  entity: string;
+  entity_id: string;
+  payload: Record<string, unknown>;
+  client_time: number;
+}
+
+export interface LocalSyncStateRow {
+  id: 'singleton';
+  device_id: string;
+  next_device_seq: number;
+  ack_seq: number;
+  last_server_seq: number;
+  server_epoch: string;
+  last_backup_at: number | null;
+  clock_offset_ms: number;
+  protocol: number;
+}
+
+export async function localRows<T = Record<string, unknown>>(
+  page: Page,
+  storeName: string
+): Promise<T[]> {
+  return page.evaluate(async (name) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('dims');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<unknown[]>((resolve, reject) => {
+        const tx = db.transaction(name, 'readonly');
+        const request = tx.objectStore(name).getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  }, storeName) as Promise<T[]>;
+}
+
+export async function localOutbox(page: Page): Promise<LocalOutboxRow[]> {
+  return localRows<LocalOutboxRow>(page, 'outbox');
+}
+
+export async function localSyncState(page: Page): Promise<LocalSyncStateRow> {
+  const rows = await localRows<LocalSyncStateRow>(page, 'sync_state');
+  const row = rows.find((item) => item.id === 'singleton');
+  if (!row) throw new Error('local sync_state singleton is missing');
+  return row;
 }
 
 export async function attachSession(context: BrowserContext, token: string): Promise<void> {
@@ -288,12 +403,23 @@ export async function seedNote(input: SeedNoteInput): Promise<{
   return { noteId, cardIds: cards.map((item) => item.id) };
 }
 
-/** Seeded session + cookie + first pull. Use when the login form is not under test. */
-export async function openWithSession(
+export interface OpenDeviceOptions {
+  path?: string;
+  name?: string;
+}
+
+export interface OpenedDevice {
+  context: BrowserContext;
+  page: Page;
+  session: Awaited<ReturnType<typeof seedSession>>;
+}
+
+/** Seeded session + cookie + first pull on an existing context. */
+export async function openDeviceContext(
   context: BrowserContext,
-  options: { path?: string } = {}
-): Promise<Page> {
-  const session = await seedSession();
+  options: OpenDeviceOptions = {}
+): Promise<OpenedDevice> {
+  const session = await seedSession({ name: options.name ?? 'E2E device' });
   await attachSession(context, session.token);
   const page = await context.newPage();
 
@@ -310,7 +436,35 @@ export async function openWithSession(
   await page.goto('/notes');
   await page.waitForTimeout(1_500);
   await page.goto(options.path ?? '/');
-  return page;
+  return { context, page, session };
+}
+
+/** Seeded session + cookie + first pull. Use when the login form is not under test. */
+export async function openWithSession(
+  context: BrowserContext,
+  options: OpenDeviceOptions = {}
+): Promise<Page> {
+  return (await openDeviceContext(context, options)).page;
+}
+
+/**
+ * Opens a second isolated device (fresh context, session and IndexedDB copy)
+ * with the same viewport/input mode as the current Playwright project. Used by
+ * the two-device sync scenarios (H 9절 15 included).
+ */
+export async function openSecondDevice(
+  browser: Browser,
+  options: OpenDeviceOptions = {}
+): Promise<OpenedDevice> {
+  const use = test.info().project.use;
+  const context = await browser.newContext({
+    baseURL: BASE_URL,
+    viewport: use.viewport,
+    screen: use.screen,
+    hasTouch: use.hasTouch,
+    isMobile: use.isMobile
+  });
+  return openDeviceContext(context, options);
 }
 
 export async function waitForLocalCopy(page: Page): Promise<void> {
@@ -466,6 +620,18 @@ export async function waitForDeck(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('link', { name })).toBeVisible({ timeout: 20_000 });
 }
 
+/**
+ * P02 `HomeState.reload()` returns early when a bus event arrives while a
+ * reload is already running, so a local deck write can leave the list stale
+ * (reported as an app bug). Remounting reads the committed IndexedDB rows.
+ */
+export async function remountHome(page: Page): Promise<void> {
+  await page.getByRole('link', { name: '노트', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: '홈', exact: true }).click();
+  await waitForHome(page);
+}
+
 export async function syncNow(page: Page): Promise<void> {
   const status = page.locator('button.status').first();
   await expect(status).toBeVisible();
@@ -484,6 +650,37 @@ export function statusText(page: Page): Promise<string> {
     .first()
     .textContent()
     .then((text) => text ?? '');
+}
+
+export async function goOffline(context: BrowserContext, page: Page): Promise<void> {
+  await context.setOffline(true);
+  await expect.poll(async () => await statusText(page), { timeout: 10_000 }).toContain('오프라인');
+}
+
+export async function goOnline(context: BrowserContext, page: Page): Promise<void> {
+  await context.setOffline(false);
+  await expect
+    .poll(async () => await statusText(page), { timeout: 10_000 })
+    .not.toContain('오프라인');
+}
+
+/**
+ * Clicks C1 to request a manual sync and waits until it reports a settled
+ * synced state with no pending ops. Callers that need server/local evidence
+ * still poll the concrete row they expect.
+ */
+export async function syncNowAndWait(page: Page): Promise<void> {
+  await syncNow(page);
+  await page.waitForTimeout(150);
+  await expect
+    .poll(
+      async () => {
+        const text = await statusText(page);
+        return text.includes('동기화됨') && !text.includes('미전송') && !text.includes('동기화 중');
+      },
+      { timeout: 30_000 }
+    )
+    .toBe(true);
 }
 
 export function mediaStatusText(page: Page) {
