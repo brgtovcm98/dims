@@ -64,7 +64,29 @@ function createSessionToken(): string {
   return Buffer.from(bytes).toString('base64url');
 }
 
-export async function login(
+// Login attempts are serialized per lockout so that the failure count is
+// recorded before the next attempt checks it. Without this, a burst of parallel
+// wrong passwords would all pass the status check before the first failure lands.
+const loginQueues = new WeakMap<object, Promise<unknown>>();
+
+export function login(
+  ctx: ServiceContext,
+  input: LoginInput,
+  deps: LoginDependencies
+): Promise<LoginResult> {
+  const previous = loginQueues.get(deps.lockout) ?? Promise.resolve();
+  const run = previous.then(
+    () => loginSerialized(ctx, input, deps),
+    () => loginSerialized(ctx, input, deps)
+  );
+  loginQueues.set(
+    deps.lockout,
+    run.catch(() => undefined)
+  );
+  return run;
+}
+
+async function loginSerialized(
   ctx: ServiceContext,
   input: LoginInput,
   deps: LoginDependencies

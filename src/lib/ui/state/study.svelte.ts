@@ -74,6 +74,14 @@ class StudyState {
     this.loading = true;
     this.error = '';
     this.finished = false;
+    this.current = null;
+    this.revealed = false;
+    this.typed = '';
+    this.diff = null;
+    this.remaining = { new: 0, learning: 0, review: 0 };
+    this.limitMessage = '';
+    this.futureDueAt = null;
+    this.futureCount = 0;
     getRuntime().triggers.notifyStudy();
     this.unsubscribe ??= getRuntime().bus.subscribe((message) => {
       if (message.tables.some((table) => ['card', 'review_log', 'note'].includes(table))) {

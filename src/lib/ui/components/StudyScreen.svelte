@@ -35,6 +35,13 @@
     studyState.start(target);
   });
 
+  // The typed diff belongs to one card: drop it whenever the shown card changes
+  // (bury, suspend, undo, edit), not only after a rating.
+  $effect(() => {
+    void studyState.current?.card.id;
+    typedRuns = [];
+  });
+
   onDestroy(() => studyState.stop());
 
   function reveal(): void {
@@ -183,14 +190,19 @@
             if (!studyState.revealed) reveal();
           }}
         >
-          <CardView
-            html={studyState.revealed ? studyState.current.backHtml : studyState.current.frontHtml}
-            mode={studyState.current.mode}
-            face={studyState.revealed ? 'back' : 'front'}
-            css={studyState.current.css}
-            db={getRuntime().db}
-            online={app.online}
-          />
+          <!-- A shadow root cannot be removed, so re-create the host when the mode changes. -->
+          {#key studyState.current.mode}
+            <CardView
+              html={studyState.revealed
+                ? studyState.current.backHtml
+                : studyState.current.frontHtml}
+              mode={studyState.current.mode}
+              face={studyState.revealed ? 'back' : 'front'}
+              css={studyState.current.css}
+              db={getRuntime().db}
+              online={app.online}
+            />
+          {/key}
         </div>
 
         {#if studyState.current.note.notetype === 'type' && !studyState.revealed}

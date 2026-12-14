@@ -338,7 +338,6 @@
       { id: draftId, notetype: selectedTypeId, fields },
       { id: loadedVersionId, typeId: selectedTypeId, definition }
     );
-    noCards = computed.length === 0;
 
     const sortText = extractSortText(
       { id: draftId, notetype: selectedTypeId, fields },
@@ -346,9 +345,12 @@
     );
     const value = await checksum(sortText);
     const sameType = await store.db.note.filter((row) => row.notetype === selectedTypeId).toArray();
-    duplicate = findDuplicateNote(sameType, selectedTypeId, value, original?.id ?? draftId) ?? null;
+    const foundDuplicate =
+      findDuplicateNote(sameType, selectedTypeId, value, original?.id ?? draftId) ?? null;
 
     if (seq !== previewSeq) return;
+    noCards = computed.length === 0;
+    duplicate = foundDuplicate;
 
     const next: PreviewCard[] = [];
     for (const card of computed) {
@@ -683,23 +685,27 @@
           <div class="faces">
             <div>
               <h3>앞면</h3>
-              <CardView
-                html={previewCards[activePreview]?.front ?? ''}
-                mode={previewCards[activePreview]?.mode ?? 'blocks'}
-                face="front"
-                css={previewCards[activePreview]?.css ?? ''}
-                db={store.db}
-              />
+              {#key previewCards[activePreview]?.mode}
+                <CardView
+                  html={previewCards[activePreview]?.front ?? ''}
+                  mode={previewCards[activePreview]?.mode ?? 'blocks'}
+                  face="front"
+                  css={previewCards[activePreview]?.css ?? ''}
+                  db={store.db}
+                />
+              {/key}
             </div>
             <div>
               <h3>뒷면</h3>
-              <CardView
-                html={previewCards[activePreview]?.back ?? ''}
-                mode={previewCards[activePreview]?.mode ?? 'blocks'}
-                face="back"
-                css={previewCards[activePreview]?.css ?? ''}
-                db={store.db}
-              />
+              {#key previewCards[activePreview]?.mode}
+                <CardView
+                  html={previewCards[activePreview]?.back ?? ''}
+                  mode={previewCards[activePreview]?.mode ?? 'blocks'}
+                  face="back"
+                  css={previewCards[activePreview]?.css ?? ''}
+                  db={store.db}
+                />
+              {/key}
             </div>
           </div>
         {/if}

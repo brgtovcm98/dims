@@ -18,7 +18,12 @@
   ];
 
   const active = (href: string): boolean =>
-    href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
+    href === '/'
+      ? page.url.pathname === '/'
+      : href === '/notes'
+        ? page.url.pathname === '/notes' ||
+          (page.url.pathname.startsWith('/notes/') && page.url.pathname !== '/notes/new')
+        : page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
 
   async function loadBadge(): Promise<void> {
     const db = getRuntime().db;

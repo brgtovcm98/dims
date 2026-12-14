@@ -10,7 +10,9 @@
 </svelte:head>
 
 {#if noteId}
-  <NoteEditor {noteId} />
+  {#key noteId}
+    <NoteEditor {noteId} />
+  {/key}
 {:else}
   <p class="missing">노트를 찾을 수 없습니다.</p>
 {/if}

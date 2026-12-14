@@ -41,7 +41,8 @@ export function resolveStudyKey(
   if (event.isComposing || event.altKey || state.dialogOpen) return null;
 
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-    return 'undo';
+    // Leave native text undo alone while a text input has focus.
+    return state.inputFocused ? null : 'undo';
   }
   if (event.ctrlKey || event.metaKey) return null;
 

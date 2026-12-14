@@ -74,6 +74,23 @@ describe('web login (E 4절, F 6절)', () => {
     expect(defaultDeviceName(null)).toBe('기기');
   });
 
+  it('verifies at most five passwords when wrong attempts arrive in parallel', async () => {
+    const { ctx } = setup();
+    let verified = 0;
+    const d = deps({
+      verifyPassword: async () => {
+        verified += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return false;
+      }
+    });
+    const results = await Promise.allSettled(
+      Array.from({ length: 30 }, () => login(ctx, { password: 'wrong' }, d))
+    );
+    expect(verified).toBe(5);
+    expect(results.every((result) => result.status === 'rejected')).toBe(true);
+  });
+
   it('locks all logins for 15 minutes after five failures', async () => {
     const { db, ctx } = setup();
     const authDeps = deps();

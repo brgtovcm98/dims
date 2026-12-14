@@ -52,13 +52,19 @@
 
   async function openDelete(deck: DeckSummary): Promise<void> {
     deleteTarget = deck;
+    deleteCounts = null;
     const db = getRuntime().db;
-    const [notes, cards] = await Promise.all([
-      db.note.where('deck_id').equals(deck.id).toArray(),
-      db.card.where('deck_id').equals(deck.id).toArray()
-    ]);
+    // The card store has no plain deck_id index, so load cards through their notes.
+    const notes = (await db.note.where('deck_id').equals(deck.id).toArray()).filter(
+      (note) => note.deleted_at === null
+    );
+    const cards = await db.card
+      .where('note_id')
+      .anyOf(notes.map((note) => note.id))
+      .toArray();
+    if (deleteTarget?.id !== deck.id) return;
     deleteCounts = {
-      notes: notes.filter((note) => note.deleted_at === null).length,
+      notes: notes.length,
       cards: cards.filter((card) => card.deleted_at === null).length
     };
   }
@@ -90,8 +96,12 @@
 
   async function saveGroupRename(): Promise<void> {
     if (!groupRenameTo.trim()) return;
-    await homeState.renameGroup(groupRenameFrom, groupRenameTo.trim());
-    groupRenameOpen = false;
+    try {
+      await homeState.renameGroup(groupRenameFrom, groupRenameTo.trim());
+      groupRenameOpen = false;
+    } catch (cause) {
+      app.toast(cause instanceof Error ? cause.message : '그룹 이름을 바꾸지 못했습니다.');
+    }
   }
 </script>
 

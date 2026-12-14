@@ -47,6 +47,7 @@ class HomeState {
 
   private unsubscribe: (() => void) | null = null;
   private reloading = false;
+  private dirty = false;
 
   start(): void {
     if (this.unsubscribe) return;
@@ -68,8 +69,12 @@ class HomeState {
   }
 
   async reload(): Promise<void> {
-    if (this.reloading) return;
+    if (this.reloading) {
+      this.dirty = true;
+      return;
+    }
     this.reloading = true;
+    this.dirty = false;
     try {
       const { db } = getRuntime();
       const now = Date.now();
@@ -175,6 +180,10 @@ class HomeState {
     } finally {
       this.reloading = false;
       this.loading = false;
+      if (this.dirty) {
+        this.dirty = false;
+        void this.reload();
+      }
     }
   }
 
@@ -184,6 +193,19 @@ class HomeState {
       (deck) => deck.deleted_at === null && deck.group_name === oldName
     );
     const { upsertDeckLocally } = await import('#lib/client/write/actions/entities.js');
+    // Pre-check name collisions in the target group so nothing is written on failure.
+    const taken = new Set(
+      (await db.deck.toArray())
+        .filter((deck) => deck.deleted_at === null && deck.group_name === newName)
+        .map((deck) => deck.name)
+    );
+    const moving: string[] = [];
+    for (const deck of decks) {
+      if (oldName !== newName && (taken.has(deck.name) || moving.includes(deck.name))) {
+        throw new Error(`"${newName}" 그룹에 같은 이름의 덱(${deck.name})이 이미 있습니다.`);
+      }
+      moving.push(deck.name);
+    }
     for (const deck of decks) {
       await upsertDeckLocally(getRuntime().store, {
         id: deck.id,
