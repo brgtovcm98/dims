@@ -1,5 +1,6 @@
 import type { Handle } from '@sveltejs/kit/hooks';
 import { SESSION_COOKIE, resolveSessionToken } from '#lib/server/auth/session.js';
+import { writeSessionCookie } from '#lib/server/auth/cookie.js';
 import { getDb, initializeDatabase } from '#lib/server/db/index.js';
 
 export const init = async () => {
@@ -8,8 +9,9 @@ export const init = async () => {
 
 /**
  * Resolves the session cookie into `locals` for API routes (E 4절, I 2절).
- * Route handlers decide the 401/403 response; the hook stays free of path
- * policy so `(local)` shell pages keep working without a session.
+ * A session older than a day is extended to 30 days and the cookie is resent
+ * (I 7절 sliding expiry). Route handlers decide 401/403; the hook itself stays
+ * free of path policy so `(local)` shell pages keep working without a session.
  */
 export const handle: Handle = async ({ event, resolve }) => {
   const token = event.cookies.get(SESSION_COOKIE);
@@ -19,6 +21,9 @@ export const handle: Handle = async ({ event, resolve }) => {
       event.locals.sessionId = resolved.sessionId;
       event.locals.deviceId = resolved.deviceId;
       event.locals.deviceRevoked = resolved.deviceRevoked;
+      if (resolved.renewed) {
+        writeSessionCookie(event.cookies, token, resolved.expiresAt);
+      }
     }
   }
 
