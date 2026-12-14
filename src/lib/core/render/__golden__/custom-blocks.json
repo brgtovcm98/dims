@@ -1,0 +1,6 @@
+{
+  "mode": "blocks",
+  "front": "<div class=\"block block-title\"><p>勉強</p></div><div class=\"block block-body\"><p>毎日<strong>勉強</strong>する</p></div>",
+  "back": "<div class=\"block block-body\"><p>べんきょう</p></div><div class=\"block block-title\"><p>공부</p></div><div class=\"block block-body\"><img src=\"/media/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" alt=\"\"></div><div class=\"block block-body\"><audio controls src=\"/media/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"></audio></div>",
+  "warnings": []
+}

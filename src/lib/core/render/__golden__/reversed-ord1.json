@@ -1,0 +1,6 @@
+{
+  "mode": "blocks",
+  "front": "<div class=\"block block-body\"><p>two</p></div>",
+  "back": "<div class=\"block block-body\"><p>one</p></div><div class=\"block block-secondary\"><p>memo</p></div>",
+  "warnings": []
+}

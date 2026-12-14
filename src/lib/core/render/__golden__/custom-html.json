@@ -1,0 +1,6 @@
+{
+  "mode": "html",
+  "front": "<header class=\"head\"><div class=\"word\"><p>勉強</p></div><small><p>べんきょう</p></small></header>",
+  "back": "<section class=\"answer\"><header class=\"head\"><div class=\"word\"><p>勉強</p></div><small><p>べんきょう</p></small></header><div class=\"meaning\"><p>공부</p></div><p class=\"empty\">No example translation</p><footer>일본어 / 단어 · jlpt-n5 매일</footer></section>",
+  "warnings": []
+}

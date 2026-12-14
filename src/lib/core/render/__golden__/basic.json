@@ -1,0 +1,6 @@
+{
+  "mode": "blocks",
+  "front": "<div class=\"block block-body\"><p><strong>Front</strong> with <code>code</code></p></div>",
+  "back": "<div class=\"block block-body\"><p>Back with a <a href=\"https://example.com\">link</a></p></div><div class=\"block block-secondary\"><p>Memo <em>line</em></p></div>",
+  "warnings": []
+}

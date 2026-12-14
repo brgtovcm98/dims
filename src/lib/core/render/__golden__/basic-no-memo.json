@@ -1,0 +1,6 @@
+{
+  "mode": "blocks",
+  "front": "<div class=\"block block-body\"><p>Only front</p></div>",
+  "back": "<div class=\"block block-body\"><p>Only back</p></div>",
+  "warnings": []
+}
