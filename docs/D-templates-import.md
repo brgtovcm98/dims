@@ -62,7 +62,7 @@
 | `{{@앞면}}` | 뒷면 전용. 이 카드의 앞면 결과 전체 |
 | `{{@덱}}`, `{{@태그}}` | 덱 이름(`그룹 / 덱`), 태그 목록(공백 구분) |
 
-- 편집기는 필드 이름으로 보여 주고, 저장할 때 `{{f:<field_id>}}` 형식의 필드 ID로 바꾼다. 그래서 필드 이름을 바꿔도 템플릿이 깨지지 않는다. 필드 삭제 시 참조 검사(위 규칙)는 HTML 참조에도 똑같이 적용한다.
+- 편집기는 필드 이름으로 보여 주고, 저장할 때 `{{f:<field_id>}}` 형식의 필드 ID로 바꾼다. 값 참조뿐 아니라 조건·부정 구역도 `{{#f:<field_id>}}…{{/f:<field_id>}}`, `{{^f:<field_id>}}…{{/f:<field_id>}}` 형식으로 저장한다. 그래서 필드 이름을 바꿔도 템플릿이 깨지지 않는다. 필드 삭제 시 참조 검사(위 규칙)는 HTML 참조에도 똑같이 적용한다.
 - 저장 전 검사: 없는 필드 참조, 닫히지 않거나 어긋난 조건 구역, `{{@앞면}}`의 앞면 사용, 크기 초과를 줄 번호와 함께 오류로 보여 주고 저장을 막는다. 정제(4절)로 제거될 태그·속성·CSS 규칙은 경고로 보여 주고 저장은 허용한다.
 - 빈칸 치환(`cloze`)과 입력 비교(`type`)는 기본 유형에만 있다. HTML 방식에서는 쓸 수 없다.
 - 코드 수정도 정의 변경이므로 새 버전으로 저장한다(위 "버전" 규칙). 템플릿 ID가 같으면 학습 상태를 그대로 유지한다.
@@ -86,7 +86,7 @@
 ### 처리 순서
 1. 기본 유형은 `card_ord`, 사용자 정의는 노트 버전의 `template_id`와 블록 순서에 따라 앞면·뒷면 Markdown 문자열을 조합한다 (`core/render`). HTML 방식은 필드마다 Markdown을 HTML로 바꾼 뒤(2단계) 템플릿 코드의 치환 자리에 넣어 앞면·뒷면 HTML을 만든다. 클로즈 치환과 `[sound:<sha256>]` → `<audio controls src="/media/<sha256>">` 변환을 함께 수행한다.
 2. Markdown을 HTML로 변환한다 (`marked`).
-3. 브라우저에서 `DOMPurify`로 정제한다: `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, `<style>`, `<link>`, `<meta>`, 이벤트 속성(`on*`), `style` 속성, `javascript:` URL을 제거하고, 안전한 태그(서식, 목록, 표, 코드 블록, `<img>`, `<audio>`, `<span class="cloze">`)만 허용한다. HTML 방식은 치환을 마친 면 전체를 한 번에 정제하며, 배치용 태그(`div`, `span`, `section`, `header`, `footer`, `h1`~`h6`, `small`, `sup`, `sub`, `mark`, `ruby`, `rt`, `rp`, `details`, `summary`)와 `class`, `lang`, `dir`, `title` 속성을 더 허용한다. `<img>`·`<audio>`의 주소는 `/media/<sha256>`만 남긴다.
+3. 브라우저에서 `DOMPurify`로 정제한다: `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, `<style>`, `<link>`, `<meta>`, 이벤트 속성(`on*`), `style` 속성, `javascript:` URL을 제거하고, 안전한 태그(서식: 강조·취소선·링크·제목 `h1`~`h6`, 목록, 표, 코드 블록, `<img>`, `<audio>`, `<span class="cloze">`)만 허용한다. HTML 방식은 치환을 마친 면 전체를 한 번에 정제하며, 배치용 태그(`div`, `span`, `section`, `header`, `footer`, `small`, `sup`, `sub`, `mark`, `ruby`, `rt`, `rp`, `details`, `summary`)와 `class`, `lang`, `dir`, `title` 속성을 더 허용한다. `<img>`·`<audio>`의 주소는 `/media/<sha256>`만 남긴다. `<a>`의 외부 `https`·`mailto` 링크는 허용하고 주소 제한은 `<img>`·`<audio>`에만 적용한다.
 4. 미디어 주소 해석(오프라인 대응): 정제된 HTML의 `/media/<sha256>` 참조에 대해, 기기의 `media_cache`에 Blob이 있으면 `URL.createObjectURL(blob)`로 바꿔 오프라인에서도 즉시 표시한다(컴포넌트 언마운트 시 `revokeObjectURL` 호출). 캐시에 없으면 온라인 상태에서 `/media/<sha256>`(세션 쿠키 자동 포함)을 불러와 표시하고 백그라운드로 `media_cache`에 저장한다. 오프라인이고 캐시에도 없으면 "미디어 없음" 자리 표시를 보여 준다.
 
 5. HTML 방식의 CSS: `core/render`가 아래 규칙으로 정제한 뒤, `CardView`가 카드의 Shadow DOM에 `adoptedStyleSheets`로 붙인다.

@@ -67,7 +67,7 @@ Again(1), Hard(2), Good(3), Easy(4). 화면에 각 버튼의 다음 간격을 �
 공통 제외 조건: `suspended = 1`, `buried_until > now`, 노트 `status != 'active'`(`draft`, `pending_delete`), 소프트 삭제(`deleted_at IS NOT NULL`).
 
 ### 하루 한도
-- 한도는 전역 설정(`new_per_day`, `reviews_per_day`)을 기준으로 **선택한 학습 대상(개별 덱 또는 그룹)**에 적용한다.
+- 한도는 전역 설정(`new_per_day`, `reviews_per_day`)을 기준으로 **오늘의 전체 평가**에 적용한다. 학습 대상(개별 덱 또는 그룹) 선택은 큐의 수집 범위만 정하고, 한도 차감은 대상과 무관하게 오늘의 모든 유효한 복습 로그(되돌리지 않은 것, 8절)를 센다.
 - 신규 한도: 오늘 처음 학습한 신규 카드 수(오늘 날짜의 첫 `review_log` 기준)를 뺀 값.
 - 복습 한도: 일 단위 학습 카드와 복습 카드를 합산한다. 신규 카드도 복습 한도에 포함되어, 복습 한도에 도달하면 신규를 보여 주지 않는다.
 - 밀린 복습이 신규 한도의 10배를 넘으면 홈 화면에 "신규 카드를 잠시 멈추세요" 안내를 표시한다.
@@ -81,7 +81,7 @@ Again(1), Hard(2), Good(3), Easy(4). 화면에 각 버튼의 다음 간격을 �
 
 ## 6. 보류(Suspend)와 기억 초기화(Reset)
 - **보류**: 보류된 카드는 모든 큐에서 빠진다. 스케줄 상태는 유지되며, 해제하면 원래 `due_at`으로 돌아간다.
-- **기억 초기화**: 노트 목록 일괄 작업에서 카드를 `New` 상태로 되돌린다. `review_log`에 `kind = 'reset'` 행을 추가하고 카드의 `state`, `due_at`, `last_review_at`, `stability`, `stability_fast`, `difficulty`, `step`, `reps`, `lapses`를 초기화한다. 과거 복습 로그는 그대로 남는다.
+- **기억 초기화**: 노트 목록 일괄 작업에서 카드를 `New` 상태로 되돌린다. `review_log`에 `kind = 'reset'` 행을 추가하고 카드의 `state`, `due_at`, `last_review_at`, `stability`, `stability_fast`, `difficulty`, `step`, `reps`, `lapses`와 매장(`buried_until`)을 초기화한다. 보류(`suspended`)는 유지한다. 과거 복습 로그는 그대로 남는다.
 
 ## 7. 거머리(Leech)
 - `Review` 상태에서 `Again`을 누르면 `lapses`가 증가한다. `lapses`가 `leech_threshold`(기본 8)에 도달하면 거머리로 판정한다.
@@ -91,6 +91,8 @@ Again(1), Hard(2), Good(3), Easy(4). 화면에 각 버튼의 다음 간격을 �
 
 ## 8. 되돌리기(Undo)
 - 학습 중 직전 평가를 되돌릴 수 있다(연속 되돌리기 최대 10회, 같은 세션 안).
+- 되돌린 복습은 하루 한도(4절)와 통계에서 제외한다.
+- 되돌리기 상한: 클라이언트는 같은 세션에서 연속 10회까지이며(J 문서 8절), 서버는 세션 식별이 없으므로 같은 카드의 `review_undo` 누적 10회를 상한으로 대체한다.
 - 되돌리기는 `review_undo` 행을 추가하고, 카드를 로그의 `*_before` 스냅샷(`state_before`, `due_before`, `last_review_before`, `stability_before`, `stability_fast_before`, `difficulty_before`, `step_before`, `reps_before`, `lapses_before`)으로 복원한다. 로그의 `buried_card_ids`에 있는 형제의 매장도 해제한다.
 - `review_log` 원 행은 지우지 않는다. 재생 시 되돌린 복습을 건너뛴다.
 - 위 스냅샷 복원은 기기 안에서 하는 처리다. 서버는 `undo` op를 받으면 `review_undo`를 추가한 뒤, 되돌린 복습이 서버 기준으로 그 카드의 마지막 복습(되돌리지 않은 것 중)이면 `*_before`로 복원하고, 아니면 9절 재생으로 다시 계산한다. 그사이 다른 기기가 같은 카드를 복습했으면 스냅샷 복원이 그 복습 결과를 지우기 때문이다 (F 문서 5절 복습 처리). 형제 매장 해제도 서버에서 같은 방식으로 한다.
