@@ -31,10 +31,12 @@
   import TextField from '../components/TextField.svelte';
   import BlockTemplateEditor from '../note-types/BlockTemplateEditor.svelte';
   import HtmlCssEditor from '../note-types/HtmlCssEditor.svelte';
+  import type { HtmlCssStarter } from '../note-types/html-css-editor.js';
   import { getRuntime } from '../runtime.js';
   import {
     buildBlankDefinition,
     computeExcludedStats,
+    definitionsEqual,
     definitionOfVersion,
     fieldKindLabel,
     formatIssueMessage,
@@ -70,6 +72,7 @@
   let originalDefinition = $state<NoteTypeDefinition | null>(null);
   let activeTab = $state<'fields' | 'templates'>('fields');
   let selectedTemplateId = $state('');
+  let htmlStarters = $state<Record<string, HtmlCssStarter>>({});
   let pendingBlocksConversion = $state<{
     templateId: string;
     templateName: string;
@@ -104,11 +107,13 @@
   let allowLeave = false;
 
   let readOnly = $derived(builtin || archived);
-  let validationErrors = $derived(draft && !readOnly ? prepareDefinitionForSave(draft).errors : []);
+  let validationErrors = $derived(
+    draft && !readOnly && showErrors ? prepareDefinitionForSave(draft).errors : []
+  );
   let dirty = $derived.by(() => {
     if (!draft) return false;
     if (!originalDefinition) return true;
-    return JSON.stringify(draft) !== JSON.stringify(originalDefinition);
+    return !definitionsEqual(draft, originalDefinition);
   });
   let noteCount = $derived(notes.length);
 
@@ -157,6 +162,7 @@
     showErrors = false;
     fieldError = '';
     pendingBlocksConversion = null;
+    htmlStarters = {};
     try {
       if (isNew) {
         typeRow = null;
@@ -436,6 +442,12 @@
         front_html: serializeTemplateHtml(starter.frontHtml, draft.fields),
         back_html: serializeTemplateHtml(starter.backHtml, draft.fields)
       };
+      // Remember the block-based starter for "시작 코드로 되돌리기". CSS is
+      // intentionally not stored here so resetting never overwrites type CSS.
+      htmlStarters = {
+        ...htmlStarters,
+        [templateId]: { frontHtml: starter.frontHtml, backHtml: starter.backHtml }
+      };
       touch();
       draft = {
         ...draft,
@@ -502,6 +514,42 @@
     if (!draft) return '';
     const source = face === 'front' ? (template.front_html ?? '') : (template.back_html ?? '');
     return decompileTemplateHtml(source, draft.fields);
+  }
+
+  function htmlStarterFor(template: NoteTypeTemplateHtml): HtmlCssStarter {
+    const stored = htmlStarters[template.id];
+    if (stored) return stored;
+    if (!draft) return { frontHtml: template.front_html ?? '', backHtml: template.back_html ?? '' };
+    const fallback = starterTemplate({
+      fields: draft.fields,
+      sortFieldId: draft.sort_field_id
+    });
+    // No `css` field: reset restores HTML only and preserves the type CSS.
+    return { frontHtml: fallback.frontHtml, backHtml: fallback.backHtml };
+  }
+
+  function resetHtmlStarter(templateId: string): void {
+    if (!draft || readOnly) return;
+    const template = draft.templates.find(
+      (candidate): candidate is NoteTypeTemplateHtml =>
+        candidate.id === templateId && candidate.mode === 'html'
+    );
+    if (!template) return;
+    const starter = htmlStarterFor(template);
+    touch();
+    draft = {
+      ...draft,
+      // CSS stays untouched: other HTML templates may share it (D 1절).
+      templates: draft.templates.map((candidate) =>
+        candidate.id === templateId && candidate.mode === 'html'
+          ? {
+              ...candidate,
+              front_html: serializeTemplateHtml(starter.frontHtml, draft!.fields),
+              back_html: serializeTemplateHtml(starter.backHtml, draft!.fields)
+            }
+          : candidate
+      )
+    };
   }
 
   function goBack() {
@@ -660,10 +708,13 @@
           {#snippet htmlEditor(template)}
             <HtmlCssEditor
               fields={draft?.fields ?? []}
+              readonly={readOnly}
               frontHtml={templateEditorHtml(template, 'front')}
               backHtml={templateEditorHtml(template, 'back')}
               css={draft?.css ?? ''}
               sortFieldId={draft?.sort_field_id}
+              starter={htmlStarterFor(template)}
+              onresetstarter={() => resetHtmlStarter(template.id)}
               onchange={(code) => {
                 if (draft) handleHtmlChange(template.id, code);
               }}

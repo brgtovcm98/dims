@@ -149,12 +149,81 @@ describe('HtmlCssEditor', () => {
     });
     await flush();
 
-    const hosts = [...target.querySelectorAll<HTMLElement>('.card-host')];
+    const previewPane = target.querySelector<HTMLElement>('.preview-pane')!;
+    const hosts = [...previewPane.querySelectorAll<HTMLElement>('.card-host')];
     expect(hosts).toHaveLength(2);
     expect(hosts.every((host) => host.dataset.cardMode === 'html')).toBe(true);
+    for (const host of hosts) {
+      // Preview output exists only inside CardView's Shadow DOM host.
+      expect(host.shadowRoot).not.toBeNull();
+      expect(host.shadowRoot?.querySelector('.card')).not.toBeNull();
+      expect(host.textContent).toBe('');
+      expect(host.querySelector('.card')).toBeNull();
+    }
     expect(hosts[0].shadowRoot?.textContent).toContain('실제 단어');
     expect(hosts[1].shadowRoot?.textContent).toContain('실제 뜻');
-    expect(target.querySelector('.preview-pane')?.innerHTML ?? '').not.toContain('{@html');
+    expect(previewPane.querySelector('.card')).toBeNull();
+    expect(previewPane.textContent ?? '').not.toContain('실제 단어');
+    expect(previewPane.textContent ?? '').not.toContain('실제 뜻');
+  });
+
+  it('supports ARIA tablist keyboard navigation, roving tabindex and existing panels', async () => {
+    const target = render({
+      frontHtml: '<div>{{단어}}</div>',
+      backHtml: '<div>{{뜻}}</div>',
+      css: '.card { color: red; }'
+    });
+    await flush();
+
+    const tabs = [...target.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    expect(tabs).toHaveLength(3);
+    for (const tab of tabs) {
+      const panelId = tab.getAttribute('aria-controls');
+      expect(panelId).toBeTruthy();
+      const panel = target.querySelector(`#${panelId}`);
+      expect(panel).not.toBeNull();
+      expect(panel?.getAttribute('role')).toBe('tabpanel');
+      expect(panel?.getAttribute('aria-labelledby')).toBe(tab.id);
+    }
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1]);
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(target.querySelector('#html-css-panel-front')?.hasAttribute('hidden')).toBe(false);
+    expect(target.querySelector('#html-css-panel-back')?.hasAttribute('hidden')).toBe(true);
+    expect(target.querySelector('#html-css-panel-css')?.hasAttribute('hidden')).toBe(true);
+
+    const press = async (index: number, key: string): Promise<void> => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      tabs[index]!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      await flush();
+    };
+
+    tabs[0]!.focus();
+    await press(0, 'ArrowRight');
+    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual([
+      'false',
+      'true',
+      'false'
+    ]);
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([-1, 0, -1]);
+    expect(document.activeElement).toBe(tabs[1]);
+    expect(target.querySelector('#html-css-panel-back')?.hasAttribute('hidden')).toBe(false);
+
+    await press(1, 'ArrowRight');
+    expect(document.activeElement).toBe(tabs[2]);
+    expect(target.querySelector('#html-css-panel-css')?.hasAttribute('hidden')).toBe(false);
+
+    await press(2, 'Home');
+    expect(document.activeElement).toBe(tabs[0]);
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+
+    await press(0, 'End');
+    expect(document.activeElement).toBe(tabs[2]);
+    expect(tabs[2]?.getAttribute('aria-selected')).toBe('true');
+
+    await press(2, 'ArrowLeft');
+    expect(document.activeElement).toBe(tabs[1]);
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
   });
 
   it('resets to the supplied starter code or delegates to onresetstarter', async () => {

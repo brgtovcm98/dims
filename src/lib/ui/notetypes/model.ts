@@ -189,6 +189,48 @@ export function formatIssueMessage(issue: {
   return issue.line !== undefined ? `${label} (줄 ${issue.line})` : label;
 }
 
+/** Structural equality without the allocation cost of JSON.stringify (F7). */
+export function definitionsEqual(left: NoteTypeDefinition, right: NoteTypeDefinition): boolean {
+  if (
+    left.sort_field_id !== right.sort_field_id ||
+    (left.css ?? '') !== (right.css ?? '') ||
+    left.fields.length !== right.fields.length ||
+    left.templates.length !== right.templates.length
+  ) {
+    return false;
+  }
+  for (let index = 0; index < left.fields.length; index += 1) {
+    const a = left.fields[index]!;
+    const b = right.fields[index]!;
+    if (a.id !== b.id || a.name !== b.name || a.kind !== b.kind || a.required !== b.required) {
+      return false;
+    }
+  }
+  for (let index = 0; index < left.templates.length; index += 1) {
+    const a = left.templates[index]!;
+    const b = right.templates[index]!;
+    if (a.id !== b.id || a.name !== b.name || a.mode !== b.mode) return false;
+    if (a.mode === 'blocks' && b.mode === 'blocks') {
+      if (a.front.length !== b.front.length || a.back.length !== b.back.length) return false;
+      for (let blockIndex = 0; blockIndex < a.front.length; blockIndex += 1) {
+        const blockA = a.front[blockIndex]!;
+        const blockB = b.front[blockIndex]!;
+        if (blockA.field_id !== blockB.field_id || blockA.style !== blockB.style) return false;
+      }
+      for (let blockIndex = 0; blockIndex < a.back.length; blockIndex += 1) {
+        const blockA = a.back[blockIndex]!;
+        const blockB = b.back[blockIndex]!;
+        if (blockA.field_id !== blockB.field_id || blockA.style !== blockB.style) return false;
+      }
+    } else if (a.mode === 'html' && b.mode === 'html') {
+      if (a.front_html !== b.front_html || a.back_html !== b.back_html) return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Applies UI-level name trimming and returns validation errors. */
 export function prepareDefinitionForSave(draft: NoteTypeDefinition): {
   definition: NoteTypeDefinition;
