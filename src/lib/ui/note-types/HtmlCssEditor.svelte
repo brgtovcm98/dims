@@ -28,6 +28,7 @@
 
   let {
     fields,
+    readonly = false,
     frontHtml = $bindable(''),
     backHtml = $bindable(''),
     css = $bindable(''),
@@ -70,7 +71,11 @@
   let cssTextarea = $state<HTMLTextAreaElement>();
 
   let analysisTimer: ReturnType<typeof setTimeout> | undefined;
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  let gutterTimer: ReturnType<typeof setTimeout> | undefined;
   let analyzedOnce = false;
+  let previewInitialized = false;
+  let lineNumbersInitialized = false;
 
   const activeCode = $derived(
     activeTab === 'front' ? frontHtml : activeTab === 'back' ? backHtml : css
@@ -79,32 +84,49 @@
     const lines = activeCode.length === 0 ? 1 : activeCode.split(/\r\n|\r|\n/).length;
     return Array.from({ length: lines }, (_, index) => index + 1);
   });
+  let displayedLineNumbers = $state<number[]>([1]);
   const previewValues = $derived<Record<string, string>>({
     ...defaultPreviewValues(fields),
     ...sampleValues
   });
-  const previewFaces = $derived.by(() => {
+
+  function buildPreview(
+    previewFields: readonly NoteTypeField[],
+    values: Record<string, string>,
+    front: string,
+    back: string,
+    cssCode: string,
+    previewDeckName: string,
+    previewTags: readonly string[]
+  ): ReturnType<typeof renderFaces> {
     const definition: RenderNoteTypeDefinition = {
-      fields: [...fields],
+      fields: [...previewFields],
       templates: [
         {
           id: 'preview',
           name: '미리보기',
           mode: 'html',
-          front_html: frontHtml,
-          back_html: backHtml
+          front_html: front,
+          back_html: back
         }
       ],
-      css
+      css: cssCode
     };
     return renderFaces({
       noteType: 'custom-preview',
       templateId: 'preview',
-      fields: previewValues,
+      fields: values,
       definition,
-      deckName,
-      tags
+      deckName: previewDeckName,
+      tags: previewTags
     });
+  }
+
+  let previewFaces = $state<ReturnType<typeof renderFaces>>({
+    mode: 'html',
+    front: '',
+    back: '',
+    warnings: []
   });
 
   $effect(() => {
@@ -127,8 +149,76 @@
     };
   });
 
+  $effect(() => {
+    // Debounce preview rendering so typing at the 32KB limit does not run
+    // CardView sanitize/Shadow DOM work on every keystroke.
+    const previewFields = fields;
+    const values = previewValues;
+    const front = frontHtml;
+    const back = backHtml;
+    const cssCode = css;
+    const previewDeckName = deckName;
+    const previewTags = tags;
+    if (!previewInitialized) {
+      previewInitialized = true;
+      previewFaces = buildPreview(
+        previewFields,
+        values,
+        front,
+        back,
+        cssCode,
+        previewDeckName,
+        previewTags
+      );
+      return;
+    }
+    if (previewTimer !== undefined) clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => {
+      previewTimer = undefined;
+      previewFaces = buildPreview(
+        previewFields,
+        values,
+        front,
+        back,
+        cssCode,
+        previewDeckName,
+        previewTags
+      );
+    }, 150);
+    return () => {
+      if (previewTimer !== undefined) {
+        clearTimeout(previewTimer);
+        previewTimer = undefined;
+      }
+    };
+  });
+
+  $effect(() => {
+    // Keep the line-number calculation intact but only refresh its rendered
+    // numbers after typing pauses (H P09, J 8절 32KB inputs).
+    const _code = activeCode;
+    if (!lineNumbersInitialized) {
+      lineNumbersInitialized = true;
+      displayedLineNumbers = activeLineNumbers;
+      return;
+    }
+    if (gutterTimer !== undefined) clearTimeout(gutterTimer);
+    gutterTimer = setTimeout(() => {
+      gutterTimer = undefined;
+      displayedLineNumbers = activeLineNumbers;
+    }, 150);
+    return () => {
+      if (gutterTimer !== undefined) {
+        clearTimeout(gutterTimer);
+        gutterTimer = undefined;
+      }
+    };
+  });
+
   onDestroy(() => {
     if (analysisTimer !== undefined) clearTimeout(analysisTimer);
+    if (previewTimer !== undefined) clearTimeout(previewTimer);
+    if (gutterTimer !== undefined) clearTimeout(gutterTimer);
   });
 
   function runAnalysis(input: {
@@ -147,6 +237,7 @@
   }
 
   function setCode(tab: HtmlCssTab, value: string): void {
+    if (readonly) return;
     if (tab === 'front') frontHtml = value;
     else if (tab === 'back') backHtml = value;
     else css = value;
@@ -165,9 +256,27 @@
     activeTab = tab;
     gutterScrollTop = 0;
     escapedTab = false;
+    if (lineNumbersInitialized) displayedLineNumbers = activeLineNumbers;
+  }
+
+  function onTabKeydown(event: KeyboardEvent, index: number): void {
+    let nextIndex = index;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    const nextTab = tabs[nextIndex];
+    if (!nextTab) return;
+    selectTab(nextTab.id);
+    const tablist = (event.currentTarget as HTMLElement).closest('[role="tablist"]');
+    const buttons = tablist ? [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')] : [];
+    void tick().then(() => buttons[nextIndex]?.focus());
   }
 
   function onCodeInput(tab: HtmlCssTab, event: Event): void {
+    if (readonly) return;
     setCode(tab, (event.currentTarget as HTMLTextAreaElement).value);
   }
 
@@ -176,7 +285,7 @@
   }
 
   function insertField(field: NoteTypeField): void {
-    if (activeTab === 'css') return;
+    if (readonly || activeTab === 'css') return;
     const tab = activeTab;
     const current = activeValue(tab);
     const textarea = textareaFor(tab);
@@ -192,6 +301,7 @@
   }
 
   function onCodeKeydown(tab: HtmlCssTab, event: KeyboardEvent): void {
+    if (readonly) return;
     if (event.key === 'Escape') {
       escapedTab = true;
       return;
@@ -220,6 +330,7 @@
   }
 
   function resetToStarter(): void {
+    if (readonly) return;
     if (onresetstarter) {
       onresetstarter();
       return;
@@ -285,7 +396,7 @@
     >
       <div class="toolbar">
         <div class="tabs" role="tablist" aria-label="템플릿 코드 종류">
-          {#each tabs as tab (tab.id)}
+          {#each tabs as tab, index (tab.id)}
             <button
               type="button"
               role="tab"
@@ -293,76 +404,91 @@
               class:active={activeTab === tab.id}
               aria-selected={activeTab === tab.id}
               aria-controls={`html-css-panel-${tab.id}`}
+              tabindex={activeTab === tab.id ? 0 : -1}
               onclick={() => selectTab(tab.id)}
+              onkeydown={(event) => onTabKeydown(event, index)}
             >
               {tab.label}
             </button>
           {/each}
         </div>
-        <Button variant="secondary" onclick={resetToStarter}>시작 코드로 되돌리기</Button>
+        <Button variant="secondary" disabled={readonly} onclick={resetToStarter}>
+          시작 코드로 되돌리기
+        </Button>
       </div>
 
       {#if activeTab === 'css'}
         <p class="scope-note">이 CSS는 이 유형의 모든 HTML 템플릿에 적용됩니다.</p>
       {/if}
 
-      <div
-        id={`html-css-panel-${activeTab}`}
-        role="tabpanel"
-        aria-labelledby={`html-css-tab-${activeTab}`}
-        class="code-shell"
-      >
+      {#each tabs as tab (tab.id)}
         <div
-          class="gutter"
-          aria-hidden="true"
-          style={`transform: translateY(${-gutterScrollTop}px)`}
+          id={`html-css-panel-${tab.id}`}
+          role="tabpanel"
+          aria-labelledby={`html-css-tab-${tab.id}`}
+          hidden={activeTab !== tab.id}
+          class="code-shell"
         >
-          {#each activeLineNumbers as line (line)}<span>{line}</span>{/each}
+          {#if activeTab === tab.id}
+            <div
+              class="gutter"
+              aria-hidden="true"
+              style={`transform: translateY(${-gutterScrollTop}px)`}
+            >
+              {#each displayedLineNumbers as line (line)}<span>{line}</span>{/each}
+            </div>
+            {#if activeTab === 'front'}
+              <textarea
+                bind:this={frontTextarea}
+                class="code-area"
+                aria-label="앞면 HTML"
+                aria-readonly={readonly ? 'true' : undefined}
+                {readonly}
+                wrap="off"
+                spellcheck="false"
+                autocomplete="off"
+                autocapitalize="off"
+                value={frontHtml}
+                oninput={(event) => onCodeInput('front', event)}
+                onkeydown={(event) => onCodeKeydown('front', event)}
+                onscroll={onCodeScroll}
+                onblur={() => (escapedTab = false)}></textarea>
+            {:else if activeTab === 'back'}
+              <textarea
+                bind:this={backTextarea}
+                class="code-area"
+                aria-label="뒷면 HTML"
+                aria-readonly={readonly ? 'true' : undefined}
+                {readonly}
+                wrap="off"
+                spellcheck="false"
+                autocomplete="off"
+                autocapitalize="off"
+                value={backHtml}
+                oninput={(event) => onCodeInput('back', event)}
+                onkeydown={(event) => onCodeKeydown('back', event)}
+                onscroll={onCodeScroll}
+                onblur={() => (escapedTab = false)}></textarea>
+            {:else}
+              <textarea
+                bind:this={cssTextarea}
+                class="code-area"
+                aria-label="유형 CSS"
+                aria-readonly={readonly ? 'true' : undefined}
+                {readonly}
+                wrap="off"
+                spellcheck="false"
+                autocomplete="off"
+                autocapitalize="off"
+                value={css}
+                oninput={(event) => onCodeInput('css', event)}
+                onkeydown={(event) => onCodeKeydown('css', event)}
+                onscroll={onCodeScroll}
+                onblur={() => (escapedTab = false)}></textarea>
+            {/if}
+          {/if}
         </div>
-        {#if activeTab === 'front'}
-          <textarea
-            bind:this={frontTextarea}
-            class="code-area"
-            aria-label="앞면 HTML"
-            wrap="off"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"
-            value={frontHtml}
-            oninput={(event) => onCodeInput('front', event)}
-            onkeydown={(event) => onCodeKeydown('front', event)}
-            onscroll={onCodeScroll}
-            onblur={() => (escapedTab = false)}></textarea>
-        {:else if activeTab === 'back'}
-          <textarea
-            bind:this={backTextarea}
-            class="code-area"
-            aria-label="뒷면 HTML"
-            wrap="off"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"
-            value={backHtml}
-            oninput={(event) => onCodeInput('back', event)}
-            onkeydown={(event) => onCodeKeydown('back', event)}
-            onscroll={onCodeScroll}
-            onblur={() => (escapedTab = false)}></textarea>
-        {:else}
-          <textarea
-            bind:this={cssTextarea}
-            class="code-area"
-            aria-label="유형 CSS"
-            wrap="off"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"
-            value={css}
-            oninput={(event) => onCodeInput('css', event)}
-            onkeydown={(event) => onCodeKeydown('css', event)}
-            onscroll={onCodeScroll}
-            onblur={() => (escapedTab = false)}></textarea>
-        {/if}
-      </div>
+      {/each}
 
       <div class="editor-tools">
         {#if activeTab !== 'css'}
@@ -374,6 +500,7 @@
                   type="button"
                   class="field-button"
                   title={`{{${field.name.trim()}}} 삽입`}
+                  disabled={readonly}
                   onclick={() => insertField(field)}
                 >
                   {field.name}
@@ -552,6 +679,10 @@
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
     overflow: hidden;
+  }
+
+  .code-shell[hidden] {
+    display: none;
   }
 
   .code-shell:focus-within {

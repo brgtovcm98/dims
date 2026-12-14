@@ -6,6 +6,7 @@ import {
   buildBlankDefinition,
   buildNoteTypeListItems,
   computeExcludedStats,
+  definitionsEqual,
   nextVersionNumber,
   prepareDefinitionForSave,
   summarizeVersionDiff,
@@ -126,6 +127,31 @@ describe('note type list model', () => {
 
     expect(uniqueCloneName(['Words'], 'Words')).toBe('Words 복제');
     expect(uniqueCloneName(['Words', 'Words 복제'], 'Words')).toBe('Words 복제 2');
+  });
+
+  it('compares definitions structurally without JSON allocation', () => {
+    const clone = JSON.parse(JSON.stringify(definition)) as NoteTypeDefinition;
+    expect(definitionsEqual(definition, clone)).toBe(true);
+    expect(
+      definitionsEqual(definition, {
+        ...clone,
+        fields: [{ ...clone.fields[0]!, name: 'Changed' }, clone.fields[1]!]
+      })
+    ).toBe(false);
+    expect(
+      definitionsEqual(definition, {
+        ...clone,
+        templates: [
+          {
+            ...clone.templates[0]!,
+            mode: 'html',
+            front_html: '<div>{{f:f1}}</div>',
+            back_html: '<div>{{f:f2}}</div>'
+          }
+        ]
+      })
+    ).toBe(false);
+    expect(definitionsEqual(definition, { ...clone, css: '.card {}' })).toBe(false);
   });
 
   it('trims field names and reports validation errors in Korean', () => {

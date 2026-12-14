@@ -22,6 +22,8 @@ export interface HtmlCssStarter {
 export interface HtmlCssEditorProps {
   /** Fields in input order; clicking a field inserts `{{필드 이름}}` at the cursor. */
   fields: readonly NoteTypeField[];
+  /** Read-only viewers (built-in or archived note types) block all editing. */
+  readonly?: boolean;
   /** Editor display-name HTML (`bind:frontHtml`). */
   frontHtml?: string;
   /** Editor display-name HTML (`bind:backHtml`). */

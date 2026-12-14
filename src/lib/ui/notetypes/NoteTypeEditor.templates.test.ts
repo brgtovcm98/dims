@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import { getRuntime } from '../runtime.js';
 import { seedBuiltinData } from '../../client/__fixtures__/testing.js';
-import { saveNoteTypeLocally } from '../../client/write/actions/entities.js';
+import {
+  saveNoteTypeLocally,
+  updateNoteTypeMetadataLocally
+} from '../../client/write/actions/entities.js';
 import { saveNoteLocally } from '../../client/write/actions/note.js';
 import type { NoteTypeDefinition } from '../../shared/types.js';
 import NoteTypeEditor from './NoteTypeEditor.svelte';
@@ -371,6 +374,153 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     expect(converted.front_html).toBe('<div class="q">{{f:f1}}</div>\n{{#f:f2}}{{f:f2}}{{/f:f2}}');
     expect(converted.back_html).toBe('<div class="block block-body">{{f:f2}}</div>');
     expect(saved.css).toContain('.card');
+  });
+
+  it('resets HTML to the block-based starter while preserving Example blocks and user CSS', async () => {
+    const runtime = getRuntime();
+    const resetDefinition: NoteTypeDefinition = {
+      fields: [
+        { id: 'f1', name: 'Front', kind: 'markdown', required: true },
+        { id: 'f2', name: 'Back', kind: 'markdown', required: true },
+        { id: 'f3', name: 'Example', kind: 'markdown', required: false }
+      ],
+      sort_field_id: 'f1',
+      templates: [
+        {
+          id: 't1',
+          name: '기본',
+          mode: 'blocks',
+          front: [
+            { field_id: 'f1', style: 'title' },
+            { field_id: 'f3', style: 'body' }
+          ],
+          back: [{ field_id: 'f2', style: 'body' }]
+        }
+      ],
+      css: ''
+    };
+    await saveNoteTypeLocally(runtime.store, {
+      typeId: 'reset-test',
+      name: 'Reset',
+      definition: resetDefinition,
+      versionId: 'v1',
+      parentId: null,
+      now: NOW
+    });
+    const target = await openTemplatesTab('reset-test');
+    await waitFor(() => target.querySelectorAll('.direction-item').length === 1);
+
+    const modeGroup = target.querySelector<HTMLElement>('[aria-label="템플릿 방식"]')!;
+    const htmlButton = [...modeGroup.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'HTML/CSS'
+    )!;
+    htmlButton.click();
+    await waitFor(() => target.querySelector('textarea[aria-label="앞면 HTML"]') !== null);
+    const frontArea = target.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="앞면 HTML"]'
+    )!;
+    expect(frontArea.value).toContain('{{Example}}');
+    expect(frontArea.value).toContain('block-title');
+
+    frontArea.value = '<div>{{Front}}</div>';
+    frontArea.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+
+    buttonByText(target, 'CSS').click();
+    await waitFor(() => target.querySelector('textarea[aria-label="유형 CSS"]') !== null);
+    const cssArea = target.querySelector<HTMLTextAreaElement>('textarea[aria-label="유형 CSS"]')!;
+    cssArea.value = '.card { color: purple; }';
+    cssArea.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+
+    buttonByText(target, '시작 코드로 되돌리기').click();
+    await flush();
+    expect(cssArea.value).toBe('.card { color: purple; }');
+
+    buttonByText(target, '앞면 HTML').click();
+    await waitFor(() => target.querySelector('textarea[aria-label="앞면 HTML"]') !== null);
+    const restored = target.querySelector<HTMLTextAreaElement>('textarea[aria-label="앞면 HTML"]')!;
+    expect(restored.value).toContain('{{Example}}');
+    expect(restored.value).toContain('block-title');
+
+    buttonByText(target, '새 버전 저장').click();
+    await waitFor(
+      async () =>
+        (await runtime.db.note_type_version.where('type_id').equals('reset-test').count()) === 2
+    );
+    const type = (await runtime.db.note_type.get('reset-test'))!;
+    const saved = (await runtime.db.note_type_version.get(type.current_version_id))!
+      .definition as NoteTypeDefinition;
+    const template = saved.templates.find((candidate) => candidate.id === 't1')!;
+    expect(template.mode).toBe('html');
+    if (template.mode === 'html') {
+      expect(template.front_html).toContain('{{f:f3}}');
+      expect(template.front_html).toContain('block-title');
+      expect(template.back_html).toContain('{{f:f2}}');
+    }
+    expect(saved.css).toBe('.card { color: purple; }');
+  });
+
+  it('opens archived HTML templates in read-only mode', async () => {
+    const runtime = getRuntime();
+    const archivedDefinition: NoteTypeDefinition = {
+      fields: [
+        { id: 'f1', name: 'Front', kind: 'markdown', required: true },
+        { id: 'f2', name: 'Back', kind: 'markdown', required: false }
+      ],
+      sort_field_id: 'f1',
+      templates: [
+        {
+          id: 'h1',
+          name: 'HTML',
+          mode: 'html',
+          front_html: '<div>{{f:f1}}</div>',
+          back_html: '<div>{{f:f2}}</div>'
+        }
+      ],
+      css: '.card { color: teal; }'
+    };
+    await saveNoteTypeLocally(runtime.store, {
+      typeId: 'archived-html',
+      name: 'Archived HTML',
+      definition: archivedDefinition,
+      versionId: 'v1',
+      parentId: null,
+      now: NOW
+    });
+    await updateNoteTypeMetadataLocally(runtime.store, {
+      typeId: 'archived-html',
+      archivedAt: NOW,
+      now: NOW
+    });
+    const target = await openTemplatesTab('archived-html');
+    await waitFor(() => target.querySelector('textarea[aria-label="앞면 HTML"]') !== null);
+
+    const area = target.querySelector<HTMLTextAreaElement>('textarea[aria-label="앞면 HTML"]')!;
+    expect(area.readOnly).toBe(true);
+    expect(area.getAttribute('aria-readonly')).toBe('true');
+    const fieldButton = target.querySelector<HTMLButtonElement>('.field-button')!;
+    expect(fieldButton.disabled).toBe(true);
+    expect(buttonByText(target, '시작 코드로 되돌리기').disabled).toBe(true);
+
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    area.dispatchEvent(tabEvent);
+    expect(tabEvent.defaultPrevented).toBe(false);
+
+    const before = area.value;
+    area.value = '<div>changed</div>';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    buttonByText(target, 'CSS').click();
+    await waitFor(() => target.querySelector('textarea[aria-label="유형 CSS"]') !== null);
+    expect(
+      target.querySelector<HTMLTextAreaElement>('textarea[aria-label="유형 CSS"]')!.readOnly
+    ).toBe(true);
+    buttonByText(target, '앞면 HTML').click();
+    await waitFor(() => target.querySelector('textarea[aria-label="앞면 HTML"]') !== null);
+    expect(
+      target.querySelector<HTMLTextAreaElement>('textarea[aria-label="앞면 HTML"]')!.value
+    ).toBe(before);
   });
 
   it('confirms HTML to blocks conversion with discarded lines, moved fields and retained CSS', async () => {
