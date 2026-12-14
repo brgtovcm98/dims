@@ -1,0 +1,1079 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import AlertBanner from '../components/AlertBanner.svelte';
+  import Button from '../components/Button.svelte';
+  import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import StatusPill from '../components/StatusPill.svelte';
+  import TextField from '../components/TextField.svelte';
+  import { MEDIA_CACHE_LIMIT_BYTES } from '#lib/client/index.js';
+  import { app } from '../state/app.svelte.js';
+  import { getRuntime } from '../runtime.js';
+  import { createHttpLoginTransport } from '../auth.js';
+  import { formatDateTime } from '../format.js';
+  import { finishLogout } from './actions.js';
+  import type { DeviceItem } from './api.js';
+  import {
+    LEECH_ACTIONS,
+    RETENTION_LEVELS,
+    SETTINGS_TABS,
+    THEME_OPTIONS,
+    TIMEZONE_SUGGESTIONS,
+    buildSettingsPatch,
+    defaultSettingsForm,
+    formatBytes,
+    formatClockOffset,
+    mergeSettingsForm,
+    persistedStorageLabel,
+    settingsFormFromRow,
+    settingsFormsEqual,
+    shortSha,
+    storageUsageLabel,
+    validateSettingsForm,
+    type SettingsFieldKey,
+    type SettingsForm,
+    type SettingsTab,
+    type ThemePreference
+  } from './model.js';
+  import { SettingsState } from './state.svelte.js';
+
+  let { tab, ontabchange }: { tab: SettingsTab; ontabchange: (tab: SettingsTab) => void } =
+    $props();
+
+  const settingsState = new SettingsState();
+  let form = $state<SettingsForm>(defaultSettingsForm());
+  let baseline = $state<SettingsForm>(defaultSettingsForm());
+  let baselineLoaded = $state(false);
+  let fieldErrors = $state<Partial<Record<SettingsFieldKey, string>>>({});
+  let showSkeleton = $state(false);
+  let saving = $state(false);
+
+  let logoutOpen = $state(false);
+  let logoutBusy = $state(false);
+  let resetOpen = $state(false);
+  let resetBusy = $state(false);
+  let revokeTarget = $state<DeviceItem | null>(null);
+  let revokeBusy = $state(false);
+  let logoutWarningSnapshot = '0:0';
+  let resetWarningSnapshot = '0:0';
+  let tabList: HTMLDivElement | undefined = $state();
+
+  const isDirty = $derived(!settingsFormsEqual(form, baseline));
+  const warnings = $derived(validateSettingsForm(form).warnings);
+  const needsLogoutWarning = $derived(
+    settingsState.pendingChanges > 0 || settingsState.pendingMedia > 0
+  );
+  const hours = Array.from({ length: 24 }, (_, hour) => hour);
+
+  $effect(() => {
+    const row = settingsState.row;
+    if (!row) return;
+    const incoming = settingsFormFromRow(row);
+    if (!baselineLoaded) {
+      form = incoming;
+      baseline = incoming;
+      baselineLoaded = true;
+      return;
+    }
+    if (settingsFormsEqual(incoming, baseline)) return;
+    form = mergeSettingsForm(form, baseline, incoming);
+    baseline = incoming;
+  });
+
+  $effect(() => {
+    if (tab !== 'devices') return;
+    if (!app.online) {
+      if (
+        settingsState.devices.length > 0 ||
+        settingsState.devicesLoaded ||
+        settingsState.devicesLoading ||
+        settingsState.devicesError
+      ) {
+        settingsState.clearDevicesOffline();
+      }
+      return;
+    }
+    if (
+      !settingsState.devicesLoading &&
+      !settingsState.devicesLoaded &&
+      !settingsState.devicesError
+    ) {
+      void settingsState.loadDevices();
+    }
+  });
+
+  onMount(() => {
+    app.init();
+    const timer = window.setTimeout(() => (showSkeleton = true), 300);
+    settingsState.start();
+    return () => {
+      window.clearTimeout(timer);
+      settingsState.stop();
+    };
+  });
+
+  async function saveGeneral(): Promise<void> {
+    if (!settingsState.row || saving) return;
+    const validation = validateSettingsForm(form);
+    fieldErrors = validation.errors;
+    if (Object.keys(validation.errors).length > 0) {
+      app.toast('입력값을 확인하세요.');
+      return;
+    }
+    const patch = buildSettingsPatch(baseline, form);
+    if (Object.keys(patch).length === 0) {
+      app.toast('변경된 설정이 없습니다.');
+      return;
+    }
+    saving = true;
+    try {
+      const saved = await settingsState.saveSettings(patch);
+      if (saved) {
+        const next = settingsFormFromRow(saved);
+        form = next;
+        baseline = next;
+        baselineLoaded = true;
+      }
+      app.toast('설정을 저장했습니다.');
+    } catch (cause) {
+      app.toast(cause instanceof Error ? cause.message : '설정을 저장하지 못했습니다.');
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function changeTheme(theme: ThemePreference): Promise<void> {
+    try {
+      await settingsState.setTheme(theme);
+    } catch (cause) {
+      app.toast(cause instanceof Error ? cause.message : '테마를 변경하지 못했습니다.');
+    }
+  }
+
+  async function syncNow(): Promise<void> {
+    const result = await settingsState.syncNow();
+    if (result.state === 'idle') app.toast('동기화했습니다.');
+    else if (result.state === 'offline' || !app.online) app.toast('오프라인 상태입니다.');
+    else if (result.state === 'auth_required') app.toast('다시 로그인이 필요합니다.');
+    else if (result.state === 'device_revoked') app.toast('이 기기는 폐기되었습니다.');
+    else if (result.state === 'upgrade_required') app.toast('앱 업데이트가 필요합니다.');
+    else if (result.state === 'device_changed') app.toast('기기 변경 확인이 필요합니다.');
+    else app.toast('동기화하지 못했습니다.');
+  }
+
+  function pendingSignature(pending: { changes: number; media: number }): string {
+    return `${pending.changes}:${pending.media}`;
+  }
+
+  async function openLogout(): Promise<void> {
+    try {
+      const pending = await settingsState.refreshPending();
+      logoutWarningSnapshot = pendingSignature(pending);
+      logoutOpen = true;
+    } catch (cause) {
+      app.toast(cause instanceof Error ? cause.message : '로그아웃 확인을 열지 못했습니다.');
+    }
+  }
+
+  async function openReset(): Promise<void> {
+    try {
+      const pending = await settingsState.refreshPending();
+      resetWarningSnapshot = pendingSignature(pending);
+      resetOpen = true;
+    } catch (cause) {
+      app.toast(cause instanceof Error ? cause.message : '초기화 확인을 열지 못했습니다.');
+    }
+  }
+
+  async function confirmLogout(): Promise<void> {
+    if (logoutBusy) return;
+    logoutBusy = true;
+    try {
+      const pending = await settingsState.refreshPending();
+      const signature = pendingSignature(pending);
+      if ((pending.changes > 0 || pending.media > 0) && signature !== logoutWarningSnapshot) {
+        logoutWarningSnapshot = signature;
+        return;
+      }
+      const transport = createHttpLoginTransport();
+      await finishLogout({
+        db: getRuntime().db,
+        online: app.online,
+        logout: () => transport.logout(),
+        stop: () => getRuntime().stop(),
+        navigate: (path) => window.location.assign(path)
+      });
+    } catch (cause) {
+      logoutOpen = false;
+      app.toast(cause instanceof Error ? cause.message : '로그아웃하지 못했습니다.');
+    } finally {
+      logoutBusy = false;
+    }
+  }
+
+  async function confirmReset(): Promise<void> {
+    if (resetBusy) return;
+    resetBusy = true;
+    try {
+      const pending = await settingsState.refreshPending();
+      const signature = pendingSignature(pending);
+      if ((pending.changes > 0 || pending.media > 0) && signature !== resetWarningSnapshot) {
+        resetWarningSnapshot = signature;
+        return;
+      }
+      const result = await settingsState.resetDevice();
+      resetOpen = false;
+      if (result.state === 'idle') app.toast('이 기기를 초기화하고 서버와 다시 동기화했습니다.');
+      else if (result.state === 'offline')
+        app.toast('인터넷 연결 시 전체 동기화를 다시 시작합니다.');
+      else app.toast('초기화했지만 동기화를 끝내지 못했습니다.');
+    } catch (cause) {
+      app.toast(cause instanceof Error ? cause.message : '기기를 초기화하지 못했습니다.');
+    } finally {
+      resetBusy = false;
+    }
+  }
+
+  function onTabKeydown(event: KeyboardEvent, index: number): void {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowLeft') {
+      nextIndex = (index - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+    } else if (event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % SETTINGS_TABS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = SETTINGS_TABS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = SETTINGS_TABS[nextIndex];
+    if (!nextTab) return;
+    ontabchange(nextTab.id);
+    const buttons = tabList?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    buttons?.[nextIndex]?.focus();
+  }
+
+  async function confirmRevoke(): Promise<void> {
+    if (!revokeTarget || revokeBusy) return;
+    revokeBusy = true;
+    try {
+      const outcome = await settingsState.revokeDevice(revokeTarget.id);
+      if (outcome.ok) {
+        app.toast('기기를 폐기했습니다.');
+        revokeTarget = null;
+      } else {
+        revokeTarget = null;
+        app.toast(outcome.message);
+      }
+    } finally {
+      revokeBusy = false;
+    }
+  }
+
+  function reloadDevices(): void {
+    void settingsState.loadDevices();
+  }
+</script>
+
+<svelte:head>
+  <title>설정 · Dims</title>
+</svelte:head>
+
+<div class="dims-page settings-page">
+  <header class="head">
+    <h1>설정</h1>
+    <p class="muted sub">일반·학습 설정과 이 기기의 동기화 상태를 관리합니다.</p>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="설정 섹션" bind:this={tabList}>
+    {#each SETTINGS_TABS as item, index (item.id)}
+      <button
+        type="button"
+        role="tab"
+        id={`settings-tab-${item.id}`}
+        aria-selected={tab === item.id}
+        aria-controls="settings-panel"
+        tabindex={tab === item.id ? 0 : -1}
+        class:active={tab === item.id}
+        onclick={() => ontabchange(item.id)}
+        onkeydown={(event) => onTabKeydown(event, index)}
+      >
+        {item.label}
+      </button>
+    {/each}
+  </div>
+
+  <div id="settings-panel" class="panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`}>
+    {#if showSkeleton && settingsState.loading && !settingsState.loadedAt}
+      <div class="skeleton-block skeleton" aria-hidden="true"></div>
+    {:else if settingsState.error && !settingsState.row}
+      <AlertBanner tone="alert" title="설정을 불러오지 못했습니다">
+        {settingsState.error}
+      </AlertBanner>
+    {:else if tab === 'general'}
+      {#if settingsState.row}
+        <form
+          class="settings-form"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void saveGeneral();
+          }}
+        >
+          <section class="card">
+            <fieldset class="field-group">
+              <legend>복습 빈도</legend>
+              <p class="muted small">
+                기억률이 높을수록 같은 카드를 더 자주 복습합니다. 내부 목표 기억률로 저장됩니다.
+              </p>
+              <div class="choices">
+                {#each RETENTION_LEVELS as level (level.id)}
+                  <label class="choice">
+                    <input
+                      type="radio"
+                      name="frequency"
+                      value={level.id}
+                      bind:group={form.frequency}
+                    />
+                    <span class="choice-body">
+                      <strong>{level.label}</strong>
+                      <span class="muted small">{level.hint}</span>
+                    </span>
+                  </label>
+                {/each}
+              </div>
+              {#if fieldErrors.frequency}
+                <p class="field-error" role="alert">{fieldErrors.frequency}</p>
+              {/if}
+            </fieldset>
+          </section>
+
+          <section class="card">
+            <h2>일반</h2>
+            <div class="grid-2">
+              <TextField
+                label="일일 신규 한도"
+                inputmode="numeric"
+                bind:value={form.newPerDay}
+                error={fieldErrors.newPerDay}
+                hint="하루에 새로 학습할 카드 수"
+              />
+              <TextField
+                label="일일 복습 한도"
+                inputmode="numeric"
+                bind:value={form.reviewsPerDay}
+                error={fieldErrors.reviewsPerDay}
+                hint="하루에 복습할 카드 수"
+              />
+            </div>
+            <div class="grid-2">
+              <label class="select-field">
+                <span>하루 시작 시각</span>
+                <select bind:value={form.dayStartHour}>
+                  {#each hours as hour (hour)}
+                    <option value={hour}>{hour}시</option>
+                  {/each}
+                </select>
+              </label>
+              <div class="field">
+                <span class="field-label" id="theme-label">화면 테마</span>
+                <div class="theme-options" role="group" aria-labelledby="theme-label">
+                  {#each THEME_OPTIONS as option (option.id)}
+                    <label class="choice compact">
+                      <input
+                        type="radio"
+                        name="theme"
+                        value={option.id}
+                        checked={app.theme === option.id}
+                        onchange={() => void changeTheme(option.id)}
+                      />
+                      <span>{option.label}</span>
+                    </label>
+                  {/each}
+                </div>
+              </div>
+            </div>
+            <TextField
+              label="시간대"
+              bind:value={form.timezone}
+              list="settings-timezones"
+              error={fieldErrors.timezone}
+              hint="IANA 시간대 이름 (예: UTC)"
+            />
+            <datalist id="settings-timezones">
+              {#each TIMEZONE_SUGGESTIONS as zone (zone)}
+                <option value={zone}></option>
+              {/each}
+            </datalist>
+          </section>
+
+          <details class="advanced">
+            <summary>고급 학습 설정</summary>
+            <div class="advanced-body">
+              {#if warnings.length > 0}
+                <AlertBanner tone="warning" title="학습 단계 확인">
+                  <ul class="error-list">
+                    {#each warnings as warning (warning)}
+                      <li>{warning}</li>
+                    {/each}
+                  </ul>
+                </AlertBanner>
+              {/if}
+              <div class="grid-2">
+                <TextField
+                  label="학습 단계"
+                  bind:value={form.learningSteps}
+                  error={fieldErrors.learningSteps}
+                  hint="예: 1m 10m"
+                />
+                <TextField
+                  label="재학습 단계"
+                  bind:value={form.relearningSteps}
+                  error={fieldErrors.relearningSteps}
+                  hint="예: 10m"
+                />
+                <TextField
+                  label="최대 간격(일)"
+                  inputmode="numeric"
+                  bind:value={form.maximumInterval}
+                  error={fieldErrors.maximumInterval}
+                />
+                <TextField
+                  label="거머리 임계값"
+                  inputmode="numeric"
+                  bind:value={form.leechThreshold}
+                  error={fieldErrors.leechThreshold}
+                  hint="실패 누적 횟수"
+                />
+                <label class="select-field">
+                  <span>거머리 동작</span>
+                  <select bind:value={form.leechAction}>
+                    {#each LEECH_ACTIONS as action (action.id)}
+                      <option value={action.id}>{action.label}</option>
+                    {/each}
+                  </select>
+                </label>
+              </div>
+              <label class="check">
+                <input type="checkbox" bind:checked={form.enableFuzz} />
+                <span>간격 흩뜨리기(Fuzz)</span>
+              </label>
+              <label class="check">
+                <input type="checkbox" bind:checked={form.burySiblings} />
+                <span>형제 카드 자동 매장</span>
+              </label>
+              <label class="check">
+                <input type="checkbox" bind:checked={form.mcpNotesAsDraft} />
+                <span>MCP로 만든 노트를 초안(draft)으로 두기</span>
+              </label>
+            </div>
+          </details>
+
+          <div class="actions">
+            <Button type="submit" variant="primary" loading={saving}>저장</Button>
+            {#if isDirty}
+              <span class="muted small">저장하지 않은 변경이 있습니다.</span>
+            {/if}
+          </div>
+
+          <section class="card danger-zone">
+            <div>
+              <h2>로그아웃</h2>
+              <p class="muted small">이 기기의 로컬 사본을 삭제하고 로그인 화면으로 이동합니다.</p>
+            </div>
+            <Button variant="secondary" onclick={() => void openLogout()}>로그아웃</Button>
+          </section>
+        </form>
+      {/if}
+    {:else if tab === 'types'}
+      <section class="card placeholder-card">
+        <h2>노트 유형</h2>
+        <p class="muted">기본·사용자 정의 노트 유형, 필드와 카드 템플릿을 관리합니다.</p>
+        <div>
+          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- P09 owned by t3p -->
+          <a class="link-button" href="/note-types">노트 유형 관리로 이동</a>
+        </div>
+      </section>
+    {:else if tab === 'devices'}
+      <div class="stack">
+        <section class="card">
+          <div class="section-head">
+            <h2>이 기기</h2>
+            <StatusPill label="로컬" tone="active" />
+          </div>
+          <dl class="rows">
+            <div class="row">
+              <dt>이름</dt>
+              <dd>{settingsState.deviceName}</dd>
+            </div>
+            <div class="row">
+              <dt>기기 ID</dt>
+              <dd class="mono">{settingsState.deviceId || '—'}</dd>
+            </div>
+            <div class="row">
+              <dt>미전송 변경</dt>
+              <dd>{settingsState.pendingChanges}건</dd>
+            </div>
+            <div class="row">
+              <dt>미전송 미디어</dt>
+              <dd>{settingsState.pendingMedia}개</dd>
+            </div>
+            <div class="row">
+              <dt>업로드 실패 미디어</dt>
+              <dd>{settingsState.failedMedia.length}개</dd>
+            </div>
+            <div class="row">
+              <dt>마지막 동기화</dt>
+              <dd>{formatDateTime(settingsState.lastSyncedAt)}</dd>
+            </div>
+            <div class="row">
+              <dt>시계 오차</dt>
+              <dd>{formatClockOffset(settingsState.clockOffsetMs)}</dd>
+            </div>
+            <div class="row">
+              <dt>저장소 사용량</dt>
+              <dd>
+                {storageUsageLabel(
+                  settingsState.storageEstimateSupported,
+                  settingsState.storageUsageBytes,
+                  settingsState.storageQuotaBytes
+                )}
+              </dd>
+            </div>
+            <div class="row">
+              <dt>지속 저장</dt>
+              <dd>{persistedStorageLabel(settingsState.persistedStorage)}</dd>
+            </div>
+            <div class="row">
+              <dt>미디어 캐시 상한</dt>
+              <dd>
+                {formatBytes(MEDIA_CACHE_LIMIT_BYTES)} · 현재 {formatBytes(
+                  settingsState.mediaCacheBytes
+                )}
+              </dd>
+            </div>
+          </dl>
+
+          {#if settingsState.failedMedia.length > 0}
+            <AlertBanner
+              tone="warning"
+              title={`업로드 실패 미디어 ${settingsState.failedMedia.length}개`}
+            >
+              <ul class="error-list">
+                {#each settingsState.failedMedia as item (item.sha256)}
+                  <li><span class="mono">{shortSha(item.sha256)}</span> · {item.error}</li>
+                {/each}
+              </ul>
+            </AlertBanner>
+          {/if}
+
+          {#if settingsState.countMismatch}
+            <AlertBanner tone="warning" title="건수 불일치">
+              로컬 사본 건수가 서버와 다릅니다. 문제가 이어지면 아래에서 이 기기를 초기화해 서버
+              상태와 다시 맞추세요.
+            </AlertBanner>
+          {/if}
+
+          {#if settingsState.syncErrors.length > 0}
+            <AlertBanner tone="alert" title="동기화 오류">
+              <ul class="error-list">
+                {#each settingsState.syncErrors as message (message)}
+                  <li>{message}</li>
+                {/each}
+              </ul>
+            </AlertBanner>
+          {/if}
+
+          <div class="actions">
+            <Button
+              variant="primary"
+              loading={app.status.state === 'syncing'}
+              onclick={() => void syncNow()}
+            >
+              지금 동기화
+            </Button>
+            <Button variant="secondary" disabled={!app.online} onclick={() => void openReset()}>
+              이 기기 초기화
+            </Button>
+          </div>
+          {#if !app.online}
+            <p class="muted small">이 기기 초기화는 인터넷 연결 시 사용할 수 있습니다.</p>
+          {/if}
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <h2>다른 기기</h2>
+            <span class="muted small">온라인 API</span>
+          </div>
+          {#if !app.online}
+            <p class="offline-note">인터넷 연결 시 표시</p>
+          {:else if settingsState.devicesLoading && settingsState.devices.length === 0}
+            <p class="muted">기기 목록을 불러오는 중…</p>
+          {:else if settingsState.devicesError}
+            <AlertBanner tone="alert" title="기기 목록을 불러오지 못했습니다">
+              {settingsState.devicesError}
+              {#snippet action()}
+                <Button variant="secondary" onclick={reloadDevices}>다시 시도</Button>
+              {/snippet}
+            </AlertBanner>
+          {:else if settingsState.devices.length === 0}
+            <p class="muted">등록된 기기가 없습니다.</p>
+          {:else}
+            <ul class="device-list">
+              {#each settingsState.devices as device (device.id)}
+                <li class="device-row">
+                  <div class="device-main">
+                    <div class="device-title">
+                      <strong>{device.name}</strong>
+                      {#if device.current}
+                        <StatusPill label="이 기기" tone="active" />
+                      {/if}
+                      {#if device.revokedAt !== null}
+                        <StatusPill label="폐기됨" tone="danger" />
+                      {/if}
+                    </div>
+                    <div class="muted small">
+                      마지막 동기화 {formatDateTime(device.lastSyncAt)}
+                      {#if device.revokedAt !== null}
+                        · 폐기 {formatDateTime(device.revokedAt)}
+                      {/if}
+                    </div>
+                  </div>
+                  {#if !device.current && device.revokedAt === null}
+                    <Button
+                      variant="reject"
+                      ariaLabel={`${device.name} 폐기`}
+                      onclick={() => (revokeTarget = device)}
+                    >
+                      폐기
+                    </Button>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
+      </div>
+    {:else if tab === 'tokens'}
+      <section class="card placeholder-card">
+        <div class="section-head">
+          <h2>MCP 토큰·활동 기록</h2>
+          <StatusPill label="M5" />
+        </div>
+        <p class="offline-note">
+          {app.online ? 'M5 단계에서 제공됩니다.' : '인터넷 연결 시 표시'}
+        </p>
+      </section>
+    {:else if tab === 'data'}
+      <section class="card placeholder-card">
+        <div class="section-head">
+          <h2>데이터·백업</h2>
+          <StatusPill label="M4~M6" />
+        </div>
+        <p class="offline-note">
+          {app.online ? 'M4~M6 단계에서 제공됩니다.' : '인터넷 연결 시 표시'}
+        </p>
+      </section>
+    {/if}
+  </div>
+</div>
+
+<ConfirmDialog
+  open={logoutOpen}
+  title="로그아웃"
+  description="로그아웃하면 이 기기의 로컬 사본이 삭제되고 로그인 화면으로 이동합니다."
+  confirmLabel="로그아웃"
+  tone="danger"
+  busy={logoutBusy}
+  onconfirm={confirmLogout}
+  oncancel={() => (logoutOpen = false)}
+>
+  {#if needsLogoutWarning}
+    <AlertBanner tone="warning" title="먼저 동기화하세요">
+      미전송 변경 {settingsState.pendingChanges}건 · 미전송 미디어 {settingsState.pendingMedia}개가
+      남아 있습니다. 지금 로그아웃하면 이 변경은 전송되지 않습니다.
+    </AlertBanner>
+  {/if}
+</ConfirmDialog>
+
+<ConfirmDialog
+  open={resetOpen}
+  title="이 기기 초기화"
+  description="이 기기의 로컬 사본을 비우고 서버 상태로 전체 동기화합니다."
+  confirmLabel="초기화"
+  tone="danger"
+  busy={resetBusy}
+  onconfirm={confirmReset}
+  oncancel={() => (resetOpen = false)}
+>
+  {#if settingsState.pendingChanges > 0 || settingsState.pendingMedia > 0}
+    <AlertBanner tone="warning" title="먼저 동기화하세요">
+      미전송 변경 {settingsState.pendingChanges}건 · 미전송 미디어 {settingsState.pendingMedia}개가
+      있습니다. 초기화하면 이 미전송 데이터는 버려집니다.
+    </AlertBanner>
+  {/if}
+  <p class="muted small">
+    초기화 후 인터넷에 연결되어 있으면 서버에서 최신 데이터를 다시 받아옵니다.
+  </p>
+</ConfirmDialog>
+
+<ConfirmDialog
+  open={revokeTarget !== null}
+  title="기기 폐기"
+  description="폐기한 기기의 이후 동기화는 거부됩니다. 분실한 기기를 막을 때 사용하세요."
+  confirmLabel="폐기"
+  tone="danger"
+  busy={revokeBusy}
+  onconfirm={confirmRevoke}
+  oncancel={() => (revokeTarget = null)}
+>
+  {#if revokeTarget}
+    <p class="muted small">
+      {revokeTarget.name} · 마지막 동기화 {formatDateTime(revokeTarget.lastSyncAt)}
+    </p>
+  {/if}
+</ConfirmDialog>
+
+<style>
+  .settings-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
+  }
+
+  .head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .sub {
+    font-size: var(--dims-text-sm);
+  }
+
+  .tabs {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+    border-bottom: 1px solid var(--dims-border);
+  }
+
+  .tabs button {
+    flex: 0 0 auto;
+    min-height: var(--dims-button-h);
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+  }
+
+  .tabs button:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .tabs button.active {
+    background: var(--dims-active);
+    color: var(--dims-ink);
+  }
+
+  .panel {
+    min-width: 0;
+  }
+
+  .card {
+    background: var(--dims-paper);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    padding: var(--dims-space-2);
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
+  }
+
+  .settings-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
+  }
+
+  .field-group {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-1);
+  }
+
+  .field-group legend {
+    padding: 0;
+    font-size: var(--dims-text-md);
+    font-weight: 650;
+  }
+
+  .small {
+    font-size: var(--dims-text-xs);
+  }
+
+  .choices {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--dims-space-1);
+  }
+
+  .choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    cursor: pointer;
+  }
+
+  .choice:has(input:checked) {
+    border-color: var(--dims-ink);
+    background: var(--dims-soft);
+  }
+
+  .choice-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .theme-options {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--dims-space-1);
+  }
+
+  .choice.compact {
+    align-items: center;
+    padding: 8px;
+    font-size: var(--dims-text-sm);
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--dims-space-2);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .field-label {
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    color: var(--dims-ink-muted);
+  }
+
+  select {
+    min-height: var(--dims-field-h);
+    padding: 0 12px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    font-size: var(--dims-text-md);
+  }
+
+  .select-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .select-field > span {
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    color: var(--dims-ink-muted);
+  }
+
+  .field-error {
+    margin: 0;
+    font-size: var(--dims-text-xs);
+    color: var(--dims-danger);
+  }
+
+  .advanced {
+    background: var(--dims-paper);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    padding: var(--dims-space-2);
+  }
+
+  .advanced > summary {
+    cursor: pointer;
+    font-size: var(--dims-text-md);
+    font-weight: 650;
+    list-style-position: inside;
+  }
+
+  .advanced-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
+    margin-top: var(--dims-space-2);
+  }
+
+  .check {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--dims-space-1);
+    font-size: var(--dims-text-sm);
+  }
+
+  .check input {
+    margin-top: 3px;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dims-space-1);
+    align-items: center;
+  }
+
+  .danger-zone {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-2);
+    flex-wrap: wrap;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
+  }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+  }
+
+  .rows {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .row {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--dims-space-2);
+    padding: 8px 0;
+    border-bottom: 1px solid var(--dims-border);
+    font-size: var(--dims-text-sm);
+  }
+
+  .row:last-child {
+    border-bottom: 0;
+  }
+
+  .row dt {
+    color: var(--dims-ink-muted);
+  }
+
+  .row dd {
+    margin: 0;
+    text-align: right;
+    word-break: break-all;
+  }
+
+  .mono {
+    font-family: var(--dims-font-mono);
+    font-size: var(--dims-text-xs);
+  }
+
+  .error-list {
+    margin: 0;
+    padding-left: 18px;
+  }
+
+  .device-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .device-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-2);
+    padding: 10px 0;
+    border-bottom: 1px solid var(--dims-border);
+  }
+
+  .device-row:last-child {
+    border-bottom: 0;
+  }
+
+  .device-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .device-title {
+    display: flex;
+    align-items: center;
+    gap: var(--dims-space-1);
+    flex-wrap: wrap;
+  }
+
+  .placeholder-card {
+    min-height: 160px;
+    justify-content: flex-start;
+  }
+
+  .offline-note {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+  }
+
+  .link-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--dims-button-h);
+    padding: 0 16px;
+    border-radius: var(--dims-radius);
+    background: var(--dims-ink);
+    color: var(--dims-on-primary);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+  }
+
+  .skeleton-block {
+    min-height: 240px;
+  }
+
+  @media (max-width: 767px) {
+    .choices {
+      grid-template-columns: 1fr;
+    }
+
+    .grid-2 {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
