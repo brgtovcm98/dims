@@ -881,6 +881,9 @@
   }
 
   select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     min-height: var(--dims-field-h);
     padding: 0 12px;
     border: 1px solid var(--dims-border);
@@ -893,6 +896,8 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .select-field > span {

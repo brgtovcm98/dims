@@ -959,7 +959,10 @@
 <style>
   .editor {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
+    min-width: 0;
+    max-width: 100%;
     padding: 24px;
     color: var(--dims-content-body, #24272c);
   }
@@ -1010,13 +1013,16 @@
 
   .form-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
     gap: 12px;
+    min-width: 0;
   }
 
   label {
     display: grid;
     gap: 4px;
+    min-width: 0;
+    max-width: 100%;
     font-size: 13px;
     color: var(--dims-content-muted, #5c626b);
   }
@@ -1025,6 +1031,8 @@
   input,
   textarea {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     box-sizing: border-box;
     border: 1px solid var(--dims-border-control, #c4c8ce);
     border-radius: var(--dims-radius-8, 8px);

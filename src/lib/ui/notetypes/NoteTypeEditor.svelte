@@ -890,7 +890,10 @@
 <style>
   .editor-page {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--dims-space-2);
+    min-width: 0;
+    max-width: 100%;
   }
 
   .top-bar {
@@ -1017,7 +1020,10 @@
 
   .fields-panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--dims-space-2);
+    min-width: 0;
+    max-width: 100%;
   }
 
   .fields-toolbar {
@@ -1033,6 +1039,8 @@
   }
 
   .field-table-wrap {
+    min-width: 0;
+    max-width: 100%;
     overflow-x: auto;
   }
 
@@ -1061,6 +1069,7 @@
   td select {
     width: 100%;
     min-width: 120px;
+    max-width: 100%;
     min-height: var(--dims-field-compact-h);
     padding: 0 8px;
     border: 1px solid var(--dims-border);
@@ -1109,7 +1118,10 @@
 
   .templates-panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--dims-space-2);
+    min-width: 0;
+    max-width: 100%;
     padding: var(--dims-space-3);
   }
 
@@ -1131,6 +1143,9 @@
   }
 
   .dialog-field select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     min-height: var(--dims-field-h);
     padding: 0 10px;
     border: 1px solid var(--dims-border);

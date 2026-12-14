@@ -448,7 +448,10 @@
 <style>
   .notes-screen {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
+    min-width: 0;
+    max-width: 100%;
     padding: 24px;
     color: var(--dims-content-body, #24272c);
   }
@@ -526,11 +529,15 @@
     flex-wrap: wrap;
     align-items: end;
     gap: 8px;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .filters label {
     display: grid;
     gap: 4px;
+    min-width: 0;
+    max-width: 100%;
     font-size: 12px;
     color: var(--dims-content-muted, #5c626b);
   }
@@ -539,6 +546,9 @@
   .filters select,
   .bulk input,
   .bulk select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     min-height: 40px;
     padding: 0 8px;
     border: 1px solid var(--dims-border-control, #c4c8ce);
@@ -549,8 +559,8 @@
   }
 
   .filters .search {
-    min-width: 220px;
-    flex: 1;
+    flex: 1 1 220px;
+    min-width: 0;
   }
 
   .filters .check {
@@ -595,6 +605,8 @@
     flex-wrap: wrap;
     align-items: end;
     gap: 8px;
+    min-width: 0;
+    max-width: 100%;
     padding: 12px;
     border: 1px solid var(--dims-border-selected, #b6cdfb);
     border-radius: var(--dims-radius-8, 8px);
@@ -604,16 +616,28 @@
   .bulk label {
     display: grid;
     gap: 4px;
+    flex: 1 1 180px;
+    min-width: 0;
+    max-width: 100%;
     font-size: 12px;
   }
 
   .body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .list {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .panel {
     display: none;
+    min-width: 0;
   }
 
   .count {
@@ -662,10 +686,46 @@
   @media (max-width: 767px) {
     .notes-screen {
       padding: 16px;
+      padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    }
+
+    .filters {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: end;
+      gap: 8px;
     }
 
     .filters .search {
-      min-width: 100%;
+      grid-column: 1 / -1;
+      flex: none;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .filters label,
+    .filters .check {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .filters .check {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+    }
+
+    .filters .ghost {
+      grid-column: 1 / -1;
+    }
+
+    .bulk label {
+      flex: 1 1 100%;
+    }
+
+    .bulk button {
+      flex: 1 1 auto;
     }
   }
 </style>
