@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import { fireEvent, getByLabelText, getByRole } from '@testing-library/dom';
+import { render } from '@testing-library/svelte';
 import { INITIAL_SYNC_STATE } from '#lib/client/index.js';
 import { defaultSettingsRow } from '#lib/client/db/mappers.js';
 import { getRuntime } from '../runtime.js';
@@ -275,33 +276,67 @@ describe('P07 settings screen (H P07)', () => {
   });
   it('supports keyboard tab navigation and valid aria-controls targets', async () => {
     const tabChanges: SettingsTab[] = [];
-    const target = mountScreen('general', (tab) => tabChanges.push(tab));
-    await waitForGeneral(target);
+    let resolveNavigation: (() => void) | null = null;
+    const ontabchange = (tab: SettingsTab) => {
+      tabChanges.push(tab);
+      return new Promise<void>((resolve) => {
+        resolveNavigation = resolve;
+      });
+    };
+    const view = render(SettingsScreen, {
+      props: { tab: 'general' as SettingsTab, ontabchange }
+    });
+    const target = view.container;
+    try {
+      await waitForGeneral(target);
 
-    const tabs = [...target.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    expect(tabs.map((item) => item.tabIndex)).toEqual([0, -1, -1, -1, -1]);
-    for (const item of tabs) {
-      const id = item.getAttribute('aria-controls');
-      expect(id).toBeTruthy();
-      expect(document.getElementById(id!)).not.toBeNull();
+      const getTabs = () => [...target.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+      const tabs = getTabs();
+      expect(tabs.map((item) => item.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+      for (const item of tabs) {
+        const id = item.getAttribute('aria-controls');
+        expect(id).toBeTruthy();
+        expect(document.getElementById(id!)).not.toBeNull();
+      }
+
+      const move = async (
+        key: string,
+        fromIndex: number,
+        expectedTab: SettingsTab,
+        expectedIndex: number
+      ) => {
+        tabChanges.length = 0;
+        resolveNavigation = null;
+        const before = getTabs();
+        before[fromIndex]!.focus();
+        expect(document.activeElement).toBe(before[fromIndex]);
+
+        fireEvent.keyDown(before[fromIndex]!, { key });
+        expect(tabChanges).toEqual([expectedTab]);
+
+        // SvelteKit blurs the active element while navigation is pending, then
+        // updates the tab prop after the async goto/ontabchange resolves.
+        before[fromIndex]!.blur();
+        await flush();
+        expect(document.activeElement).not.toBe(getTabs()[expectedIndex]);
+        expect(resolveNavigation).not.toBeNull();
+        resolveNavigation!();
+        resolveNavigation = null;
+
+        await view.rerender({ tab: expectedTab });
+        await flush();
+        expect(document.activeElement).toBe(getTabs()[expectedIndex]);
+        expect(getTabs()[expectedIndex]!.tabIndex).toBe(0);
+      };
+
+      await move('ArrowRight', 0, 'types', 1);
+      await move('End', 1, 'data', 4);
+      await move('Home', 4, 'general', 0);
+      await move('ArrowLeft', 0, 'data', 4);
+    } finally {
+      view.unmount();
+      target.remove();
     }
-
-    tabs[0]!.focus();
-    fireEvent.keyDown(tabs[0]!, { key: 'ArrowRight' });
-    expect(tabChanges).toEqual(['types']);
-    expect(document.activeElement).toBe(tabs[1]);
-
-    fireEvent.keyDown(tabs[1]!, { key: 'End' });
-    expect(tabChanges).toEqual(['types', 'data']);
-    expect(document.activeElement).toBe(tabs[4]);
-
-    fireEvent.keyDown(tabs[4]!, { key: 'Home' });
-    expect(tabChanges).toEqual(['types', 'data', 'general']);
-    expect(document.activeElement).toBe(tabs[0]);
-
-    fireEvent.keyDown(tabs[0]!, { key: 'ArrowLeft' });
-    expect(tabChanges).toEqual(['types', 'data', 'general', 'data']);
-    expect(document.activeElement).toBe(tabs[4]);
   });
 
   it('shows storage usage, persisted storage state and media cache limit', async () => {
