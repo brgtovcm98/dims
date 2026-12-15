@@ -161,6 +161,128 @@ describe('applyPullPage', () => {
     expect((await getSyncState(db)).last_backup_at).toBe(123);
   });
 
+  it('does not replay a pending op already preserved in schema_conflict', async () => {
+    await addNote();
+    const local = (await db.note.get('note-1'))!;
+    const pending = (await db.outbox.toArray())[0]!;
+    // Existing local DB from the old conflict-retention behavior.
+    await db.schema_conflict.put({
+      device_seq: pending.device_seq,
+      note_id: 'note-1',
+      version_id: 'basic@1',
+      payload: pending.payload,
+      reason: 'schema_changed'
+    });
+
+    const serverNote = {
+      ...local,
+      fields: { front: 'SERVER', back: 'Back' },
+      updated_at: NOW + 100,
+      server_seq: 50
+    };
+    await applyPullPage(db, page({ note: [serverNote] }));
+
+    expect((await db.note.get('note-1'))?.fields.front).toBe('SERVER');
+    expect(await db.schema_conflict.count()).toBe(1);
+  });
+
+  it('preserves the local current version when replaying a metadata-only note_type op', async () => {
+    const version = {
+      id: 'v2',
+      type_id: 'custom',
+      parent_id: 'v1',
+      definition: {
+        fields: [{ id: 'f1', name: 'Front', kind: 'markdown', required: true }],
+        sort_field_id: 'f1',
+        templates: [
+          {
+            id: 't1',
+            name: 'T',
+            mode: 'blocks',
+            front: [{ field_id: 'f1', style: 'body' }],
+            back: [{ field_id: 'f1', style: 'body' }]
+          }
+        ],
+        css: ''
+      },
+      created_at: NOW,
+      device_id: 'device-a',
+      server_seq: 1
+    };
+    const type = {
+      id: 'custom',
+      name: 'Old name',
+      current_version_id: 'v2',
+      archived_at: null,
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      device_id: 'device-a',
+      server_seq: 1
+    };
+    const v1 = { ...version, id: 'v1', parent_id: null };
+    await db.note_type.put(type);
+    await db.note_type_version.put(version);
+    await db.note_type_version.put(v1);
+    await db.outbox.put({
+      device_seq: 7,
+      kind: 'upsert',
+      entity: 'note_type',
+      entity_id: 'custom',
+      payload: {
+        id: 'custom',
+        name: 'Renamed locally',
+        archived_at: null,
+        created_at: NOW,
+        updated_at: NOW + 50,
+        deleted_at: null,
+        device_id: 'device-a',
+        version
+      },
+      client_time: NOW + 50
+    });
+    // Legacy metadata op that still carried the old pointer.
+    await db.outbox.put({
+      device_seq: 8,
+      kind: 'upsert',
+      entity: 'note_type',
+      entity_id: 'custom',
+      payload: {
+        id: 'custom',
+        name: 'Legacy rename',
+        current_version_id: 'v1',
+        archived_at: null,
+        created_at: NOW,
+        updated_at: NOW + 60,
+        deleted_at: null,
+        device_id: 'device-a',
+        version: v1
+      },
+      client_time: NOW + 60
+    });
+    await db.sync_state.put({ ...(await getSyncState(db)), next_device_seq: 9 });
+
+    await applyPullPage(
+      db,
+      page({
+        note_type: [
+          {
+            ...type,
+            name: 'Legacy rename',
+            updated_at: NOW + 60,
+            current_version_id: 'v2',
+            server_seq: 60
+          }
+        ]
+      })
+    );
+
+    expect(await db.note_type.get('custom')).toMatchObject({
+      name: 'Legacy rename',
+      current_version_id: 'v2'
+    });
+  });
+
   it('applies legacy out-of-range settings rows from a pull without throwing', async () => {
     const before = (await db.settings.get('singleton'))!;
     const legacy = {

@@ -9,7 +9,8 @@ import { applyNoteVersionLocally } from '../write/actions/version.js';
 import { customCardId } from '../../core/ids/uuidv5.js';
 import type { NoteTypeDefinition } from '../../shared/types.js';
 import { pushOutbox, reconcileServerCardIds } from './push.js';
-import type { PushResponse, SyncTransport } from './protocol.js';
+import { applyPullPage } from './pull.js';
+import type { PullPage, PushResponse, SyncTransport } from './protocol.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -178,34 +179,26 @@ describe('pushOutbox', () => {
     });
   });
 
-  it('moves a version-conflict note into schema_conflict', async () => {
-    await upsertDeckLocally(store, {
-      id: 'deck-new',
-      groupName: 'Group',
-      name: 'English',
+  it('stores the conflict payload, removes the outbox op and preserves pulled server rows', async () => {
+    await saveNoteLocally(store, {
+      id: 'note-1',
+      deckId: 'deck-1',
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'LOCAL', back: 'Back' },
       now: NOW
     });
-    // Reuse the deck op as a stand-in for a rejected note payload.
-    const op = (await db.outbox.toArray())[0];
-    await db.outbox.delete(op.device_seq);
-    await db.outbox.put({
-      device_seq: 1,
-      kind: 'upsert',
-      entity: 'note',
-      entity_id: 'note-1',
-      payload: { id: 'note-1', version_id: 'basic@1' },
-      client_time: NOW
-    });
+    const op = (await db.outbox.toArray())[0]!;
 
     const transport = transportReturning({});
     transport.push = async (request) => ({
       status: 200,
       body: {
-        applied_through: 1,
+        applied_through: request.ops[0]!.device_seq,
         server_time: NOW,
         results: [
           {
-            device_seq: request.ops[0].device_seq,
+            device_seq: request.ops[0]!.device_seq,
             status: 'rejected',
             reason: 'schema_changed'
           }
@@ -215,15 +208,34 @@ describe('pushOutbox', () => {
 
     const outcome = await pushOutbox(db, transport, () => NOW);
     expect(outcome.conflicts).toBe(1);
-    expect(outcome.ackSeq).toBe(0);
-    expect(await db.schema_conflict.get(1)).toMatchObject({
+    expect(outcome.ackSeq).toBe(op.device_seq);
+    expect(await db.schema_conflict.get(op.device_seq)).toMatchObject({
       note_id: 'note-1',
       version_id: 'basic@1',
-      reason: 'schema_changed'
+      reason: 'schema_changed',
+      payload: expect.objectContaining({ fields: { front: 'LOCAL', back: 'Back' } })
     });
-    // F 5절: the original outbox op is preserved for conflict recovery.
-    expect(await db.outbox.count()).toBe(1);
-    expect((await db.outbox.get(1))?.entity_id).toBe('note-1');
+    expect(await db.outbox.count()).toBe(0);
+
+    const local = (await db.note.get('note-1'))!;
+    const serverNote = {
+      ...local,
+      fields: { front: 'SERVER', back: 'Back' },
+      updated_at: NOW + 100,
+      server_seq: 50
+    };
+    const pullPage: PullPage = {
+      epoch: 'epoch-1',
+      last_backup_at: 123,
+      server_time: NOW + 200,
+      next_since: 50,
+      has_more: false,
+      rows: { note: [serverNote] }
+    };
+    await applyPullPage(db, pullPage);
+    expect((await db.note.get('note-1'))?.fields.front).toBe('SERVER');
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.schema_conflict.count()).toBe(1);
   });
 
   it('deletes non-conflict rejections from the outbox', async () => {

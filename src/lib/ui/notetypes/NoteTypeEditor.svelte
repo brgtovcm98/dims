@@ -339,7 +339,7 @@
       }
       busy = true;
       try {
-        const now = Date.now();
+        const now = store.now();
         const createdId = uuidv7(now);
         const versionId = uuidv7(now);
         await saveNoteTypeLocally(store, {

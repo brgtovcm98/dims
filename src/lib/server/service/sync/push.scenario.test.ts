@@ -8,6 +8,7 @@ import {
   device,
   note,
   noteTag,
+  noteType,
   noteTypeVersion,
   reviewLog,
   reviewUndo,
@@ -600,6 +601,52 @@ describe('sync push scenarios (F 8절, server side)', () => {
     ]);
     expect(conflict.results[0].status).toBe('rejected');
     expect(conflict.results[0].reason).toBe('version_conflict');
+  });
+
+  it('keeps the newer current version when an older-state device renames a note type', async () => {
+    const db = setup();
+    await push(db, 'device-1', [noteTypeOp(nextSeq(), { versionId: 'version-1' })]);
+    const v2 = await push(db, 'device-1', [
+      noteTypeOp(nextSeq(), {
+        versionId: 'version-2',
+        parentId: 'version-1',
+        fieldName: '버전 2',
+        updatedAt: SYNC_NOW + 1_000
+      })
+    ]);
+    expect(v2.results[0].status).toBe('applied');
+
+    // Device B still knows v1 and renames later; metadata LWW applies, but the
+    // pointer must stay at v2 (F 5절).
+    const staleRename = noteTypeOp(nextSeq(), {
+      versionId: 'version-1',
+      updatedAt: SYNC_NOW + 2_000
+    });
+    (staleRename.payload as Record<string, unknown>).name = 'B renamed';
+    delete (staleRename.payload as Record<string, unknown>).current_version_id;
+    const renameResponse = await push(db, 'device-2', [staleRename]);
+    expect(renameResponse.results[0].status).toBe('applied');
+    let row = db.db.select().from(noteType).where(eq(noteType.id, 'custom-1')).get();
+    expect(row).toMatchObject({
+      name: 'B renamed',
+      currentVersionId: 'version-2',
+      updatedAt: SYNC_NOW + 2_000
+    });
+
+    // A legacy queued metadata op that still carries the old pointer is safe too.
+    const legacyRename = noteTypeOp(nextSeq(), {
+      versionId: 'version-1',
+      updatedAt: SYNC_NOW + 3_000
+    });
+    (legacyRename.payload as Record<string, unknown>).name = 'Legacy rename';
+    const legacyResponse = await push(db, 'device-2', [legacyRename]);
+    expect(legacyResponse.results[0].status).toBe('applied');
+    row = db.db.select().from(noteType).where(eq(noteType.id, 'custom-1')).get();
+    expect(row).toMatchObject({
+      name: 'Legacy rename',
+      currentVersionId: 'version-2',
+      updatedAt: SYNC_NOW + 3_000
+    });
   });
 
   it('applies a new note_type version and a note using it in the same push batch', async () => {

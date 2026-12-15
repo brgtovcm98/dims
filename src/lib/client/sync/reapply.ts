@@ -12,6 +12,12 @@ import { toReviewLogRecord, toStudyCard, toStudySettings } from '../db/mappers.j
 import type { OutboxRow } from '../db/tables.js';
 
 export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<void> {
+  // A version-conflict op was already moved to the recovery table; never
+  // replay its stale payload over fresher server rows (F 5절).
+  if ((await db.schema_conflict.get(op.device_seq)) !== undefined) {
+    return;
+  }
+
   const payload = op.payload;
 
   if (op.kind === 'delete') {
@@ -29,7 +35,26 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
       const { version, ...type } = payload as Record<string, unknown> & {
         version?: Record<string, unknown>;
       };
-      await db.note_type.put(type as never);
+      const existingType = await db.note_type.get(op.entity_id);
+      const payloadPointer =
+        typeof type.current_version_id === 'string' ? type.current_version_id : undefined;
+      let nextPointer = payloadPointer ?? existingType?.current_version_id;
+      if (
+        existingType &&
+        payloadPointer !== undefined &&
+        existingType.current_version_id !== payloadPointer &&
+        (await isAncestorVersion(db, payloadPointer, existingType.current_version_id))
+      ) {
+        // Legacy metadata-only ops may still carry the old pointer; a stale
+        // rename must not roll back the newer local current version.
+        nextPointer = existingType.current_version_id;
+      }
+      const nextType = {
+        ...(existingType ?? {}),
+        ...type,
+        ...(nextPointer === undefined ? {} : { current_version_id: nextPointer })
+      };
+      await db.note_type.put(nextType as never);
       if (version) await db.note_type_version.put(version as never);
       return;
     }
@@ -176,6 +201,22 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
       if (buried) await db.card.put({ ...buried, buried_until: null, updated_at: op.client_time });
     }
   }
+}
+
+async function isAncestorVersion(
+  db: DimsDB,
+  ancestorId: string,
+  descendantId: string
+): Promise<boolean> {
+  const seen = new Set<string>();
+  let cursor: string | null = descendantId;
+  while (cursor !== null && !seen.has(cursor)) {
+    if (cursor === ancestorId) return true;
+    seen.add(cursor);
+    const row = await db.note_type_version.get(cursor);
+    cursor = (row?.parent_id ?? null) as string | null;
+  }
+  return false;
 }
 
 function tableKey(
