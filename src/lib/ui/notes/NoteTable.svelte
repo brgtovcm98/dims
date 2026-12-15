@@ -223,7 +223,7 @@
   .chip {
     display: inline-block;
     margin: 2px 4px 2px 0;
-    padding: 2px 8px;
+    padding: 2px var(--dims-space-1);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-soft);
     color: var(--dims-ink);
@@ -303,7 +303,7 @@
   .actions {
     width: 44px;
     padding-left: 4px;
-    padding-right: 8px;
+    padding-right: var(--dims-space-1);
     text-align: right;
   }
 
@@ -349,7 +349,7 @@
 
   .row-menu-pop button {
     min-height: 34px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 0;
     border-radius: var(--dims-radius-sm);
     background: transparent;
@@ -375,7 +375,7 @@
   }
 
   .empty {
-    padding: 32px 12px;
+    padding: var(--dims-space-4) 12px;
     text-align: center;
     color: var(--dims-ink-muted);
   }

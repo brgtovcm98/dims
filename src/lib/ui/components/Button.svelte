@@ -84,7 +84,7 @@
 
   .danger {
     background: var(--dims-danger);
-    color: #fff;
+    color: var(--dims-on-danger);
   }
 
   .reject {

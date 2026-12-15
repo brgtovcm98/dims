@@ -1181,7 +1181,7 @@
 
   .back {
     min-height: 36px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);
@@ -1359,7 +1359,7 @@
     width: 100%;
     max-width: 1056px;
     margin: 0 auto;
-    padding: 42px 60px 32px;
+    padding: 42px 60px var(--dims-space-4);
     gap: var(--dims-space-3);
   }
 

@@ -115,7 +115,7 @@
   @media (max-width: 767px) {
     .rating {
       min-height: 64px;
-      padding: 8px 4px;
+      padding: var(--dims-space-1) 4px;
     }
   }
 
@@ -145,7 +145,7 @@
     .rating {
       min-height: 74px;
       width: 101px;
-      padding: 8px 4px;
+      padding: var(--dims-space-1) 4px;
     }
   }
 </style>

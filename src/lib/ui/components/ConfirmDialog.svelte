@@ -133,7 +133,7 @@
     display: grid;
     place-items: center;
     padding: var(--dims-space-2);
-    background: rgb(11 11 12 / 48%);
+    background: var(--dims-scrim);
   }
 
   .dialog {
@@ -169,7 +169,7 @@
 
   .wide .head {
     align-items: center;
-    padding: 24px 24px 0 32px;
+    padding: var(--dims-space-3) var(--dims-space-3) 0 var(--dims-space-4);
   }
 
   .wide .head h2 {
@@ -202,7 +202,7 @@
   }
 
   .wide .body {
-    padding: var(--dims-space-2) 32px 24px;
+    padding: var(--dims-space-2) var(--dims-space-4) var(--dims-space-3);
     gap: var(--dims-space-3);
   }
 
@@ -212,7 +212,7 @@
   }
 
   .wide .chip-row {
-    padding: 24px 24px 0 32px;
+    padding: var(--dims-space-3) var(--dims-space-3) 0 var(--dims-space-4);
   }
 
   .chip {
@@ -245,7 +245,7 @@
 
   .wide .actions {
     margin-top: 0;
-    padding: 20px 32px;
+    padding: 20px var(--dims-space-4);
     border-top: 1px solid var(--dims-line);
   }
 

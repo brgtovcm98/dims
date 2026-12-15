@@ -422,7 +422,7 @@
     width: 100%;
     max-width: 1056px;
     margin: 0 auto;
-    padding: 42px 60px 32px;
+    padding: 42px 60px var(--dims-space-4);
     display: grid;
     gap: var(--dims-space-3);
     min-width: 0;
@@ -593,7 +593,7 @@
   }
 
   .pill {
-    padding: 2px 8px;
+    padding: 2px var(--dims-space-1);
     border-radius: 999px;
     background: var(--dims-active);
     font-size: var(--dims-text-xs);
@@ -904,7 +904,7 @@
       grid-column: 2;
       grid-row: 1 / span 2;
       min-height: 32px;
-      padding: 0 8px;
+      padding: 0 var(--dims-space-1);
       font-size: var(--dims-text-xs);
     }
 
