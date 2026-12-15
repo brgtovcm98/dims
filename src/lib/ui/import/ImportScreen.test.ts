@@ -156,11 +156,11 @@ function clickButton(target: HTMLElement, label: string): void {
 async function clickRunWhenReady(target: HTMLElement): Promise<void> {
   await waitFor(() => {
     const button = [...target.querySelectorAll('button')].find(
-      (item) => item.textContent?.trim() === '실행'
+      (item) => item.textContent?.trim() === '임포트 실행'
     ) as HTMLButtonElement | undefined;
     return button !== undefined && !button.disabled;
   });
-  clickButton(target, '실행');
+  clickButton(target, '임포트 실행');
 }
 
 async function seedOnlyUnsyncedType(): Promise<void> {
@@ -229,7 +229,7 @@ afterEach(async () => {
 });
 
 describe('P06 import screen', () => {
-  it('runs the 4-step flow with fake fetch, CardView preview and error CSV link', async () => {
+  it('runs the 4-step flow with fake fetch, escaped preview table and error CSV link', async () => {
     const { api, calls } = apiWith((call) => {
       if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
         return jsonResponse(201, uploadBody);
@@ -246,21 +246,24 @@ describe('P06 import screen', () => {
     });
 
     pickFile(target, new File(['front,back\napple,사과'], 'words.csv', { type: 'text/csv' }));
-    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
 
     const uploadUrl = new URL(calls[0]!.url, 'http://localhost');
     expect(uploadUrl.searchParams.get('filename')).toBe('words.csv');
     expect(uploadUrl.searchParams.get('delimiter')).toBe('auto');
     expect(uploadUrl.searchParams.get('has_header')).toBe('1');
     expect(target.textContent).toContain('words.csv');
+    expect(target.textContent).toContain('2행 · UTF-8');
     expect(target.textContent?.match(/자동 매핑/g)?.length).toBeGreaterThanOrEqual(2);
-    expect((getByLabelText(target, '대상 노트 유형') as HTMLSelectElement).value).toBe('basic');
-    expect((getByLabelText(target, '대상 버전') as HTMLSelectElement).value).toBe('basic@1');
-    expect((getByLabelText(target, '대상 덱') as HTMLSelectElement).value).toBe('deck-1');
+    expect((getByLabelText(target, '노트 유형') as HTMLSelectElement).value).toBe('basic');
+    expect(target.textContent).toContain('현재 버전 v1');
+    expect(target.querySelector('select[aria-label="대상 버전"]')).toBeNull();
+    expect((getByLabelText(target, '덱') as HTMLSelectElement).value).toBe('deck-1');
+    expect((getByLabelText(target, '중복 처리') as HTMLSelectElement).value).toBe('skip');
 
     clickButton(target, '미리보기');
-    await waitFor(() => (target.textContent ?? '').includes('처음 2행 렌더링'));
-    await waitFor(() => target.querySelectorAll('.card-host').length >= 2);
+    await waitFor(() => (target.textContent ?? '').includes('노트 미리보기'));
+    await waitFor(() => target.querySelectorAll('tr.preview-row').length === 2);
 
     const previewCall = calls.find((call) => call.url.endsWith('/preview'));
     expect(previewCall).toBeDefined();
@@ -273,26 +276,39 @@ describe('P06 import screen', () => {
       duplicate: 'skip',
       tags: []
     });
-    expect(target.textContent).toContain('추가 노트');
-    expect(target.textContent).toContain('오류 행 (1)');
-    expect(target.textContent).toContain('뒷면: required');
+    expect(target.textContent).toContain('전체 행');
+    expect(target.textContent).toContain('추가 예정');
+    expect(target.textContent).toContain('중복 건너뜀');
+    expect(target.textContent).toContain('카드 1장');
+    expect(target.textContent).toContain('중복 및 오류 행을 제외하고 노트 1개를 추가합니다.');
 
-    const hosts = [...target.querySelectorAll<HTMLElement>('.card-host')];
-    expect(hosts.some((host) => (host.textContent ?? '').includes('apple'))).toBe(true);
-    expect(hosts.some((host) => (host.textContent ?? '').includes('사과'))).toBe(true);
-    const frontHost = hosts.find((host) => host.getAttribute('data-card-face') === 'front');
-    expect(frontHost?.innerHTML).toContain('<strong>apple</strong>');
+    const previewRows = [...target.querySelectorAll<HTMLTableRowElement>('tr.preview-row')];
+    expect(target.querySelectorAll('.card-host')).toHaveLength(0);
+    expect(previewRows[0]?.textContent).toContain('**apple**');
+    expect(previewRows[0]?.textContent).toContain('사과');
+    expect(previewRows[0]?.textContent).toContain('fruit');
+    expect(previewRows[0]?.textContent).toContain('추가');
+    expect(previewRows[1]?.classList.contains('error-row')).toBe(true);
+    expect(previewRows[1]?.textContent).toContain('오류 · 뒷면 누락');
+    expect(previewRows[1]?.textContent).toContain('비어 있음');
 
     await clickRunWhenReady(target);
     const runButton = [...target.querySelectorAll('button')].find(
-      (button) => button.textContent?.trim() === '실행'
+      (button) => button.textContent?.trim() === '임포트 실행'
     );
     if (runButton) fireEvent.click(runButton);
-    await waitFor(() => (target.textContent ?? '').includes('임포트 결과'));
+    await waitFor(() => (target.textContent ?? '').includes('노트 1개를 추가했습니다'));
 
     expect(calls.filter((call) => call.url.endsWith('/run'))).toHaveLength(1);
-    expect(target.textContent).toContain('추가한 노트');
+    expect(target.textContent).toContain('추가 완료');
+    expect(target.textContent).toContain('카드 1장');
+    const errorCard = target.querySelector<HTMLElement>('.error-result-card');
+    expect(errorCard).not.toBeNull();
+    expect(errorCard?.textContent).toContain('오류 1행');
+    expect(errorCard?.textContent).toContain('파일 3행');
+    expect(errorCard?.textContent).toContain('뒷면에 값이 없습니다.');
     const download = target.querySelector<HTMLAnchorElement>('a.download-link');
+    expect(download?.textContent?.trim()).toBe('오류 행 CSV 다운로드');
     expect(download?.getAttribute('href')).toBe('/api/v1/imports/job-1/errors.csv');
     expect(download?.getAttribute('download')).toBe('import-errors-job-1.csv');
     const resultButtons = [...target.querySelectorAll('button')].map((button) =>
@@ -300,9 +316,155 @@ describe('P06 import screen', () => {
     );
     expect(resultButtons).not.toContain('설정으로 돌아가기');
     expect(resultButtons).not.toContain('미리보기');
+    expect(resultButtons).toContain('다른 파일 가져오기');
+    expect(resultButtons).toContain('노트 목록으로');
 
     clickButton(target, '노트 목록으로');
     await waitFor(() => navigated.includes('notes'));
+  });
+
+  it('shows the 4-step progress stepper with completed checks and current step', async () => {
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url.endsWith('/preview')) return jsonResponse(200, previewBody);
+      if (call.url.endsWith('/run')) return jsonResponse(200, runBody);
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    const stepItems = () => [...target.querySelectorAll<HTMLLIElement>('ol.steps li')];
+    expect(stepItems().map((item) => item.textContent?.trim())).toEqual([
+      '1 파일 선택',
+      '2 설정',
+      '3 미리보기',
+      '4 결과'
+    ]);
+    expect(stepItems()[0]?.getAttribute('aria-current')).toBe('step');
+    expect(stepItems()[0]?.querySelector('.step-marker')?.textContent?.trim()).toBe('1');
+    expect(stepItems()[0]?.querySelector('.step-marker svg')).toBeNull();
+
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
+    expect(stepItems()[0]?.classList.contains('done')).toBe(true);
+    expect(stepItems()[0]?.querySelector('.step-marker svg')).not.toBeNull();
+    expect(stepItems()[0]?.getAttribute('aria-current')).toBeNull();
+    expect(stepItems()[1]?.getAttribute('aria-current')).toBe('step');
+    expect(stepItems()[1]?.querySelector('.step-marker')?.textContent?.trim()).toBe('2');
+
+    clickButton(target, '미리보기');
+    await waitFor(() => (target.textContent ?? '').includes('노트 미리보기'));
+    expect(stepItems()[0]?.classList.contains('done')).toBe(true);
+    expect(stepItems()[1]?.classList.contains('done')).toBe(true);
+    expect(stepItems()[2]?.getAttribute('aria-current')).toBe('step');
+
+    await clickRunWhenReady(target);
+    await waitFor(() => (target.textContent ?? '').includes('노트 1개를 추가했습니다'));
+    expect(stepItems()[0]?.classList.contains('done')).toBe(true);
+    expect(stepItems()[1]?.classList.contains('done')).toBe(true);
+    expect(stepItems()[2]?.classList.contains('done')).toBe(true);
+    expect(stepItems()[3]?.getAttribute('aria-current')).toBe('step');
+  });
+
+  it('highlights error rows in the preview table and renders values as escaped text', async () => {
+    const escaped = '<img src=x onerror="alert(1)">';
+    const escapedPreview: PreviewResult = {
+      ...previewBody,
+      rows: [
+        {
+          ...previewBody.rows[0]!,
+          fields: { front: escaped, back: '사과' }
+        },
+        previewBody.rows[1]!
+      ]
+    };
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url.endsWith('/preview')) return jsonResponse(200, escapedPreview);
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
+    clickButton(target, '미리보기');
+    await waitFor(() => (target.textContent ?? '').includes('노트 미리보기'));
+    await waitFor(() => target.querySelectorAll('tr.preview-row').length === 2);
+
+    const table = target.querySelector<HTMLTableElement>('.preview-table');
+    expect(table).not.toBeNull();
+    expect(table?.querySelector('img')).toBeNull();
+    expect(table?.textContent).toContain(escaped);
+    const errorRows = [...target.querySelectorAll<HTMLTableRowElement>('tr.preview-row.error-row')];
+    expect(errorRows).toHaveLength(1);
+    expect(errorRows[0]?.textContent).toContain('3');
+    expect(errorRows[0]?.textContent).toContain('오류 · 뒷면 누락');
+    expect(errorRows[0]?.querySelector('.empty-value')?.textContent).toBe('비어 있음');
+    expect(errorRows[0]?.querySelector('.status-with-dot.error .status-dot')).not.toBeNull();
+  });
+
+  it('omits the result error card and CSV link when there are no errors', async () => {
+    const cleanPreview: PreviewResult = {
+      ...previewBody,
+      rows: [previewBody.rows[0]!],
+      totals: { notes_to_add: 1, cards_to_create: 1, skipped: 0, errors: 0, warnings: 0 }
+    };
+    const cleanRun: RunResult = {
+      ...runBody,
+      summary: { notes_added: 1, cards_created: 1, skipped: 0, errors: 0 },
+      error_count: 0
+    };
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url.endsWith('/preview')) return jsonResponse(200, cleanPreview);
+      if (call.url.endsWith('/run')) return jsonResponse(200, cleanRun);
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
+    clickButton(target, '미리보기');
+    await waitFor(() => (target.textContent ?? '').includes('노트 미리보기'));
+    await clickRunWhenReady(target);
+    await waitFor(() => (target.textContent ?? '').includes('노트 1개를 추가했습니다'));
+
+    expect(target.querySelector('.error-result-card')).toBeNull();
+    expect(target.querySelector('a.download-link')).toBeNull();
+    expect(target.textContent).not.toContain('오류 행 CSV 다운로드');
+    expect(target.textContent).toContain('추가 완료');
+    expect(target.textContent).toContain('카드 1장');
+  });
+
+  it('returns to the file step from the result with 다른 파일 가져오기', async () => {
+    const { api, calls } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url.endsWith('/preview')) return jsonResponse(200, previewBody);
+      if (call.url.endsWith('/run')) return jsonResponse(200, runBody);
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
+    clickButton(target, '미리보기');
+    await waitFor(() => (target.textContent ?? '').includes('노트 미리보기'));
+    await clickRunWhenReady(target);
+    await waitFor(() => (target.textContent ?? '').includes('노트 1개를 추가했습니다'));
+
+    clickButton(target, '다른 파일 가져오기');
+    await waitFor(() => (target.textContent ?? '').includes('파일 형식 예시'));
+    expect(target.textContent).not.toContain('노트 1개를 추가했습니다');
+    expect(target.querySelector('ol.steps li')?.getAttribute('aria-current')).toBe('step');
+    expect(target.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(false);
+    expect(target.querySelector('.file-chip')).toBeNull();
+
+    pickFile(target, new File(['front,back\nc,d'], 'again.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
+    expect(calls.filter((call) => call.url.startsWith('/api/v1/imports?'))).toHaveLength(2);
   });
 
   it('refreshes columns and samples through preview (same job) when delimiter/header changes', async () => {
@@ -346,7 +508,7 @@ describe('P06 import screen', () => {
       target,
       new File(['front\tback\ttag\nA\tB\tx y'], 'words.tsv', { type: 'text/tab-separated-values' })
     );
-    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
 
     const delimiter = getByLabelText(target, '구분자') as HTMLSelectElement;
     fireEvent.change(delimiter, { target: { value: 'tab' } });
@@ -412,7 +574,7 @@ describe('P06 import screen', () => {
       target,
       new File(['front\tback\ttag\nA\tB\tx y'], 'words.tsv', { type: 'text/tab-separated-values' })
     );
-    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
     fireEvent.change(getByLabelText(target, '구분자'), { target: { value: 'tab' } });
     await waitFor(() => target.querySelectorAll('.mapping-row').length === 3);
 
@@ -486,16 +648,15 @@ describe('P06 import screen', () => {
     });
     const target = mountScreen(api);
     pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
-    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
 
-    const typeSelect = getByLabelText(target, '대상 노트 유형') as HTMLSelectElement;
+    const typeSelect = getByLabelText(target, '노트 유형') as HTMLSelectElement;
     expect(typeSelect.value).toBe('basic');
     fireEvent.change(typeSelect, { target: { value: 'custom-type' } });
     await flush();
-    const versionSelect = getByLabelText(target, '대상 버전') as HTMLSelectElement;
-    expect(versionSelect.value).toBe('v2');
-    expect([...versionSelect.options].map((option) => option.value)).toEqual(['v2']);
-    expect(versionSelect.options[0]?.textContent).toContain('v2 (현재)');
+    expect(target.textContent).toContain('현재 버전 v2');
+    expect(target.textContent).not.toContain('대상 버전');
+    expect(target.querySelector('select[aria-label="대상 버전"]')).toBeNull();
   });
 
   it('blocks duplicate and missing required mappings in the settings step', async () => {
@@ -507,7 +668,7 @@ describe('P06 import screen', () => {
     });
     const target = mountScreen(api);
     pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
-    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
 
     const previewButton = getByRole(target, 'button', { name: '미리보기' }) as HTMLButtonElement;
     expect(previewButton.disabled).toBe(false);
@@ -593,15 +754,16 @@ describe('P06 import screen', () => {
     });
     const target = mountScreen(api);
     pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
-    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
     clickButton(target, '미리보기');
-    await waitFor(() => (target.textContent ?? '').includes('처음 2행 렌더링'));
+    await waitFor(() => (target.textContent ?? '').includes('노트 미리보기'));
+    await waitFor(() => (target.textContent ?? '').includes('노트 미리보기'));
     await clickRunWhenReady(target);
     await waitFor(() => (target.textContent ?? '').includes('버전이 변경되었습니다'));
 
     expect(target.textContent).toContain('다시 매핑하고 미리보기를 받아 주세요');
     expect(target.textContent).toContain('열 매핑');
-    expect(target.textContent).not.toContain('처음 2행 렌더링');
+    expect(target.textContent).not.toContain('노트 미리보기');
     expect(calls.filter((call) => call.url.endsWith('/run'))).toHaveLength(1);
   });
 
@@ -615,7 +777,7 @@ describe('P06 import screen', () => {
     pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
     await waitFor(() => (target.textContent ?? '').includes('동기화된 노트 유형이 없습니다'));
     expect(target.textContent).toContain('지금 동기화');
-    const typeSelect = getByLabelText(target, '대상 노트 유형') as HTMLSelectElement;
+    const typeSelect = getByLabelText(target, '노트 유형') as HTMLSelectElement;
     expect(typeSelect.options[0]?.disabled).toBe(true);
     expect((getByRole(target, 'button', { name: '미리보기' }) as HTMLButtonElement).disabled).toBe(
       true
@@ -640,7 +802,7 @@ describe('P06 import screen', () => {
     });
     const target = mountScreen(api);
     pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
-    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
     clickButton(target, '미리보기');
     await waitFor(() => (target.textContent ?? '').includes('대상 덱을 찾을 수 없습니다'));
 
@@ -666,7 +828,7 @@ describe('P06 import screen', () => {
     });
     const target = mountScreen(api);
     pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
-    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
     clickButton(target, '미리보기');
     await waitFor(() => (target.textContent ?? '').includes('이미 실행을 마친 임포트 작업'));
 
@@ -713,11 +875,11 @@ describe('P06 import screen', () => {
       notify: (message) => notices.push(message)
     });
     pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
-    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
     clickButton(target, '미리보기');
-    await waitFor(() => (target.textContent ?? '').includes('처음 2행 렌더링'));
+    await waitFor(() => (target.textContent ?? '').includes('노트 미리보기'));
     await clickRunWhenReady(target);
-    await waitFor(() => (target.textContent ?? '').includes('임포트 결과'));
+    await waitFor(() => (target.textContent ?? '').includes('노트 1개를 추가했습니다'));
     clickButton(target, '노트 목록으로');
     await waitFor(() => navigated.includes('notes'));
 
