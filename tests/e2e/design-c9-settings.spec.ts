@@ -65,7 +65,9 @@ test('P07 D05 reset shows the pending-changes warning variant', async ({ context
   await expect(dialog).toBeHidden();
 });
 
-test('P07 data tab avoids internal milestone names', async ({ context }) => {
+test('P07 data tab connects ops status and avoids internal milestone names', async ({
+  context
+}) => {
   const page = await openWithSession(context, { path: '/settings?tab=data' });
   await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeVisible({
     timeout: 20_000
@@ -73,6 +75,13 @@ test('P07 data tab avoids internal milestone names', async ({ context }) => {
   const data = page.getByRole('tab', { name: '데이터·백업' });
   await expect(data).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: '백업·내보내기', exact: true })).toBeVisible();
-  await expect(page.getByText('백업·내보내기는 준비 중입니다.')).toBeVisible();
+  await expect(page.getByText('마지막 백업', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('백업 기록 없음')).toBeVisible();
+  await expect(page.getByRole('link', { name: '전체 JSON 내보내기' })).toBeVisible();
+  await expect(page.getByText('서버 복구 절차')).toBeVisible();
+  const exportResponse = await page.request.get('/api/v1/export');
+  expect(exportResponse.status()).toBe(200);
+  expect(exportResponse.headers()['content-disposition']).toContain('dims-export.json');
   await expect(page.locator('main')).not.toContainText(/M4|M6/);
+  await expect(page.locator('main')).not.toContainText('준비 중');
 });

@@ -9,6 +9,7 @@ import { defaultSettingsRow } from '#lib/client/db/mappers.js';
 import { settingsPayloadSchema } from '#lib/shared/schema/sync.js';
 import { getRuntime } from '../runtime.js';
 import { app } from '../state/app.svelte.js';
+import { installGuide } from '../state/pwa.svelte.js';
 import SettingsScreen from './SettingsScreen.svelte';
 import type { SettingsTab } from './model.js';
 
@@ -881,12 +882,43 @@ describe('P07 settings screen (H P07)', () => {
     expect(currentDialog()).not.toBeNull();
   });
 
-  it('uses user-facing data tab wording without internal milestone labels', async () => {
+  it('connects the data tab to ops status read-only without internal milestone labels', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === '/api/v1/ops/status') {
+          return new Response(
+            JSON.stringify({
+              last_backup_at: null,
+              last_backup_size_bytes: null,
+              last_backup_attempt_at: NOW,
+              last_backup_error_at: null,
+              last_purge_at: NOW,
+              last_purge_error_at: null,
+              usage_bytes: { db: 1024, media: 2048, backups: 4096 }
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ devices: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      })
+    );
     const target = mountScreen('data');
-    await waitFor(() => (target.textContent ?? '').includes('CSV/TSV 임포트'));
+    await waitFor(() => (target.textContent ?? '').includes('백업 기록 없음'));
     const onlineText = target.textContent ?? '';
-    expect(onlineText).toContain('백업·내보내기는 준비 중입니다.');
-    expect(onlineText).toContain('준비 중');
+    expect(onlineText).toContain('CSV/TSV 임포트');
+    expect(onlineText).toContain('백업·내보내기');
+    expect(onlineText).toContain('백업을 확인하세요');
+    expect(onlineText).toContain('아직 백업 기록이 없습니다.');
+    expect(onlineText).toContain('1KB');
+    expect(onlineText).toContain('2KB');
+    expect(onlineText).toContain('4KB');
+    expect(onlineText).toContain('전체 JSON 내보내기');
+    expect(onlineText).toContain('서버 복구 절차');
+    expect(onlineText).not.toContain('준비 중');
     expect(onlineText).not.toMatch(/M4|M6/);
 
     app.online = false;
@@ -897,5 +929,83 @@ describe('P07 settings screen (H P07)', () => {
     expect(offlineText).toContain('CSV/TSV 임포트는 인터넷 연결 시 사용할 수 있습니다.');
     expect(offlineText).not.toMatch(/M4|M6/);
     expect(instances.length).toBe(1);
+  });
+
+  it('shows D09 install guide and requests persistent storage when supported', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ devices: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      )
+    );
+    const originalStorage = Object.getOwnPropertyDescriptor(navigator, 'storage');
+    const persist = vi.fn(async () => true);
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: {
+        estimate: async () => ({ usage: 1024, quota: 2048 }),
+        persisted: async () => false,
+        persist
+      }
+    });
+    try {
+      const target = mountScreen('devices');
+      await waitFor(() => (target.textContent ?? '').includes('지속 저장 미요청'));
+      expect(target.querySelector('#install-guide')).not.toBeNull();
+      expect(target.textContent).toContain('앱 설치');
+      fireEvent.click(getByRole(target, 'button', { name: '지속 저장 요청' }));
+      await waitFor(() => (target.textContent ?? '').includes('지속 저장을 허용했습니다.'));
+      expect(persist).toHaveBeenCalledTimes(1);
+      expect(target.textContent).toContain('지속 저장 사용 중');
+    } finally {
+      if (originalStorage) {
+        Object.defineProperty(navigator, 'storage', originalStorage);
+      } else {
+        Reflect.deleteProperty(navigator, 'storage');
+      }
+    }
+  });
+
+  it('shows the iPhone/iPad share-to-home-screen guidance in D09 on iOS', async () => {
+    installGuide.platform = 'ios';
+    installGuide.standalone = false;
+    try {
+      const target = mountScreen('devices');
+      await waitFor(() => (target.textContent ?? '').includes('iPhone · iPad'));
+      const card = target.querySelector('#install-guide');
+      expect(card?.textContent).toContain('Safari의 공유 버튼');
+      expect(card?.textContent).toContain('홈 화면에 추가');
+      expect(card?.textContent).not.toContain('지속 저장 요청');
+    } finally {
+      installGuide.reset();
+    }
+  });
+
+  it('omits the persist request quietly when storage.persist is unsupported', async () => {
+    const originalStorage = Object.getOwnPropertyDescriptor(navigator, 'storage');
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: {
+        estimate: async () => ({ usage: 1024, quota: 2048 }),
+        persisted: async () => false
+      }
+    });
+    try {
+      const target = mountScreen('devices');
+      await waitFor(() => (target.textContent ?? '').includes('지속 저장 미요청'));
+      expect(target.querySelector('#install-guide')).not.toBeNull();
+      expect(target.querySelector('#install-guide button')).toBeNull();
+      expect(target.textContent).not.toContain('지속 저장 요청');
+    } finally {
+      if (originalStorage) {
+        Object.defineProperty(navigator, 'storage', originalStorage);
+      } else {
+        Reflect.deleteProperty(navigator, 'storage');
+      }
+    }
   });
 });

@@ -15,6 +15,7 @@ import {
 import { settingsNeedsNormalization } from '#lib/shared/settings.js';
 import { getRuntime } from '../runtime.js';
 import { app } from '../state/app.svelte.js';
+import { isPersistSupported, persistResultMessage, requestPersistentStorage } from '../pwa.js';
 import {
   createHttpDevicesApi,
   type DevicesApi,
@@ -69,6 +70,9 @@ export class SettingsState {
   storageUsageBytes = $state<number | null>(null);
   storageQuotaBytes = $state<number | null>(null);
   persistedStorage = $state<PersistedStorageState>('unknown');
+  persistSupported = $state(false);
+  persistRequesting = $state(false);
+  persistNotice = $state('');
   clockOffsetMs = $state(0);
   lastSyncedAt = $state<number | null>(null);
   countMismatch = $state<SyncStatus['countMismatch']>(null);
@@ -182,6 +186,7 @@ export class SettingsState {
         this.storageQuotaBytes = null;
       }
     }
+    this.persistSupported = isPersistSupported(storage);
     if (!storage || typeof storage.persisted !== 'function') {
       this.persistedStorage = 'unsupported';
       return;
@@ -190,6 +195,24 @@ export class SettingsState {
       this.persistedStorage = (await storage.persisted()) ? 'persisted' : 'not_persisted';
     } catch {
       this.persistedStorage = 'unknown';
+    }
+  }
+
+  async requestPersist(): Promise<void> {
+    if (this.persistRequesting || !this.persistSupported) return;
+    this.persistRequesting = true;
+    try {
+      const result = await requestPersistentStorage();
+      if (result === 'unsupported') {
+        this.persistSupported = false;
+        this.persistNotice = '';
+        return;
+      }
+      if (result === 'persisted') this.persistedStorage = 'persisted';
+      else if (result === 'denied') this.persistedStorage = 'not_persisted';
+      this.persistNotice = persistResultMessage(result);
+    } finally {
+      this.persistRequesting = false;
     }
   }
 

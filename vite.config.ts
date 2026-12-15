@@ -87,6 +87,9 @@ export default defineConfig(({ command }) => {
       securityHeadersPlugin(dev),
       sveltekit({
         adapter: securityHeadersAdapter(),
+        // The service worker serves one cached shell for nested (local) paths;
+        // root-relative build asset URLs keep the shell portable (J 11절).
+        paths: { relative: false },
         csp: {
           mode: 'hash',
           directives: asCspDirectives(dev ? DEV_CSP_DIRECTIVES : BASE_CSP_DIRECTIVES)

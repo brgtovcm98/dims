@@ -14,9 +14,12 @@
   import { app } from '#lib/ui/state/app.svelte.js';
   import { deviceChange } from '#lib/ui/state/device-change.svelte.js';
   import { homeState } from '#lib/ui/state/home.svelte.js';
+  import { backupWarning } from '#lib/ui/state/backup-warning.svelte.js';
+  import { installGuide, pwaUpdate } from '#lib/ui/state/pwa.svelte.js';
   import { getRuntime } from '#lib/ui/runtime.js';
   import { detectDevice } from '#lib/ui/device.js';
   import { formatInterval } from '#lib/ui/format.js';
+  import { backupWarningMessage, updateBannerContent } from '#lib/ui/pwa.js';
   import { COMMON_BANNER_LINKS, settingsTabHref } from '#lib/ui/states.js';
   import type { Snippet } from 'svelte';
 
@@ -35,6 +38,10 @@
   const isHome = $derived(path === '/');
   const showClockSkew = $derived(mounted && !isLogin && app.status.clockSkewWarning);
   const showLimitWarning = $derived(mounted && !isLogin && isHome && homeState.limitWarning);
+  const showUpdateBanner = $derived(mounted && !isLogin && pwaUpdate.waiting);
+  const updateContent = $derived(updateBannerContent(app.status.pending, app.status.mediaPending));
+  const backupKind = $derived(backupWarning.kind);
+  const showBackupWarning = $derived(mounted && !isLogin && app.online && backupKind !== null);
   const settingsBase = $derived(resolve('/(local)/settings'));
   const showMobileHeader = $derived(showNav && phone && !isNoteTypes);
 
@@ -46,6 +53,9 @@
     mounted = true;
     updateDevice();
     app.init();
+    pwaUpdate.start();
+    installGuide.init();
+    backupWarning.start();
     if (!isLogin) {
       void getRuntime()
         .start()
@@ -74,8 +84,25 @@
   {/if}
 
   <main class="content" class:with-nav={showNav && !phone}>
-    {#if showClockSkew || showLimitWarning}
+    {#if showUpdateBanner || showClockSkew || showLimitWarning || showBackupWarning}
       <div class="global-banner">
+        {#if showUpdateBanner}
+          <AlertBanner inline tone="neutral" icon="sync" title={updateContent.title}>
+            {#if updateContent.pendingMessage}
+              <span>· {updateContent.pendingMessage}</span>
+            {/if}
+            {#snippet action()}
+              <button
+                type="button"
+                class="banner-button"
+                disabled={pwaUpdate.applying}
+                onclick={() => void pwaUpdate.applyUpdate()}
+              >
+                {updateContent.actionLabel}
+              </button>
+            {/snippet}
+          </AlertBanner>
+        {/if}
         {#if showClockSkew}
           <AlertBanner inline tone="warning" icon="clock" title="기기 시계를 확인하세요">
             <span>
@@ -107,6 +134,21 @@
                 href={settingsTabHref(settingsBase, COMMON_BANNER_LINKS.limitWarning.tab)}
               >
                 {COMMON_BANNER_LINKS.limitWarning.label}
+              </a>
+              <!-- eslint-enable svelte/no-navigation-without-resolve -->
+            {/snippet}
+          </AlertBanner>
+        {/if}
+        {#if showBackupWarning && backupKind}
+          <AlertBanner inline tone="warning" icon="alert" title="백업을 확인하세요">
+            <span>· {backupWarningMessage(backupKind)}</span>
+            {#snippet action()}
+              <!-- eslint-disable svelte/no-navigation-without-resolve -- query string tab -->
+              <a
+                class="banner-link"
+                href={settingsTabHref(settingsBase, COMMON_BANNER_LINKS.backup.tab)}
+              >
+                {COMMON_BANNER_LINKS.backup.label}
               </a>
               <!-- eslint-enable svelte/no-navigation-without-resolve -->
             {/snippet}
@@ -169,6 +211,22 @@
 
   .banner-link:hover {
     text-decoration: underline;
+  }
+
+  .banner-button {
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-xs);
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .banner-button:hover {
+    background: var(--dims-soft);
   }
 
   @media (max-width: 767px) {

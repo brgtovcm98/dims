@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { resolve } from '$app/paths';
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
@@ -38,6 +37,8 @@
   } from './model.js';
   import { SettingsState } from './state.svelte.js';
   import McpTokensSection from './McpTokensSection.svelte';
+  import DataBackupSection from './DataBackupSection.svelte';
+  import InstallGuideCard from './InstallGuideCard.svelte';
 
   let { tab, ontabchange }: { tab: SettingsTab; ontabchange: (tab: SettingsTab) => void } =
     $props();
@@ -794,6 +795,8 @@
           </details>
         </section>
 
+        <InstallGuideCard {settingsState} />
+
         <section class="card settings-card">
           <div class="section-head">
             <div class="section-intro">
@@ -863,36 +866,7 @@
     {:else if tab === 'tokens'}
       <McpTokensSection />
     {:else if tab === 'data'}
-      <div class="stack">
-        {#if !app.online}
-          <section class="card placeholder-card">
-            <div class="section-head">
-              <h2>데이터·백업</h2>
-            </div>
-            <p class="offline-note">인터넷 연결 시 표시</p>
-            <p class="muted small">CSV/TSV 임포트는 인터넷 연결 시 사용할 수 있습니다.</p>
-          </section>
-        {:else}
-          <section class="card">
-            <div class="section-head">
-              <h2>CSV/TSV 임포트</h2>
-            </div>
-            <p class="muted">
-              CSV/TSV 파일의 노트를 노트 유형·덱·열 매핑에 맞춰 가져옵니다. 미리보기 후 실행합니다.
-            </p>
-            <div>
-              <a class="link-button" href={resolve('/(online)/import')}>CSV/TSV 임포트</a>
-            </div>
-          </section>
-          <section class="card placeholder-card">
-            <div class="section-head">
-              <h2>백업·내보내기</h2>
-              <StatusPill label="준비 중" />
-            </div>
-            <p class="offline-note">백업·내보내기는 준비 중입니다.</p>
-          </section>
-        {/if}
-      </div>
+      <DataBackupSection />
     {/if}
   </div>
 </div>

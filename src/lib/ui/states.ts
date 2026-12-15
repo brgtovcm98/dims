@@ -3,7 +3,8 @@ import { formatInterval } from './format.js';
 
 export const COMMON_BANNER_LINKS = {
   clockSkew: { label: '동기화 상태', tab: 'devices' },
-  limitWarning: { label: '학습 설정', tab: 'general' }
+  limitWarning: { label: '학습 설정', tab: 'general' },
+  backup: { label: '데이터·백업', tab: 'data' }
 } as const;
 
 export function settingsTabHref(base: string, tab: string): string {
