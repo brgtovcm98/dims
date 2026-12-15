@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { loginRequestSchema } from '../shared/schema/auth.js';
 import {
   createHttpLoginTransport,
   formatLockTime,
@@ -15,6 +16,23 @@ function response(status: number, body: unknown): Response {
 }
 
 describe('login transport contract', () => {
+  it('sends request bodies accepted by the server schema with and without a stored device id', async () => {
+    const bodies: unknown[] = [];
+    const transport = createHttpLoginTransport((async (_input, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return response(200, { device_id: 'device-new' });
+    }) as typeof fetch);
+
+    await transport.login({ password: 'pw', deviceId: null });
+    await transport.login({ password: 'pw', deviceId: 'device-old' });
+
+    expect(bodies).toEqual([{ password: 'pw' }, { password: 'pw', device_id: 'device-old' }]);
+    for (const body of bodies) {
+      expect(loginRequestSchema.safeParse(body).success).toBe(true);
+    }
+    expect(loginRequestSchema.safeParse({ password: 'pw', device_id: null }).success).toBe(false);
+  });
+
   it('returns the server device id on success', async () => {
     const transport = createHttpLoginTransport((async () =>
       response(200, { device_id: 'device-new', redirect_to: '/study/x' })) as typeof fetch);

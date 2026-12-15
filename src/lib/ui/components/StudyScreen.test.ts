@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import { getRuntime } from '../runtime.js';
 import { seedBuiltinData } from '../../client/__fixtures__/testing.js';
@@ -125,5 +125,58 @@ describe('StudyScreen D06 shortcut panel', () => {
     expect(studyState.current?.card.id).toBe(originalCardId);
     expect(studyState.revealed).toBe(true);
     expect(await db.review_log.count()).toBe(0);
+  });
+
+  it('recalculates the completion state when the next learning card becomes due', async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      const db = getRuntime().db;
+      const card = (await db.card.toCollection().first())!;
+      const dueAt = NOW + 30 * 60_000;
+      await db.card.put({
+        ...card,
+        state: 1,
+        step: 1,
+        due_at: dueAt
+      });
+
+      const settle = async (): Promise<void> => {
+        await tick();
+        await vi.advanceTimersByTimeAsync(0);
+        await tick();
+      };
+      const mountTarget = document.createElement('div');
+      document.body.append(mountTarget);
+      targets.push(mountTarget);
+      instances.push(
+        mount(StudyScreen, {
+          target: mountTarget,
+          props: { target: { type: 'deck', deckId: 'deck-1' } }
+        })
+      );
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        await settle();
+        if (studyState.finished && studyState.futureDueAt === dueAt) break;
+      }
+
+      expect(studyState.finished).toBe(true);
+      expect(studyState.futureDueAt).toBe(dueAt);
+      expect(document.body.textContent).toContain('30분 뒤에 카드 1장을 다시 학습할 수 있습니다.');
+
+      await vi.advanceTimersByTimeAsync(29 * 60_000);
+      await settle();
+      expect(studyState.finished).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        await settle();
+        if (!studyState.finished && studyState.current) break;
+      }
+      expect(studyState.finished).toBe(false);
+      expect(studyState.current?.card.id).toBe(card.id);
+      expect(document.body.textContent).not.toContain('뒤에 카드 1장을 다시 학습할 수 있습니다.');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

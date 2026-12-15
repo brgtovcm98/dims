@@ -59,14 +59,15 @@ export function createHttpLoginTransport(
   return {
     async login(attempt) {
       try {
+        const payload: { password: string; device_id?: string } = {
+          password: attempt.password
+        };
+        if (attempt.deviceId) payload.device_id = attempt.deviceId;
         const response = await fetchImpl(endpoint, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({
-            password: attempt.password,
-            device_id: attempt.deviceId
-          })
+          body: JSON.stringify(payload)
         });
         const body = (await response.json().catch(() => ({}))) as LoginResponseBody;
 

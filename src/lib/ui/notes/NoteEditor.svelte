@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto, type BeforeNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { saveNoteLocally } from '../../client/write/actions/note.js';
   import {
@@ -52,8 +52,7 @@
   import AlertBanner from '../components/AlertBanner.svelte';
   import Icon from '../components/Icon.svelte';
   import CardView from '../components/CardView.svelte';
-  import Dialog from '../components/ConfirmDialog.svelte';
-  import ConfirmDialog from './ConfirmDialog.svelte';
+  import ConfirmDialog from '../components/ConfirmDialog.svelte';
 
   let {
     noteId = null,
@@ -61,7 +60,8 @@
     sheet = false,
     onSaved,
     onDeleted,
-    onClose
+    onClose,
+    onDirtyChange
   }: {
     noteId?: string | null;
     mode?: 'page' | 'panel' | 'study';
@@ -69,6 +69,7 @@
     onSaved?: (id: string) => void;
     onDeleted?: () => void;
     onClose?: () => void;
+    onDirtyChange?: (dirty: boolean) => void;
   } = $props();
 
   interface PreviewCard {
@@ -89,6 +90,7 @@
   let loading = $state(true);
   let saving = $state(false);
   let error = $state('');
+  let previewError = $state('');
   let notice = $state('');
   let dirty = $state(false);
 
@@ -116,6 +118,12 @@
   let mediaPreview = $state<Record<string, string>>({});
   let confirmOpen = $state(false);
   let leaveOpen = $state(false);
+  let pendingLeave = $state<{
+    href: string;
+    type: BeforeNavigate['type'];
+    delta?: number;
+  } | null>(null);
+  let allowLeave = false;
   let mobileTab = $state<'edit' | 'preview'>('edit');
   let activeFieldId = $state('');
   let attachTargetFieldId = $state('');
@@ -201,7 +209,12 @@
     return parts.join(' ');
   });
 
+  $effect(() => {
+    onDirtyChange?.(dirty);
+  });
+
   onMount(() => {
+    window.addEventListener('beforeunload', onBeforeUnload);
     if (mode === 'study') {
       previousFocus =
         typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
@@ -210,6 +223,7 @@
   });
 
   onDestroy(() => {
+    window.removeEventListener('beforeunload', onBeforeUnload);
     if (mode === 'study') {
       const previous = previousFocus;
       previousFocus = null;
@@ -219,8 +233,32 @@
         });
       }
     }
+    previewSeq += 1;
     if (previewTimer) clearTimeout(previewTimer);
     revokeFieldMediaUrls();
+  });
+
+  function onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (dirty) event.preventDefault();
+  }
+
+  // H P05: guard internal navigation (links, browser back/forward) while dirty;
+  // full document unload stays on beforeunload above.
+  beforeNavigate((navigation) => {
+    if (allowLeave) {
+      allowLeave = false;
+      return;
+    }
+    if (!dirty) return;
+    if (navigation.willUnload || navigation.type === 'leave') return;
+    navigation.cancel();
+    const target = navigation.to?.url;
+    pendingLeave = {
+      href: target ? `${target.pathname}${target.search}${target.hash}` : '',
+      type: navigation.type,
+      ...(navigation.type === 'popstate' ? { delta: navigation.delta } : {})
+    };
+    leaveOpen = true;
   });
 
   function focusableStudyElements(): HTMLElement[] {
@@ -526,27 +564,35 @@
     fieldMediaUrls = [];
   }
 
-  function cardLabel(input: { cardOrd: number; templateId: string | null }): string {
-    if (selectedTypeId === 'reversed') {
+  function cardLabel(
+    input: { cardOrd: number; templateId: string | null },
+    typeId: string,
+    def: NoteTypeDefinition
+  ): string {
+    if (typeId === 'reversed') {
       return input.cardOrd === 1 ? '뒤 → 앞' : '앞 → 뒤';
     }
-    if (selectedTypeId === 'cloze') return `빈칸 ${input.cardOrd}`;
-    if (selectedTypeId === 'type') return '입력형';
-    if (definition && input.templateId) {
-      const template = definition.templates.find((row) => row.id === input.templateId);
+    if (typeId === 'cloze') return `빈칸 ${input.cardOrd}`;
+    if (typeId === 'type') return '입력형';
+    if (input.templateId) {
+      const template = def.templates.find((row) => row.id === input.templateId);
       return template?.name ?? input.templateId;
     }
     return `카드 ${input.cardOrd + 1}`;
   }
 
-  function cardDirection(input: { cardOrd: number; templateId: string | null }): string {
-    if (selectedTypeId === 'reversed') {
+  function cardDirection(
+    input: { cardOrd: number; templateId: string | null },
+    typeId: string,
+    def: NoteTypeDefinition
+  ): string {
+    if (typeId === 'reversed') {
       return input.cardOrd === 1 ? '뒷면 → 앞면' : '앞면 → 뒷면';
     }
-    if (selectedTypeId === 'cloze') return `빈칸 c${input.cardOrd}`;
-    if (selectedTypeId === 'basic' || selectedTypeId === 'type') return '앞면 → 뒷면';
-    if (definition && input.templateId) {
-      const template = definition.templates.find((row) => row.id === input.templateId);
+    if (typeId === 'cloze') return `빈칸 c${input.cardOrd}`;
+    if (typeId === 'basic' || typeId === 'type') return '앞면 → 뒷면';
+    if (input.templateId) {
+      const template = def.templates.find((row) => row.id === input.templateId);
       return template?.name ?? input.templateId;
     }
     return `카드 ${input.cardOrd + 1}`;
@@ -559,73 +605,95 @@
 
   async function refreshPreview() {
     const seq = ++previewSeq;
-    if (!definition || !loadedVersionId) {
+    const snapshotDefinition = definition;
+    const snapshotVersionId = loadedVersionId;
+    const snapshotTypeId = selectedTypeId;
+    const snapshotFields = { ...fields };
+    const snapshotTags = [...tags];
+    const snapshotDeckLabel = deckLabelValue;
+    const originalId = original?.id ?? null;
+    const draftId = originalId ?? 'draft-note';
+
+    if (!snapshotDefinition || !snapshotVersionId) {
       previewCards = [];
       missing = [];
       nested = [];
       noCards = false;
+      duplicate = null;
+      previewError = '';
       return;
     }
 
-    missing = missingRequiredFields(selectedTypeId, definition, fields);
-    nested = nestedClozeFields(definition, fields);
-    duplicate = null;
+    try {
+      const nextMissing = missingRequiredFields(snapshotTypeId, snapshotDefinition, snapshotFields);
+      const nextNested = nestedClozeFields(snapshotDefinition, snapshotFields);
+      const computed = await computeCards(
+        { id: draftId, notetype: snapshotTypeId, fields: snapshotFields },
+        { id: snapshotVersionId, typeId: snapshotTypeId, definition: snapshotDefinition }
+      );
+      if (seq !== previewSeq) return;
 
-    const draftId = original?.id ?? 'draft-note';
-    const computed = await computeCards(
-      { id: draftId, notetype: selectedTypeId, fields },
-      { id: loadedVersionId, typeId: selectedTypeId, definition }
-    );
+      const sortText = extractSortText(
+        { id: draftId, notetype: snapshotTypeId, fields: snapshotFields },
+        { id: snapshotVersionId, typeId: snapshotTypeId, definition: snapshotDefinition }
+      );
+      const value = await checksum(sortText);
+      if (seq !== previewSeq) return;
 
-    const sortText = extractSortText(
-      { id: draftId, notetype: selectedTypeId, fields },
-      { id: loadedVersionId, typeId: selectedTypeId, definition }
-    );
-    const value = await checksum(sortText);
-    const sameType = await store.db.note.filter((row) => row.notetype === selectedTypeId).toArray();
-    const foundDuplicate =
-      findDuplicateNote(sameType, selectedTypeId, value, original?.id ?? draftId) ?? null;
+      const sameType = await store.db.note
+        .filter((row) => row.notetype === snapshotTypeId)
+        .toArray();
+      if (seq !== previewSeq) return;
+      const foundDuplicate =
+        findDuplicateNote(sameType, snapshotTypeId, value, originalId ?? draftId) ?? null;
 
-    if (seq !== previewSeq) return;
-    noCards = computed.length === 0;
-    duplicate = foundDuplicate;
+      const builtin = isBuiltinNoteTypeId(snapshotTypeId);
+      const next: PreviewCard[] = [];
+      for (const card of computed) {
+        const input = builtin
+          ? {
+              noteType: snapshotTypeId as BuiltinNoteTypeId,
+              cardOrd: card.cardOrd,
+              fields: snapshotFields,
+              deckName: snapshotDeckLabel,
+              tags: snapshotTags
+            }
+          : {
+              noteType: snapshotTypeId,
+              definition: snapshotDefinition,
+              templateId: card.templateId ?? '',
+              fields: snapshotFields,
+              deckName: snapshotDeckLabel,
+              tags: snapshotTags
+            };
+        // CardView sanitizes and isolates both modes (D 4절, J 7절), so the
+        // preview renders exactly like the study screen — Shadow DOM and type
+        // CSS included.
+        const rendered = renderFaces(input);
+        next.push({
+          key: card.id,
+          label: cardLabel(card, snapshotTypeId, snapshotDefinition),
+          direction: cardDirection(card, snapshotTypeId, snapshotDefinition),
+          front: rendered.front,
+          back: rendered.back,
+          mode: rendered.mode,
+          // Type CSS applies to custom types only (StudyScreen does the same).
+          css: builtin ? '' : snapshotDefinition.css
+        });
+      }
 
-    const next: PreviewCard[] = [];
-    for (const card of computed) {
-      const input = isBuiltinNoteTypeId(selectedTypeId)
-        ? {
-            noteType: selectedTypeId as BuiltinNoteTypeId,
-            cardOrd: card.cardOrd,
-            fields,
-            deckName: deckLabelValue,
-            tags
-          }
-        : {
-            noteType: selectedTypeId,
-            definition,
-            templateId: card.templateId ?? '',
-            fields,
-            deckName: deckLabelValue,
-            tags
-          };
-      // CardView sanitizes and isolates both modes (D 4절, J 7절), so the
-      // preview renders exactly like the study screen — Shadow DOM and type
-      // CSS included.
-      const rendered = renderFaces(input);
-      next.push({
-        key: card.id,
-        label: cardLabel(card),
-        direction: cardDirection(card),
-        front: rendered.front,
-        back: rendered.back,
-        mode: rendered.mode,
-        // Type CSS applies to custom types only (StudyScreen does the same).
-        css: isBuiltinNoteTypeId(selectedTypeId) ? '' : definition.css
-      });
+      if (seq !== previewSeq) return;
+      missing = nextMissing;
+      nested = nextNested;
+      noCards = computed.length === 0;
+      duplicate = foundDuplicate;
+      activePreview = Math.min(activePreview, Math.max(next.length - 1, 0));
+      previewCards = next;
+      previewError = '';
+    } catch (cause) {
+      if (seq !== previewSeq) return;
+      previewError = cause instanceof Error ? cause.message : '카드 미리보기를 만들지 못했습니다.';
     }
-
-    activePreview = Math.min(activePreview, Math.max(next.length - 1, 0));
-    previewCards = next;
   }
 
   async function startVersionApply() {
@@ -825,6 +893,7 @@
     error = '';
     try {
       await deleteNoteThroughContract(store, original.id);
+      dirty = false;
       onDeleted?.();
       if (!onDeleted) await goto(resolve('/(local)/notes'));
     } catch (cause) {
@@ -841,6 +910,7 @@
 
   function requestClose() {
     if (dirty) {
+      pendingLeave = null;
       leaveOpen = true;
       return;
     }
@@ -848,8 +918,52 @@
   }
 
   function confirmLeave() {
+    const pending = pendingLeave;
+    pendingLeave = null;
     leaveOpen = false;
-    close();
+    allowLeave = true;
+    if (!pending) {
+      close();
+      return;
+    }
+    if (pending.type === 'popstate' && pending.delta !== undefined) {
+      window.history.go(pending.delta);
+      return;
+    }
+    if (pending.href) {
+      // Dynamic target captured from beforeNavigate or the fullscreen link.
+      // eslint-disable-next-line svelte/no-navigation-without-resolve
+      void goto(pending.href).catch(() => {
+        allowLeave = false;
+      });
+      return;
+    }
+    allowLeave = false;
+  }
+
+  function cancelLeave() {
+    pendingLeave = null;
+    leaveOpen = false;
+  }
+
+  function onFullscreenClick(event: MouseEvent) {
+    if (!noteId || !dirty) return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    pendingLeave = {
+      href: resolve('/(local)/notes/[id]', { id: noteId }),
+      type: 'goto'
+    };
+    leaveOpen = true;
   }
 </script>
 
@@ -957,7 +1071,11 @@
         </div>
         <div class="panel-head-actions">
           {#if noteId}
-            <a class="fullscreen-link" href={resolve('/(local)/notes/[id]', { id: noteId })}>
+            <a
+              class="fullscreen-link"
+              href={resolve('/(local)/notes/[id]', { id: noteId })}
+              onclick={onFullscreenClick}
+            >
               <Icon name="external" />
               전체 화면
             </a>
@@ -1298,7 +1416,7 @@
             <p class="persist-note">저장 후에도 덱, 노트 유형, 태그는 유지됩니다.</p>
           {/if}
 
-          {#if missing.length > 0 || nested.length > 0 || noCards || duplicate || (error && definition) || notice}
+          {#if missing.length > 0 || nested.length > 0 || noCards || duplicate || previewError || (error && definition) || notice}
             <div class="messages">
               {#if missing.length > 0}
                 <AlertBanner tone="warning">
@@ -1323,6 +1441,9 @@
                 <AlertBanner tone="warning">
                   같은 유형에 정렬 값이 같은 노트가 있습니다. 중복일 수 있습니다(저장 가능).
                 </AlertBanner>
+              {/if}
+              {#if previewError}
+                <AlertBanner tone="alert">{previewError}</AlertBanner>
               {/if}
               {#if error && definition}
                 <AlertBanner tone="alert">{error}</AlertBanner>
@@ -1527,24 +1648,24 @@
 <ConfirmDialog
   open={confirmOpen}
   title="노트를 삭제할까요?"
-  message="이 노트와 카드, 태그를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다."
+  description="이 노트와 카드, 태그를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다."
   confirmLabel="노트 삭제"
-  danger
+  tone="danger"
   onconfirm={deleteNote}
   oncancel={() => (confirmOpen = false)}
 />
 
-<Dialog
+<ConfirmDialog
   open={leaveOpen}
   title="저장하지 않은 변경"
   description="저장하지 않은 변경 사항이 있습니다. 나가면 변경 내용이 사라집니다."
   confirmLabel="나가기"
   cancelLabel="취소"
   onconfirm={confirmLeave}
-  oncancel={() => (leaveOpen = false)}
+  oncancel={cancelLeave}
 />
 
-<Dialog
+<ConfirmDialog
   open={applyOpen}
   title="새 버전을 적용할까요?"
   confirmLabel={applyPlan && applyPlan.missingRequired.length > 0
@@ -1636,7 +1757,7 @@
       </div>
     </details>
   {/if}
-</Dialog>
+</ConfirmDialog>
 
 <style>
   .editor {

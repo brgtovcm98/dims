@@ -24,13 +24,16 @@ export type RevokeOutcome =
   | { ok: true; id: string; revokedAt: number }
   | { ok: false; offline: boolean; status?: number; message: string };
 
-interface ErrorEnvelope {
-  error?: { code?: string; message?: string };
-}
-
-async function errorMessage(response: Response, fallback: string): Promise<string> {
-  const body = (await response.json().catch(() => ({}))) as ErrorEnvelope;
-  return body.error?.message ?? fallback;
+export function devicesApiErrorMessage(status: number | undefined, fallback: string): string {
+  if (status === 401) return '다시 로그인해 주세요.';
+  if (status === 403) return '권한이 없습니다. 다시 로그인해 주세요.';
+  if (status === 404) return fallback.includes('폐기') ? '기기를 찾을 수 없습니다.' : fallback;
+  if (status === 409) return '현재 기기는 폐기할 수 없습니다.';
+  if (status === 400 || status === 422) return '요청을 처리할 수 없습니다.';
+  if (status !== undefined && status >= 500) {
+    return '서버 오류로 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  }
+  return fallback;
 }
 
 export interface DevicesApi {
@@ -55,7 +58,7 @@ export function createHttpDevicesApi(fetchImpl: typeof fetch = fetch): DevicesAp
           ok: false,
           offline: false,
           status: response.status,
-          message: await errorMessage(response, '기기 목록을 불러오지 못했습니다.')
+          message: devicesApiErrorMessage(response.status, '기기 목록을 불러오지 못했습니다.')
         };
       } catch {
         return {
@@ -85,7 +88,7 @@ export function createHttpDevicesApi(fetchImpl: typeof fetch = fetch): DevicesAp
           ok: false,
           offline: false,
           status: response.status,
-          message: await errorMessage(response, '기기를 폐기하지 못했습니다.')
+          message: devicesApiErrorMessage(response.status, '기기를 폐기하지 못했습니다.')
         };
       } catch {
         return {

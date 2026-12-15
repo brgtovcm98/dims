@@ -113,6 +113,21 @@ describe('search service (E 2절 검색, MCP search_notes)', () => {
     });
   });
 
+  it('applies leech:false as the negation of the leech condition', async () => {
+    await seed('leech-tag', { tags: ['leech'] });
+    await seed('leech-lapses', { tags: [] });
+    await seed('clean', { tags: [] });
+    current.db.update(card).set({ lapses: 8 }).where(eq(card.noteId, 'leech-lapses')).run();
+
+    expect(searchNotes(ctx, { leech: false, limit: 20 }).notes.map((note) => note.id)).toEqual([
+      'clean'
+    ]);
+    expect(searchNotes(ctx, { leech: true, limit: 20 }).notes.map((note) => note.id)).toEqual([
+      'leech-lapses',
+      'leech-tag'
+    ]);
+  });
+
   it('paginates in note id order with the last id as cursor', async () => {
     await seed('n1');
     await seed('n2');

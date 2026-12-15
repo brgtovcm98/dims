@@ -36,9 +36,9 @@ export function createHttpTransport(fetchImpl: typeof fetch = fetch, baseUrl = '
     async pull(params: PullParams): Promise<TransportResult<PullPage>> {
       const query = new URLSearchParams({
         since: String(params.since),
-        epoch: params.epoch,
         protocol: String(params.protocol)
       });
+      if (params.epoch) query.set('epoch', params.epoch);
       if (params.counts) query.set('counts', '1');
       const response = await fetchImpl(`${baseUrl}${BASE}/sync/pull?${query.toString()}`, {
         credentials: 'same-origin'

@@ -276,6 +276,134 @@ describe('sync push scenarios (F 8절, server side)', () => {
     ).not.toBeNull();
   });
 
+  it('cascades a note upsert tombstone to cards, tags and note_fts only within that note (B 4절)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [
+      deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' }),
+      noteOp(nextSeq(), {
+        id: 'note-1',
+        deckId: 'deck-1',
+        fields: { front: 'first front', back: 'first back' }
+      }),
+      noteOp(nextSeq(), {
+        id: 'note-2',
+        deckId: 'deck-1',
+        fields: { front: 'second front', back: 'second back' }
+      })
+    ]);
+    await push(db, 'device-1', [
+      {
+        device_seq: nextSeq(),
+        kind: 'upsert',
+        entity: 'note_tag',
+        entity_id: 'note-1:tag',
+        client_time: SYNC_NOW,
+        payload: {
+          note_id: 'note-1',
+          tag: 'tag',
+          created_at: SYNC_NOW,
+          updated_at: SYNC_NOW
+        }
+      }
+    ]);
+    const ftsCount = (noteId: string) =>
+      db.sqlite.prepare('SELECT note_id FROM note_fts WHERE note_id = ?').get(noteId);
+    expect(ftsCount('note-1')).toBeDefined();
+    expect(ftsCount('note-2')).toBeDefined();
+
+    const tombstone = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'first front', back: 'first back' },
+      updatedAt: SYNC_NOW + 1_000
+    });
+    tombstone.payload = { ...tombstone.payload, deleted_at: SYNC_NOW + 1_000 };
+    const response = await push(db, 'device-1', [tombstone]);
+    expect(response.results[0].status).toBe('applied');
+
+    expect(db.db.select().from(note).where(eq(note.id, 'note-1')).get()?.deletedAt).not.toBeNull();
+    expect(
+      db.db.select().from(card).where(eq(card.noteId, 'note-1')).get()?.deletedAt
+    ).not.toBeNull();
+    expect(
+      db.db
+        .select()
+        .from(noteTag)
+        .where(and(eq(noteTag.noteId, 'note-1'), eq(noteTag.tag, 'tag')))
+        .get()?.deletedAt
+    ).not.toBeNull();
+    expect(ftsCount('note-1')).toBeUndefined();
+
+    expect(db.db.select().from(note).where(eq(note.id, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(db.db.select().from(card).where(eq(card.noteId, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(ftsCount('note-2')).toBeDefined();
+  });
+
+  it('cascades a deck upsert tombstone to its notes, cards, tags and note_fts without touching other decks (B 4절)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [
+      deckOp(nextSeq(), { id: 'deck-1', name: 'Deck one' }),
+      deckOp(nextSeq(), { id: 'deck-2', name: 'Deck two' }),
+      noteOp(nextSeq(), {
+        id: 'note-1',
+        deckId: 'deck-1',
+        fields: { front: 'deck one front', back: 'deck one back' }
+      }),
+      noteOp(nextSeq(), {
+        id: 'note-2',
+        deckId: 'deck-2',
+        fields: { front: 'deck two front', back: 'deck two back' }
+      })
+    ]);
+    await push(db, 'device-1', [
+      {
+        device_seq: nextSeq(),
+        kind: 'upsert',
+        entity: 'note_tag',
+        entity_id: 'note-1:tag',
+        client_time: SYNC_NOW,
+        payload: {
+          note_id: 'note-1',
+          tag: 'tag',
+          created_at: SYNC_NOW,
+          updated_at: SYNC_NOW
+        }
+      }
+    ]);
+    const ftsCount = (noteId: string) =>
+      db.sqlite.prepare('SELECT note_id FROM note_fts WHERE note_id = ?').get(noteId);
+    expect(ftsCount('note-1')).toBeDefined();
+    expect(ftsCount('note-2')).toBeDefined();
+
+    const tombstone = deckOp(nextSeq(), {
+      id: 'deck-1',
+      name: 'Deck one',
+      updatedAt: SYNC_NOW + 1_000
+    });
+    tombstone.payload = { ...tombstone.payload, deleted_at: SYNC_NOW + 1_000 };
+    const response = await push(db, 'device-1', [tombstone]);
+    expect(response.results[0].status).toBe('applied');
+
+    expect(deckRowOf(db, 'deck-1').deletedAt).not.toBeNull();
+    expect(db.db.select().from(note).where(eq(note.id, 'note-1')).get()?.deletedAt).not.toBeNull();
+    expect(
+      db.db.select().from(card).where(eq(card.noteId, 'note-1')).get()?.deletedAt
+    ).not.toBeNull();
+    expect(
+      db.db
+        .select()
+        .from(noteTag)
+        .where(and(eq(noteTag.noteId, 'note-1'), eq(noteTag.tag, 'tag')))
+        .get()?.deletedAt
+    ).not.toBeNull();
+    expect(ftsCount('note-1')).toBeUndefined();
+
+    expect(deckRowOf(db, 'deck-2').deletedAt).toBeNull();
+    expect(db.db.select().from(note).where(eq(note.id, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(db.db.select().from(card).where(eq(card.noteId, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(ftsCount('note-2')).toBeDefined();
+  });
+
   it('merges the same normalized tag from two devices (F 8.7)', async () => {
     const db = setup();
     const { deck, note: noteCreate } = baseOps(db);
@@ -450,6 +578,175 @@ describe('sync push scenarios (F 8절, server side)', () => {
     expect(stored.state).toBe(expected.state);
     expect(stored.dueAt).toBe(expected.dueAt);
     expect(stored.stability).toBe(expected.stability);
+  });
+
+  it('preserves device A review when device B undoes a replayed review (H2)', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+    const initial = db.db.select().from(card).all()[0];
+
+    const settingsRow = db.db.select().from(settings).get();
+    if (!settingsRow) throw new Error('settings missing');
+    const studySettings = toStudySettings(settingsRow);
+
+    const reviewA = reviewOp(nextSeq(), initial, {
+      rating: Rating.Good,
+      reviewTime: SYNC_NOW + 60_000
+    });
+    await push(db, 'device-1', [reviewA]);
+    const expectedAfterA = reviewCard({
+      card: toStudyCard(initial),
+      rating: Rating.Good,
+      now: SYNC_NOW + 60_000,
+      durationMs: 1_000,
+      settings: studySettings
+    }).card;
+    expect(cardRowOf(db, initial.id)).toMatchObject({
+      state: expectedAfterA.state,
+      dueAt: expectedAfterA.dueAt,
+      stability: expectedAfterA.stability,
+      reps: expectedAfterA.reps
+    });
+
+    const logA = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, initial.id), eq(reviewLog.deviceId, 'device-1')))
+      .get();
+    if (!logA) throw new Error('device A log missing');
+
+    // Device B reviewed offline from the initial New snapshot at t2 > t1.
+    const reviewB = reviewOp(nextSeq(), initial, {
+      rating: Rating.Easy,
+      reviewTime: SYNC_NOW + 120_000,
+      deviceId: 'device-2'
+    });
+    const responseB = await push(db, 'device-2', [reviewB]);
+    expect(responseB.results[0].status).toBe('applied');
+
+    const logB = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, initial.id), eq(reviewLog.deviceId, 'device-2')))
+      .get();
+    if (!logB) throw new Error('device B log missing');
+    expect(logB).toMatchObject({
+      stateBefore: expectedAfterA.state,
+      dueBefore: expectedAfterA.dueAt,
+      lastReviewBefore: expectedAfterA.lastReviewAt,
+      stabilityBefore: expectedAfterA.stability,
+      stabilityFastBefore: expectedAfterA.stabilityFast,
+      difficultyBefore: expectedAfterA.difficulty,
+      stepBefore: expectedAfterA.step,
+      repsBefore: expectedAfterA.reps,
+      lapsesBefore: expectedAfterA.lapses
+    });
+
+    const undoB = await push(db, 'device-2', [
+      undoOp(nextSeq(), initial.id, { reviewId: logB.id, createdAt: SYNC_NOW + 180_000 })
+    ]);
+    expect(undoB.results[0].status).toBe('applied');
+    expect(db.db.select({ value: count() }).from(reviewLog).get()?.value).toBe(2);
+
+    const stored = cardRowOf(db, initial.id);
+    expect(stored.state).toBe(expectedAfterA.state);
+    expect(stored.dueAt).toBe(expectedAfterA.dueAt);
+    expect(stored.stability).toBe(expectedAfterA.stability);
+    expect(stored.difficulty).toBe(expectedAfterA.difficulty);
+    expect(stored.step).toBe(expectedAfterA.step);
+    expect(stored.reps).toBe(expectedAfterA.reps);
+    expect(stored.lapses).toBe(expectedAfterA.lapses);
+    expect(stored.lastReviewAt).toBe(expectedAfterA.lastReviewAt);
+    expect(db.db.select().from(reviewLog).where(eq(reviewLog.id, logA.id)).get()).toEqual(logA);
+  });
+
+  it('replays a middle undo among three reviews and does not restore a stale latest snapshot', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+    const initial = db.db.select().from(card).all()[0];
+
+    const settingsRow = db.db.select().from(settings).get();
+    if (!settingsRow) throw new Error('settings missing');
+    const studySettings = toStudySettings(settingsRow);
+
+    const t1 = SYNC_NOW + 60_000;
+    const t2 = SYNC_NOW + 120_000;
+    const t3 = SYNC_NOW + 180_000;
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), initial, { rating: Rating.Good, reviewTime: t1 })
+    ]);
+    const after1 = cardRowOf(db, initial.id);
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), after1, { rating: Rating.Easy, reviewTime: t2 })
+    ]);
+    const after2 = cardRowOf(db, initial.id);
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), after2, { rating: Rating.Good, reviewTime: t3 })
+    ]);
+
+    const logs = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, initial.id), eq(reviewLog.kind, 'review')))
+      .all()
+      .sort((left, right) => left.reviewTime - right.reviewTime);
+    expect(logs).toHaveLength(3);
+    const log2 = logs[1]!;
+    const log3 = logs[2]!;
+
+    const expectedAfter1 = reviewCard({
+      card: toStudyCard(initial),
+      rating: Rating.Good,
+      now: t1,
+      durationMs: 1_000,
+      settings: studySettings
+    }).card;
+    const expectedAfterSkipping2 = reviewCard({
+      card: expectedAfter1,
+      rating: Rating.Good,
+      now: t3,
+      durationMs: 1_000,
+      settings: studySettings
+    }).card;
+
+    const undoMiddle = await push(db, 'device-1', [
+      undoOp(nextSeq(), initial.id, { reviewId: log2.id, createdAt: t3 + 1_000 })
+    ]);
+    expect(undoMiddle.results[0].status).toBe('applied');
+    const storedAfterMiddle = cardRowOf(db, initial.id);
+    expect(storedAfterMiddle).toMatchObject({
+      state: expectedAfterSkipping2.state,
+      dueAt: expectedAfterSkipping2.dueAt,
+      stability: expectedAfterSkipping2.stability,
+      difficulty: expectedAfterSkipping2.difficulty,
+      step: expectedAfterSkipping2.step,
+      reps: expectedAfterSkipping2.reps,
+      lapses: expectedAfterSkipping2.lapses
+    });
+
+    // log3's snapshot includes the now-undone t2 review, so undoing log3 must
+    // replay the remaining valid log1 instead of restoring that stale snapshot.
+    const undoLatest = await push(db, 'device-1', [
+      undoOp(nextSeq(), initial.id, { reviewId: log3.id, createdAt: t3 + 2_000 })
+    ]);
+    expect(undoLatest.results[0].status).toBe('applied');
+    const storedAfterLatest = cardRowOf(db, initial.id);
+    expect(storedAfterLatest).toMatchObject({
+      state: expectedAfter1.state,
+      dueAt: expectedAfter1.dueAt,
+      stability: expectedAfter1.stability,
+      difficulty: expectedAfter1.difficulty,
+      step: expectedAfter1.step,
+      reps: expectedAfter1.reps,
+      lapses: expectedAfter1.lapses
+    });
+    expect(
+      db.db.select({ value: count() }).from(reviewLog).where(eq(reviewLog.cardId, initial.id)).get()
+        ?.value
+    ).toBe(3);
+    expect(db.db.select({ value: count() }).from(reviewUndo).get()?.value).toBe(2);
   });
 
   it('stores a schema rejection and returns it again on resend', async () => {
@@ -1345,6 +1642,80 @@ describe('sync push scenarios (F 8절, server side)', () => {
     const conflict = await push(db, 'device-1', [redefined]);
     expect(conflict.results[0].status).toBe('rejected');
     expect(conflict.results[0].reason).toBe('builtin_read_only');
+  });
+
+  it('rejects invalid note status/source and empty normalized tags (B 3절, L3)', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+
+    const invalidStatus = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'changed', back: 'back' },
+      status: 'deleted',
+      updatedAt: SYNC_NOW + 1_000
+    });
+    const invalidSource = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'changed', back: 'back' },
+      updatedAt: SYNC_NOW + 2_000
+    });
+    invalidSource.payload = { ...invalidSource.payload, source: 'web' };
+
+    const invalidTagUpsert: SyncOp = {
+      device_seq: nextSeq(),
+      kind: 'upsert',
+      entity: 'note_tag',
+      entity_id: 'note-1:blank',
+      client_time: SYNC_NOW + 3_000,
+      payload: {
+        note_id: 'note-1',
+        tag: '   ',
+        created_at: SYNC_NOW,
+        updated_at: SYNC_NOW + 3_000
+      }
+    };
+    const invalidTagDelete: SyncOp = {
+      device_seq: nextSeq(),
+      kind: 'delete',
+      entity: 'note_tag',
+      entity_id: 'note-1:blank',
+      client_time: SYNC_NOW + 4_000,
+      payload: {
+        note_id: 'note-1',
+        tag: '   ',
+        updated_at: SYNC_NOW + 4_000
+      }
+    };
+
+    const response = await push(db, 'device-1', [
+      invalidStatus,
+      invalidSource,
+      invalidTagUpsert,
+      invalidTagDelete
+    ]);
+    expect(response.results.map((result) => result.status)).toEqual([
+      'rejected',
+      'rejected',
+      'rejected',
+      'rejected'
+    ]);
+    expect(response.results.map((result) => result.reason)).toEqual([
+      'invalid_input',
+      'invalid_input',
+      'invalid_input',
+      'invalid_input'
+    ]);
+
+    const stored = db.db.select().from(note).where(eq(note.id, 'note-1')).get();
+    expect(stored).toMatchObject({
+      status: 'active',
+      source: 'ui',
+      fields: { front: 'front', back: 'back' }
+    });
+    expect(db.db.select().from(noteTag).all()).toHaveLength(0);
   });
 
   it('recalculates note sort_text and checksum on the server (I 5절)', async () => {

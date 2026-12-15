@@ -89,12 +89,11 @@ export function searchNotes(ctx: ServiceContext, query: SearchNotesInput): Searc
       sql`EXISTS (SELECT 1 FROM card WHERE card.note_id = ${note.id} AND card.deleted_at IS NULL AND card.suspended = ${query.suspended ? 1 : 0})`
     );
   }
-  if (query.leech) {
+  if (query.leech !== undefined) {
     const settingsRow = ctx.db.select().from(settings).where(eq(settings.id, 'singleton')).get();
     const threshold = settingsRow?.leechThreshold ?? 8;
-    conditions.push(
-      sql`(EXISTS (SELECT 1 FROM note_tag WHERE note_tag.note_id = ${note.id} AND note_tag.tag = 'leech' AND note_tag.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM card WHERE card.note_id = ${note.id} AND card.deleted_at IS NULL AND card.lapses >= ${threshold}))`
-    );
+    const leechCondition = sql`(EXISTS (SELECT 1 FROM note_tag WHERE note_tag.note_id = ${note.id} AND note_tag.tag = 'leech' AND note_tag.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM card WHERE card.note_id = ${note.id} AND card.deleted_at IS NULL AND card.lapses >= ${threshold}))`;
+    conditions.push(query.leech ? leechCondition : sql`NOT (${leechCondition})`);
   }
 
   const rows = ctx.db

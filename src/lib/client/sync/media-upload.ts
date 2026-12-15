@@ -8,6 +8,19 @@ export interface MediaUploadOutcome {
   errors: string[];
 }
 
+export function mediaUploadErrorMessage(status: number | undefined): string {
+  if (status === 401) return '다시 로그인해 주세요.';
+  if (status === 403) return '이 기기에서는 업로드할 수 없습니다.';
+  if (status === 404) return '미디어 저장 경로를 찾지 못했습니다.';
+  if (status === 409) return '같은 미디어가 이미 처리 중입니다.';
+  if (status === 413) return '미디어 파일이 너무 큽니다.';
+  if (status === 415) return '지원하지 않는 미디어 형식입니다.';
+  if (status !== undefined && status >= 500) {
+    return '서버 오류로 미디어를 업로드하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  }
+  return '미디어를 업로드하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+}
+
 export async function uploadPendingMedia(
   db: DimsDB,
   transport: SyncTransport
@@ -26,16 +39,16 @@ export async function uploadPendingMedia(
         await db.media_cache.put({ ...row, uploaded: 1, upload_error: null });
         outcome.uploaded += 1;
       } else {
-        const message = `HTTP ${result.status}`;
+        const message = mediaUploadErrorMessage(result.status);
         await db.media_cache.put({ ...row, upload_error: message });
         outcome.failed += 1;
-        outcome.errors.push(`${row.sha256}: ${message}`);
+        outcome.errors.push(message);
       }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'upload failed';
+    } catch {
+      const message = '네트워크 오류로 미디어를 업로드하지 못했습니다.';
       await db.media_cache.put({ ...row, upload_error: message });
       outcome.failed += 1;
-      outcome.errors.push(`${row.sha256}: ${message}`);
+      outcome.errors.push(message);
     }
   }
 

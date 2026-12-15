@@ -113,6 +113,78 @@ test('C6 bulk bar: suspends and moves one selected note through the D08 dialog',
   await expectNoHorizontalOverflow(page);
 });
 
+test('C6 unsaved edits ask before replacing the panel row or navigating away', async ({
+  context
+}, testInfo) => {
+  const deckId = await seedDeck({ name: unique('C6 Guard Deck') });
+  const frontA = unique('C6 guard A');
+  const frontB = unique('C6 guard B');
+  const { noteId: noteA } = await seedNote({
+    deckId,
+    notetype: 'basic',
+    fields: { front: frontA, back: 'guard back A' }
+  });
+  await seedNote({
+    deckId,
+    notetype: 'basic',
+    fields: { front: frontB, back: 'guard back B' }
+  });
+
+  const isPhone = testInfo.project.name.includes('phone');
+  const page = await openWithSession(context, { path: '/notes' });
+  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+  const rowA = page
+    .locator(isPhone ? 'ul.card-list li.note-card' : 'tbody tr')
+    .filter({ hasText: frontA });
+  await expect(rowA).toBeVisible({ timeout: 20_000 });
+  await rowA.getByRole('link', { name: frontA, exact: true }).click();
+  const edited = unique('C6 unsaved edit');
+
+  if (isPhone) {
+    await expect(page).toHaveURL(new RegExp(`/notes/${noteA}$`));
+    await expect(page.getByRole('heading', { name: '노트 편집', exact: true })).toBeVisible({
+      timeout: 20_000
+    });
+    await page.locator('#field-front').fill(edited);
+    const homeLink = page.locator('nav[aria-label="주요 메뉴"] a[href="/"]');
+    await homeLink.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: '저장하지 않은 변경' })).toBeVisible();
+    await dialog.getByRole('button', { name: '취소', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`/notes/${noteA}$`));
+    await expect(page.locator('#field-front')).toHaveValue(edited);
+    await homeLink.click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '나가기', exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+    return;
+  }
+
+  const panel = page.getByRole('complementary', { name: '노트 편집' });
+  await expect(panel).toBeVisible();
+  const panelField = panel.locator('#field-front');
+  await expect(panelField).toHaveValue(frontA);
+  await panelField.fill(edited);
+  const rowB = page.locator('tbody tr').filter({ hasText: frontB });
+  await rowB.getByRole('link', { name: frontB, exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '저장하지 않은 변경' })).toBeVisible();
+  await dialog.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(panelField).toHaveValue(edited);
+
+  await rowB.getByRole('link', { name: frontB, exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '나가기', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(panel.locator('#field-front')).toHaveValue(frontB);
+});
+
 test('C6 detail panel saves edits on desktop and phone opens the full-screen editor', async ({
   context
 }, testInfo) => {
