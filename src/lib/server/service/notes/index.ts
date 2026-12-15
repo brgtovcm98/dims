@@ -209,7 +209,7 @@ function cardInsertValues(
   };
 }
 
-interface PreparedNote {
+export interface PreparedNote {
   index: number;
   input: AddNoteInput;
   id: string;
@@ -341,13 +341,14 @@ async function prepareNote(
 }
 
 /**
- * Validates every input first; only when all pass does it write them in one
- * transaction (E 3절, D 5절). Errors are reported per input index.
+ * Runs the async validation/cardgen preparation for a batch of notes without
+ * writing. Used by `add` and by callers that need one wider transaction (the
+ * import runner, D 5절).
  */
-export async function add(
+export async function prepareAddNotes(
   ctx: ServiceContext,
   inputs: readonly AddNoteInput[]
-): Promise<AddNotesResult> {
+): Promise<{ prepared: PreparedNote[]; errors: NoteInputError[] }> {
   const prepared: PreparedNote[] = [];
   const errors: NoteInputError[] = [];
 
@@ -360,54 +361,79 @@ export async function add(
     }
   }
 
+  return { prepared, errors };
+}
+
+/**
+ * Inserts already-prepared notes (and their cards, tags and FTS rows) on the
+ * caller's transaction executor. The caller owns the enclosing transaction.
+ */
+export function insertPreparedNotes(
+  tx: DbExecutor & RawExecutor,
+  ctx: ServiceContext,
+  prepared: readonly PreparedNote[]
+): void {
+  for (const item of prepared) {
+    tx.insert(note)
+      .values({
+        id: item.id,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+        deletedAt: null,
+        deviceId: item.deviceId,
+        serverSeq: nextServerSeq(tx),
+        deckId: item.deckId,
+        notetype: item.notetype,
+        versionId: item.version.row.id,
+        fields: item.fields,
+        sortText: item.sortText,
+        checksum: item.checksum,
+        status: item.status,
+        source: item.source,
+        sourceRef: item.sourceRef
+      })
+      .run();
+
+    for (const computed of item.cards) {
+      tx.insert(card)
+        .values(cardInsertValues(ctx, tx, item.id, item.deckId, computed))
+        .run();
+    }
+
+    for (const tag of item.tags) {
+      tx.insert(noteTag)
+        .values({
+          noteId: item.id,
+          tag,
+          createdAt: ctx.now,
+          updatedAt: ctx.now,
+          deletedAt: null,
+          deviceId: item.deviceId,
+          serverSeq: nextServerSeq(tx)
+        })
+        .run();
+    }
+
+    replaceNoteFts(tx, item.id, item.fields);
+  }
+}
+
+/**
+ * Validates every input first; only when all pass does it write them in one
+ * transaction (E 3절, D 5절). Errors are reported per input index.
+ */
+export async function add(
+  ctx: ServiceContext,
+  inputs: readonly AddNoteInput[]
+): Promise<AddNotesResult> {
+  const { prepared, errors } = await prepareAddNotes(ctx, inputs);
+
   if (errors.length > 0) {
     return { notes: [], errors };
   }
 
   ctx.db.transaction((tx) => {
-    for (const item of prepared) {
-      tx.insert(note)
-        .values({
-          id: item.id,
-          createdAt: item.createdAt,
-          updatedAt: item.updatedAt,
-          deletedAt: null,
-          deviceId: item.deviceId,
-          serverSeq: nextServerSeq(tx),
-          deckId: item.deckId,
-          notetype: item.notetype,
-          versionId: item.version.row.id,
-          fields: item.fields,
-          sortText: item.sortText,
-          checksum: item.checksum,
-          status: item.status,
-          source: item.source,
-          sourceRef: item.sourceRef
-        })
-        .run();
-
-      for (const computed of item.cards) {
-        tx.insert(card)
-          .values(cardInsertValues(ctx, tx, item.id, item.deckId, computed))
-          .run();
-      }
-
-      for (const tag of item.tags) {
-        tx.insert(noteTag)
-          .values({
-            noteId: item.id,
-            tag,
-            createdAt: ctx.now,
-            updatedAt: ctx.now,
-            deletedAt: null,
-            deviceId: item.deviceId,
-            serverSeq: nextServerSeq(tx)
-          })
-          .run();
-      }
-
-      replaceNoteFts(tx, item.id, item.fields);
-    }
+    insertPreparedNotes(tx, ctx, prepared);
   });
 
   return {
