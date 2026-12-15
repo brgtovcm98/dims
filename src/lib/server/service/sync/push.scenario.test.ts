@@ -664,8 +664,19 @@ describe('sync push scenarios (F 8절, server side)', () => {
       { leech_threshold: -1 },
       { learning_steps: '' },
       { learning_steps: '   ' },
+      { learning_steps: 'bogus' },
       { relearning_steps: '' },
-      { relearning_steps: '  ' }
+      { relearning_steps: '  ' },
+      { relearning_steps: '10x' },
+      { timezone: 'Mars/Olympus' },
+      { theme: 'neon' },
+      { desired_retention: 0 },
+      { desired_retention: 1 },
+      { leech_action: 'suspend' },
+      { model: 'FSRS-6' },
+      { weights: [0.1, 0.2] },
+      { weights: Array.from({ length: 34 }, () => Number.NaN) },
+      { weights_version: 0 }
     ];
     const invalidOps = invalidPayloads.map((patch) => {
       const op = settingsOp(nextSeq(), { timezone: 'UTC', dayStartHour: 4 });
@@ -675,7 +686,16 @@ describe('sync push scenarios (F 8절, server side)', () => {
     const invalidResponse = await push(db, 'device-1', invalidOps);
     expect(invalidResponse.results.every((result) => result.status === 'rejected')).toBe(true);
     expect(invalidResponse.results.every((result) => result.reason === 'invalid_input')).toBe(true);
-    expect(db.db.select().from(settings).get()?.newPerDay).toBe(20);
+    expect(db.db.select().from(settings).get()).toMatchObject({
+      timezone: 'UTC',
+      theme: 'system',
+      desiredRetention: 0.9,
+      newPerDay: 20,
+      leechAction: 'tag_and_suspend',
+      model: 'FSRS-7',
+      weights: [],
+      weightsVersion: 1
+    });
 
     const validOp = settingsOp(nextSeq(), {
       timezone: 'UTC',
@@ -689,19 +709,117 @@ describe('sync push scenarios (F 8절, server side)', () => {
       maximum_interval: 1,
       leech_threshold: 1,
       learning_steps: '1m',
-      relearning_steps: '10m'
+      relearning_steps: '10m',
+      theme: 'dark',
+      desired_retention: 0.86,
+      leech_action: 'tag_only',
+      model: 'FSRS-7',
+      weights: Array.from({ length: 34 }, (_, index) => (index + 1) / 100),
+      weights_version: 3
     };
     const validResponse = await push(db, 'device-1', [validOp]);
     expect(validResponse.results[0].status).toBe('applied');
     const row = db.db.select().from(settings).get();
     expect(row).toMatchObject({
+      timezone: 'UTC',
+      theme: 'dark',
+      desiredRetention: 0.86,
       newPerDay: 0,
       reviewsPerDay: 0,
       maximumInterval: 1,
       leechThreshold: 1,
+      leechAction: 'tag_only',
+      model: 'FSRS-7',
+      weightsVersion: 3,
       learningSteps: '1m',
       relearningSteps: '10m'
     });
+    expect(row?.weights).toHaveLength(34);
+  });
+
+  it('rejects changing an existing note to another notetype (D 1절)', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+    await push(db, 'device-1', [noteTypeOp(nextSeq())]);
+    const beforeCard = db.db.select().from(card).all()[0];
+
+    const switched = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      notetype: 'custom-1',
+      versionId: 'version-1',
+      originalVersionId: 'basic@1',
+      fields: { front: 'changed' },
+      updatedAt: SYNC_NOW + 2_000
+    });
+    const response = await push(db, 'device-1', [switched]);
+    expect(response.results[0].status).toBe('rejected');
+    expect(response.results[0].reason).toBe('invalid_input');
+
+    const noteRow = db.db.select().from(note).where(eq(note.id, 'note-1')).get();
+    expect(noteRow).toMatchObject({
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'front', back: 'back' }
+    });
+    expect(cardRowOf(db, beforeCard.id).deletedAt).toBeNull();
+    expect(db.db.select().from(card).where(eq(card.noteId, 'note-1')).all()).toHaveLength(1);
+  });
+
+  it('buries and unburies only siblings of the reviewed card note (C 5·8절)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' })]);
+    await push(db, 'device-1', [
+      noteOp(nextSeq(), {
+        id: 'cloze-note',
+        deckId: 'deck-1',
+        fields: { text: '{{c1::a}} {{c2::b}}' },
+        notetype: 'cloze'
+      }),
+      noteOp(nextSeq(), {
+        id: 'other-note',
+        deckId: 'deck-1',
+        fields: { front: 'other', back: 'note' }
+      })
+    ]);
+    const clozeCards = db.db.select().from(card).where(eq(card.noteId, 'cloze-note')).all();
+    const reviewed = clozeCards.find((row) => row.cardOrd === 1)!;
+    const sibling = clozeCards.find((row) => row.cardOrd === 2)!;
+    const foreign = db.db.select().from(card).where(eq(card.noteId, 'other-note')).get()!;
+
+    const reviewTime = SYNC_NOW + 60_000;
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), reviewed, {
+        rating: Rating.Good,
+        reviewTime,
+        buriedCardIds: [sibling.id, foreign.id, 'missing-card']
+      })
+    ]);
+
+    const expectedUntil = nextDayStart(reviewTime, 'UTC', 4);
+    expect(cardRowOf(db, sibling.id).buriedUntil).toBe(expectedUntil);
+    expect(cardRowOf(db, foreign.id).buriedUntil).toBeNull();
+    const log = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, reviewed.id), eq(reviewLog.kind, 'review')))
+      .get()!;
+    expect(log.buriedCardIds).toEqual([sibling.id]);
+
+    // Even if a legacy/forged log row lists a foreign card, undo must not unbury it.
+    db.db
+      .update(reviewLog)
+      .set({ buriedCardIds: [sibling.id, foreign.id] })
+      .where(eq(reviewLog.id, log.id))
+      .run();
+    db.db.update(card).set({ buriedUntil: expectedUntil }).where(eq(card.id, foreign.id)).run();
+    const undoResponse = await push(db, 'device-1', [
+      undoOp(nextSeq(), reviewed.id, { reviewId: log.id, createdAt: SYNC_NOW + 120_000 })
+    ]);
+    expect(undoResponse.results[0].status).toBe('applied');
+    expect(cardRowOf(db, sibling.id).buriedUntil).toBeNull();
+    expect(cardRowOf(db, foreign.id).buriedUntil).toBe(expectedUntil);
   });
 
   it('stores a custom note type version atomically and rejects a changed redefinition', async () => {

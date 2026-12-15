@@ -20,6 +20,27 @@ function parseSettings(extra: Record<string, unknown>) {
 }
 
 describe('settingsPayloadSchema value rules (C 2절)', () => {
+  it('accepts documented defaults and normal client values', () => {
+    expect(parseSettings({}).success).toBe(true);
+    expect(
+      parseSettings({
+        timezone: 'UTC',
+        theme: 'dark',
+        mcp_notes_as_draft: false,
+        desired_retention: 0.86,
+        learning_steps: '1m 10m',
+        relearning_steps: '10m',
+        enable_fuzz: true,
+        bury_siblings: false,
+        leech_action: 'tag_only',
+        model: 'FSRS-7',
+        weights: Array.from({ length: 34 }, (_, index) => (index + 1) / 100),
+        weights_version: 3
+      }).success
+    ).toBe(true);
+    expect(parseSettings({ theme: 'light', leech_action: 'tag_and_suspend' }).success).toBe(true);
+  });
+
   it('accepts minimum boundaries and large values (no upper bound)', () => {
     expect(
       parseSettings({
@@ -59,8 +80,25 @@ describe('settingsPayloadSchema value rules (C 2절)', () => {
       { leech_threshold: -1 },
       { learning_steps: '' },
       { learning_steps: '   ' },
+      { learning_steps: 'bogus' },
+      { learning_steps: '1m bogus' },
       { relearning_steps: '' },
       { relearning_steps: '  ' },
+      { relearning_steps: '10x' },
+      { timezone: 'Mars/Olympus' },
+      { timezone: ' UTC ' },
+      { theme: 'neon' },
+      { desired_retention: 0 },
+      { desired_retention: 1 },
+      { desired_retention: -0.1 },
+      { desired_retention: 1.1 },
+      { leech_action: 'suspend' },
+      { model: 'FSRS-6' },
+      { weights: [0.1, 0.2] },
+      { weights: Array.from({ length: 33 }, () => 0.5) },
+      { weights: Array.from({ length: 34 }, () => Number.NaN) },
+      { weights_version: 0 },
+      { day_start_hour: 24 },
       { new_per_day: Number.MAX_SAFE_INTEGER + 1 },
       { reviews_per_day: Number.MAX_SAFE_INTEGER + 1 },
       { maximum_interval: Number.MAX_SAFE_INTEGER + 1 },

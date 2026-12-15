@@ -26,13 +26,25 @@ const NAMED_ENTITIES: Record<string, string> = {
   apos: "'"
 };
 
+function decodeNumericEntity(raw: string, codePoint: number): string {
+  if (
+    !Number.isInteger(codePoint) ||
+    codePoint <= 0 ||
+    codePoint > 0x10ffff ||
+    (codePoint >= 0xd800 && codePoint <= 0xdfff)
+  ) {
+    return raw;
+  }
+  return String.fromCodePoint(codePoint);
+}
+
 export function decodeHtmlEntities(text: string): string {
   return text.replace(/&(#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (raw, _all, decimal, hex, name) => {
     if (decimal !== undefined) {
-      return String.fromCodePoint(Number(decimal));
+      return decodeNumericEntity(raw, Number(decimal));
     }
     if (hex !== undefined) {
-      return String.fromCodePoint(Number.parseInt(hex, 16));
+      return decodeNumericEntity(raw, Number.parseInt(hex, 16));
     }
     const named = NAMED_ENTITIES[String(name).toLowerCase()];
     return named ?? raw;

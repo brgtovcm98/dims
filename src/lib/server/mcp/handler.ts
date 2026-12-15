@@ -16,30 +16,32 @@ function scopeAllows(scopes: readonly string[], required: McpToolScope): boolean
   return scopes.includes('read') || scopes.includes('write');
 }
 
-async function calledToolName(request: Request): Promise<string | null> {
-  if (request.method !== 'POST') return null;
+async function calledToolNames(request: Request): Promise<string[]> {
+  if (request.method !== 'POST') return [];
   let text: string;
   try {
     text = await request.clone().text();
   } catch {
-    return null;
+    return [];
   }
-  if (text.trim().length === 0) return null;
+  if (text.trim().length === 0) return [];
   let body: unknown;
   try {
     body = JSON.parse(text);
   } catch {
-    return null;
+    return [];
   }
   const messages = Array.isArray(body) ? body : [body];
+  const names: string[] = [];
   for (const message of messages) {
     if (message === null || typeof message !== 'object') continue;
     const record = message as { method?: unknown; params?: { name?: unknown } };
-    if (record.method === 'tools/call' && typeof record.params?.name === 'string') {
-      return record.params.name;
+    if (record.method === 'tools/call') {
+      // A malformed tools/call must not fall through as an unconstrained call.
+      names.push(typeof record.params?.name === 'string' ? record.params.name : '');
     }
   }
-  return null;
+  return names;
 }
 
 /**
@@ -61,14 +63,20 @@ export function createDimsMcpHandler({
 
   const authenticated = withMcpAuth(
     async (request) => {
-      const toolName = await calledToolName(request);
-      const required = toolName ? MCP_TOOL_SCOPES[toolName] : undefined;
+      const toolNames = await calledToolNames(request);
       const auth = (request as Request & { auth?: AuthInfo }).auth;
-      if (toolName && required && auth && !scopeAllows(auth.scopes, required)) {
-        return fail('forbidden', 'Token scope does not allow this tool', {
-          tool: toolName,
-          required_scope: required
-        });
+      if (auth) {
+        for (const toolName of toolNames) {
+          // Unknown tool names require `write`; only declared read tools are
+          // callable with a read-only token.
+          const required = MCP_TOOL_SCOPES[toolName] ?? 'write';
+          if (!scopeAllows(auth.scopes, required)) {
+            return fail('forbidden', 'Token scope does not allow this tool', {
+              tool: toolName,
+              required_scope: required
+            });
+          }
+        }
       }
       return handler(request);
     },
