@@ -146,7 +146,7 @@ export function setCardsSuspended(
   const missing: string[] = [];
 
   ctx.db.transaction((tx) => {
-    for (const cardId of input.cardIds) {
+    for (const cardId of new Set(input.cardIds)) {
       const row = tx.select().from(card).where(eq(card.id, cardId)).get();
       if (!row || row.deletedAt !== null) {
         missing.push(cardId);

@@ -1009,7 +1009,7 @@ export function markPendingDelete(
   const unchanged: string[] = [];
 
   ctx.db.transaction((tx) => {
-    for (const id of ids) {
+    for (const id of new Set(ids)) {
       const row = tx
         .select({ status: note.status, deletedAt: note.deletedAt })
         .from(note)

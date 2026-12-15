@@ -177,4 +177,22 @@ describe('study.setCardsSuspended (MCP suspend_cards)', () => {
       false
     );
   });
+
+  it('deduplicates repeated card ids into one updated or unchanged result', () => {
+    insertDeck(current.db, { id: 'deck-1' });
+    insertNote(current.db, { id: 'note-1', deckId: 'deck-1' });
+    insertCard(current.db, { id: 'card-1', noteId: 'note-1', deckId: 'deck-1' });
+
+    const first = setCardsSuspended(ctx, {
+      cardIds: ['card-1', 'card-1', 'missing', 'missing'],
+      suspended: true
+    });
+    expect(first).toEqual({ updated: ['card-1'], unchanged: [], missing: ['missing'] });
+    const audits = current.db.select().from(auditLog).all();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.targetIds).toEqual(['card-1']);
+
+    const second = setCardsSuspended(ctx, { cardIds: ['card-1', 'card-1'], suspended: true });
+    expect(second).toEqual({ updated: [], unchanged: ['card-1'], missing: [] });
+  });
 });
