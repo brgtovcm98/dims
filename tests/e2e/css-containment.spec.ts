@@ -146,6 +146,10 @@ test('CSS URL sanitization blocks external resource requests', async ({ context 
     '.cross-fade { background-image: cross-fade("https://evil.test/cross-fade.png" 50%, "https://evil.test/cross-fade2.png" 50%); }',
     '@media (min-width: 1px) { .media-url { background: \\75rl("https://evil.test/media-url.png"); } }',
     '.comment-split { background: u/**/rl(https://evil.test/comment-split.png); }',
+    '.src { background-image: src("https://evil.test/src.png"); }',
+    '.escaped-src { background-image: s\\72 c("https://evil.test/escaped-src.png"); }',
+    '.comment-split-src { background-image: s/**/rc("https://evil.test/comment-split-src.png"); }',
+    '.future { background-image: future-image("https://evil.test/future.png"); }',
     '@font-face { font-family: Evil; src: u\\72l("https://evil.test/font.woff2"); }',
     '@\\69mport "https://evil.test/imported.css";'
   ].join('\n');
@@ -156,7 +160,11 @@ test('CSS URL sanitization blocks external resource requests', async ({ context 
     'css-image',
     'cross-fade',
     'media-url',
-    'comment-split'
+    'comment-split',
+    'src',
+    'escaped-src',
+    'comment-split-src',
+    'future'
   ];
   const definition: NoteTypeDefinition = {
     ...attackDefinition(css),

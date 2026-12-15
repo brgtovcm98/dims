@@ -162,6 +162,60 @@ describe('CSS sanitization', () => {
     }
   });
 
+  it('rejects src() resource functions in escaped, uppercase, comment-split and nested forms', () => {
+    const attacks = [
+      '.src { background-image: src("https://evil.test/src.png"); }',
+      '.src-escaped { background-image: s\\72 c("https://evil.test/src-escaped.png"); }',
+      '.src-uppercase { background-image: SRC("https://evil.test/src-upper.png"); }',
+      '.src-comment { background-image: s/**/rc("https://evil.test/src-comment.png"); }',
+      '.src-prefixed { background-image: -webkit-src("https://evil.test/src-webkit.png"); }',
+      '@media (min-width: 1px) { .src-media { background: s\\72 c("https://evil.test/src-media.png"); } }'
+    ];
+    for (const css of attacks) {
+      const { css: output, findings } = sanitizeCssWithFindings(`${css}\n.ok { color: green; }`);
+      expect(output).not.toContain('evil.test');
+      expect(output).toContain('.ok');
+      expect(findings.some((finding) => finding.message.includes('src()'))).toBe(true);
+    }
+  });
+
+  it('conservatively rejects unknown functions that contain external URLs and keeps safe functions', () => {
+    const { css: output, findings } = sanitizeCssWithFindings(
+      '.future { background: future-image("https://evil.test/future.png"); }' +
+        '.proto { background: future-image("//evil.test/proto.png"); }' +
+        '.nested { background: linear-gradient(red, future-image("https://evil.test/nested.png")); }' +
+        '.comment { background: fut/**/ure("//evil.test/comment.png"); }' +
+        '.safe { background: linear-gradient(red, blue); color: rgb(1, 2, 3); }'
+    );
+    expect(output).not.toContain('evil.test');
+    expect(output).toContain('.safe');
+    expect(output).toContain('linear-gradient(red, blue)');
+    expect(
+      findings.filter((finding) => finding.code === 'sanitize_css_url').length
+    ).toBeGreaterThanOrEqual(4);
+  });
+
+  it('removes resource functions even when they reference /media', () => {
+    const { css: output, findings } = sanitizeCssWithFindings(
+      `.set { background: image-set("${MEDIA}" 1x); }` +
+        `.src { background: src("${MEDIA}"); }` +
+        `.ok { color: red; }`
+    );
+    expect(output).not.toContain('.set');
+    expect(output).not.toContain('.src');
+    expect(output).toContain('.ok');
+    expect(findings.filter((finding) => finding.code === 'sanitize_css_url')).toHaveLength(2);
+  });
+
+  it('keeps /media/<sha256> backgrounds through url() without warnings', () => {
+    const { css: output, findings } = sanitizeCssWithFindings(
+      `.media { background-image: url(${MEDIA}); }` + `.quoted { background: url("${MEDIA}"); }`
+    );
+    expect(output).toContain(`background-image: url(${MEDIA});`);
+    expect(output).toContain(`background: url("${MEDIA}");`);
+    expect(findings).toEqual([]);
+  });
+
   it('rejects escaped URLs nested in at-rules and escaped @import/@font-face names', () => {
     const output = sanitizeCss(
       '@media (min-width: 1px) { .nested { background: \\75rl("https://evil.test/media.png"); } }' +
