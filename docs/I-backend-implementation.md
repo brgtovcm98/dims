@@ -65,6 +65,7 @@ src/
 | `/api/v1/media` | POST | `media.upload(deviceId, sha256, mime, stream)` | 세션 |
 | `/media/[sha256]` | GET | `media.open(sha256)` | 세션 |
 | `/api/v1/imports` | POST | `importer.preview(file, options)` | 세션 |
+| `/api/v1/imports/[id]/preview` | POST | `importer.preview(id, options)` | 세션 |
 | `/api/v1/imports/[id]/run` | POST | `importer.run(id, options)` | 세션 |
 | `/api/v1/imports/[id]/errors.csv` | GET | `importer.errorCsv(id)` | 세션 |
 | `/api/v1/devices` | GET | `devices.list()` | 세션 |

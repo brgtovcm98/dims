@@ -195,3 +195,4 @@ M2부터 폰으로 시험할 때는 Tailscale Serve 같은 사설 HTTPS 주소�
 | M3 구현 확정 | 로그인은 클라이언트 페이지 + `POST /api/v1/auth/login` JSON API(잠금 5회/15분·`dims_session` 슬라이딩), 노트·덱 삭제는 클라이언트 아웃박스 경로로 통일, 미리보기도 `CardView`(Shadow DOM)로 그려 `{@html}` 지점을 하나로 유지, 기본 유형의 저장 게이트는 B 4절 방향별 규칙(사용자 정의만 정의 `required`), 토큰 명명은 J 10절 실제 내보내기 표로 확정 | B, E, H, I, J |
 | M3 Wave 2 결정 | 이 기기 초기화는 오프라인에서 사용할 수 없음, 서버는 자기 기기 폐기 요청을 `409`로 거부, P07 화면 E2E는 Wave 2 PR에 포함, 홈 5만 장 요약은 배치 계산 개선분을 수용하고(fake-indexeddb 약 350ms, 병목은 행 읽기) 실제 Chromium 측정 후 인덱스·스키마 변경 여부를 결정, 기기 이름은 읽기 전용 표시(이름 변경 API 없음) | E, F, H |
 | M3 Wave 2 동기화 계약 | 복습·초기화·되돌리기 op가 기기 UUIDv7 `id`를 보내고 서버가 보존, 풀의 `review_log`·`review_undo`에 `device_seq` 포함, 예전 로컬 중복 행은 풀 때 병합(서버는 추가 전용 유지). 형식이 바뀌었으므로 `protocol` 2 → 3 | B, F, G |
+| M4 임포트 계약 | `ImportOptions`·미리보기 단계 분리: `POST /api/v1/imports`(업로드·파싱), `POST /api/v1/imports/:id/preview`(옵션 재계산, 새 경로), `POST …/run`, `GET …/errors.csv`. 요청·응답 형식은 E 2절. 중복 검사는 같은 파일 앞선 행 포함 | D, E, I, H |

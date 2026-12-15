@@ -15,7 +15,7 @@
 | `POST /api/v1/auth/logout` | 웹 로그아웃 (세션 삭제. H 문서 P07 로그아웃 시 온라인이면 호출) | 세션 쿠키 |
 | `/api/v1/sync/push`, `/api/v1/sync/pull` | 모든 기기의 동기화 (F 문서 4절) | 세션 쿠키 |
 | `POST /api/v1/media`, `GET /media/:sha256` | 미디어 단일 파일 업로드, 다운로드(불변, 긴 캐시). 다중 첨부 시 클라이언트가 파일 1개씩 순차 호출 | 세션 쿠키 |
-| `POST /api/v1/imports`, `POST /api/v1/imports/:id/run`, `GET /api/v1/imports/:id/errors.csv` | CSV/TSV 임포트 파일 업로드·실행·오류 행 CSV 다운로드 (D 문서 5절) | 세션 쿠키 |
+| `POST /api/v1/imports`, `POST /api/v1/imports/:id/preview`, `POST /api/v1/imports/:id/run`, `GET /api/v1/imports/:id/errors.csv` | CSV/TSV 임포트 파일 업로드·미리보기 재계산·실행·오류 행 CSV 다운로드 (D 문서 5절, 형식은 이 문서 2절) | 세션 쿠키 |
 | `GET /api/v1/devices`, `POST /api/v1/devices/:id/revoke` | 다른 기기 목록 조회 및 폐기 (H 문서 P07 기기 섹션, 온라인 시 호출) | 세션 쿠키 |
 | `GET/POST /api/v1/tokens`, `POST /api/v1/tokens/:id/revoke` | MCP 토큰 목록 조회·발급·폐기 (H 문서 P07 토큰 섹션, 온라인 시 호출) | 세션 쿠키 |
 | `GET /api/v1/audit` | 감사 로그(`audit_log`) 조회 (H 문서 P07 토큰 섹션, 온라인 시 호출) | 세션 쿠키 |
@@ -30,6 +30,24 @@
 - 입력은 `zod` 스키마로 검증하고, 같은 스키마를 MCP 도구 입력과 동기화 op 검증에도 쓴다.
 - 오류 형식: `{ "error": { "code": "not_found", "message": "…", "details": {…} } }`.
 - 재전송 중복은 엔드포인트별로 막는다: 동기화는 `(device_id, device_seq)`, 미디어는 `sha256`, 임포트는 작업 상태(완료된 작업은 다시 실행하지 않음). 별도의 멱등성 키 표는 두지 않는다.
+
+### 임포트 API (P06, `docs/D` 5절)
+세션 쿠키 전용. 모든 응답은 JSON(오류 CSV 제외), 오류 형식은 위 공통 규칙. 한도: 파일 10MB·5만 행(초과 `413 payload_too_large`), UTF-8이 아니면 `422 invalid_input`(`details.reason = "encoding"`).
+
+공통 `ImportOptions`(요청 JSON):
+`{ delimiter: "auto"|"tab"|"comma"|"semicolon"|"pipe", has_header: boolean, notetype_id: string, version_id: string, deck_id: string, tags: string[], mapping: ColumnMap[], duplicate: "skip"|"add" }`
+`ColumnMap = { kind: "field", field_id: string } | { kind: "tags" } | { kind: "ignore" }`. `mapping`은 열 번호 순서이며 길이는 열 수와 같다. `tags` 열은 공백 또는 쉼표로 나눈다.
+
+| 요청 | 설명 |
+|---|---|
+| `POST /api/v1/imports?filename=<이름>&delimiter=<auto 기본>&has_header=<1 기본>` + 본문 파일 바이트(raw, 한 요청 한 파일) | 파싱해 `import_job(status=previewed)`와 원본 `/data/imports/<id>.csv` 저장. `201 { id, filename, delimiter(감지·적용 결과), has_header, row_count, columns: [{ index, header: string \| null }], sample_rows: string[][](처음 20행, 헤더 제외), notetype_id: "basic", version_id(basic의 현재 버전), suggested_mapping: ColumnMap[](헤더 자동 매핑) }` |
+| `POST /api/v1/imports/:id/preview` + `ImportOptions` | 옵션 저장 후 미리보기 재계산. `200 { id, delimiter, has_header, row_count, version_id, rows: PreviewRow[](처음 20행), totals: { notes_to_add, cards_to_create, skipped, errors, warnings } }`. `PreviewRow = { row_number, fields: { [field_id]: string }, tags: string[], action: "add"\|"skip"\|"error", cards: number, warnings: string[], errors: [{ field_id: string \| null, reason: string }] }`. 선택한 `version_id`가 현재 버전이 아니면 `409 conflict`(`details.current_version_id`), 매핑 검증 실패(필수 필드 누락·같은 필드 두 번 연결·없는 필드)는 `422 invalid_input` |
+| `POST /api/v1/imports/:id/run` + `ImportOptions` | 한 트랜잭션으로 노트·카드·태그·`note_fts` 생성. `200 { id, status: "done", summary: { notes_added, cards_created, skipped, errors }, error_count }`. 이미 `done`이면 이전 결과를 그대로 `200`으로 돌려준다(재실행 안 함). 버전 불일치 `409`, 없는 작업 `404` |
+| `GET /api/v1/imports/:id/errors.csv` | `text/csv; charset=utf-8`, 첫 행 `row_number,reason,<원본 열 순서>`. 오류 행이 없거나 아직 `done`이 아니면 `404` |
+
+- 임포트로 만든 노트는 `source = 'import'`, `source_ref = <import_job.id>`, `status = 'active'`다. 사용하는 유형·버전·덱은 서버에 동기화된 것만 허용한다(F 문서 4절 유형 버전).
+- 중복(`duplicate = "skip"`)은 같은 노트 유형 안의 `checksum`(`sort_text` 정규화 해시)이 기존 활성 노트 **또는 같은 파일의 앞선 행**과 같을 때다.
+- 열이 모자란 행은 빈 필드로, 남는 열은 버리고 `warnings`에 남긴다. 필수 필드가 비면 `action = "error"`로 모으고 나머지는 계속한다.
 
 ### 검색 (텍스트 + 구조화 필터)
 커스텀 검색 문법 파서(`deck:`, `prop:` 등)는 두지 않고, **자유 텍스트(`query`) + 구조화 필터** 조합으로 단순화한다.
