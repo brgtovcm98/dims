@@ -14,7 +14,9 @@ export const init = async () => {
  * free of path policy so `(local)` shell pages keep working without a session.
  */
 export const handle: Handle = async ({ event, resolve }) => {
-  const token = event.cookies.get(SESSION_COOKIE);
+  // /mcp accepts only Bearer tokens (E 3·4절); never resolve a session cookie there.
+  const isMcp = event.url.pathname === '/mcp' || event.url.pathname.startsWith('/mcp/');
+  const token = isMcp ? undefined : event.cookies.get(SESSION_COOKIE);
   if (token) {
     const resolved = await resolveSessionToken(getDb(), token, Date.now());
     if (resolved) {

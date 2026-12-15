@@ -6,7 +6,7 @@
  * cache updates and the `note_fts` derived index. Web UI writes still go through
  * the local copy + outbox (A 3절).
  */
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import {
   computeCards,
   diffCards,
@@ -20,10 +20,22 @@ import { isBuiltinNoteTypeId } from '../../../core/notetype/builtins.js';
 import { checksum, normalizeTag } from '../../../core/text/normalize.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import type { DbExecutor } from '../../db/client.js';
-import { card, deck, note, noteTag, noteTypeVersion, serverSyncState } from '../../db/schema.js';
+import {
+  card,
+  deck,
+  media,
+  note,
+  noteTag,
+  noteType,
+  noteTypeVersion,
+  serverSyncState,
+  settings
+} from '../../db/schema.js';
 import { SERVER_SYNC_STATE_ID, nextServerSeq } from '../../db/seq.js';
 import type { ServiceContext } from '../context.js';
 import { DomainError } from '../errors.js';
+import { record as recordAudit } from '../audit/index.js';
+import type { AddNotesInput } from '../../../shared/schema/mcp.js';
 
 export type NoteStatus = 'active' | 'draft' | 'pending_delete';
 
@@ -42,6 +54,10 @@ export interface AddNoteInput {
   createdAt?: number;
   updatedAt?: number;
   deviceId?: string | null;
+  /** MCP add_notes must match the server's current version (E 3절). */
+  requireCurrentVersion?: boolean;
+  /** MCP paths reject missing or malformed media references. */
+  validateMedia?: boolean;
   /** Import runner reuses already computed core/cardgen card data (F4). */
   precomputed?: {
     cards: ComputedCard[];
@@ -136,6 +152,51 @@ function requireActiveDeck(db: DbExecutor, deckId: string): void {
       deckId
     });
   }
+}
+
+interface InvalidMediaReference {
+  fieldId: string;
+  reference: string;
+}
+
+function findInvalidMediaReference(
+  db: DbExecutor,
+  fields: Record<string, string>
+): InvalidMediaReference | null {
+  const candidates: Array<{ fieldId: string; reference: string; sha: string }> = [];
+  for (const [fieldId, value] of Object.entries(fields)) {
+    for (const match of value.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) {
+      const target = (match[1] ?? '').trim();
+      if (target.startsWith('/media/')) {
+        candidates.push({ fieldId, reference: target, sha: target.slice('/media/'.length) });
+      }
+    }
+    for (const match of value.matchAll(/<[^>]+\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi)) {
+      const target = (match[1] ?? '').trim();
+      if (target.startsWith('/media/')) {
+        candidates.push({ fieldId, reference: target, sha: target.slice('/media/'.length) });
+      }
+    }
+    for (const match of value.matchAll(/\[sound:([^\]]*)\]/gi)) {
+      const raw = (match[1] ?? '').trim();
+      candidates.push({ fieldId, reference: `[sound:${raw}]`, sha: raw });
+    }
+  }
+
+  for (const candidate of candidates) {
+    if (!/^[0-9a-f]{64}$/.test(candidate.sha)) {
+      return { fieldId: candidate.fieldId, reference: candidate.reference };
+    }
+    const row = db
+      .select({ sha256: media.sha256, deletedAt: media.deletedAt })
+      .from(media)
+      .where(eq(media.sha256, candidate.sha))
+      .get();
+    if (!row || row.deletedAt !== null) {
+      return { fieldId: candidate.fieldId, reference: candidate.reference };
+    }
+  }
+  return null;
 }
 
 function checkFieldValues(
@@ -339,6 +400,43 @@ async function prepareNote(
     });
   }
 
+  if (input.requireCurrentVersion) {
+    const typeRow = ctx.db
+      .select({
+        currentVersionId: noteType.currentVersionId,
+        archivedAt: noteType.archivedAt,
+        deletedAt: noteType.deletedAt
+      })
+      .from(noteType)
+      .where(eq(noteType.id, notetype))
+      .get();
+    if (!typeRow || typeRow.deletedAt !== null) {
+      return fail(`unknown note type "${notetype}"`, { reason: 'unknown_notetype', notetype });
+    }
+    if (typeRow.archivedAt !== null) {
+      return fail(`note type "${notetype}" is archived`, {
+        reason: 'archived_notetype',
+        notetype
+      });
+    }
+    if (typeRow.currentVersionId !== version.row.id) {
+      return {
+        ok: false,
+        error: {
+          index,
+          code: 'conflict',
+          message: `note type "${notetype}" changed`,
+          details: {
+            reason: 'schema_changed',
+            notetype,
+            current_version_id: typeRow.currentVersionId,
+            version_id: version.row.id
+          }
+        }
+      };
+    }
+  }
+
   const fields = input.fields ?? {};
   const fieldCheck = checkFieldValues(version.definition, fields);
   if (fieldCheck.unknownFields.length > 0 || fieldCheck.nonStringFields.length > 0) {
@@ -347,6 +445,17 @@ async function prepareNote(
       unknownFields: fieldCheck.unknownFields,
       nonStringFields: fieldCheck.nonStringFields
     });
+  }
+
+  if (input.validateMedia) {
+    const invalidMedia = findInvalidMediaReference(ctx.db, fields);
+    if (invalidMedia) {
+      return fail('note contains an invalid media reference', {
+        reason: 'invalid_media',
+        fieldId: invalidMedia.fieldId,
+        reference: invalidMedia.reference
+      });
+    }
   }
 
   const status = (input.status ?? 'active') as NoteStatus;
@@ -543,6 +652,15 @@ export async function add(
 
   ctx.db.transaction((tx) => {
     insertPreparedNotes(tx, ctx, prepared);
+    if (ctx.actor === 'mcp') {
+      recordAudit(
+        tx,
+        { now: ctx.now, actor: 'mcp', tokenId: ctx.tokenId ?? null },
+        'mcp_add_notes',
+        prepared.map((item) => item.id),
+        `added ${prepared.length} notes`
+      );
+    }
   });
 
   return {
@@ -552,6 +670,53 @@ export async function add(
       cardIds: item.cards.map((computed) => computed.id)
     })),
     errors: []
+  };
+}
+
+export interface McpAddedNote {
+  index: number;
+  note_id: string;
+  card_ids: string[];
+}
+
+export interface McpAddNotesResult {
+  added: McpAddedNote[];
+  errors: NoteInputError[];
+  status: 'draft' | 'active';
+}
+
+/** MCP `add_notes` (E 3절): current version + media checks, draft policy, all-or-nothing. */
+export async function addFromMcp(
+  ctx: ServiceContext,
+  input: AddNotesInput,
+  sourceRef: string | null = null
+): Promise<McpAddNotesResult> {
+  const settingsRow = ctx.db.select().from(settings).where(eq(settings.id, 'singleton')).get();
+  const asDraft = input.activate !== true && (settingsRow?.mcpNotesAsDraft ?? true);
+  const status = asDraft ? 'draft' : 'active';
+  const result = await add(
+    ctx,
+    input.notes.map((noteInput) => ({
+      deckId: noteInput.deck_id,
+      notetype: noteInput.notetype,
+      versionId: noteInput.version_id,
+      fields: noteInput.fields,
+      tags: noteInput.tags,
+      status,
+      source: 'mcp',
+      sourceRef,
+      requireCurrentVersion: true,
+      validateMedia: true
+    }))
+  );
+  return {
+    added: result.notes.map((item) => ({
+      index: item.index,
+      note_id: item.id,
+      card_ids: item.cardIds
+    })),
+    errors: result.errors,
+    status
   };
 }
 
@@ -605,6 +770,12 @@ export async function update(
   if (!stored || stored.deletedAt !== null) {
     throw new DomainError('not_found', `note "${noteId}" does not exist`);
   }
+  if (ctx.actor === 'mcp' && stored.status === 'pending_delete') {
+    throw new DomainError('conflict', `note "${noteId}" is pending_delete`, {
+      reason: 'pending_delete',
+      noteId
+    });
+  }
 
   const versionId = patch.versionId ?? stored.versionId;
   if (versionId !== stored.versionId && !patch.applyVersion) {
@@ -628,6 +799,16 @@ export async function update(
       unknownFields: fieldCheck.unknownFields,
       nonStringFields: fieldCheck.nonStringFields
     });
+  }
+  if (ctx.actor === 'mcp') {
+    const invalidMedia = findInvalidMediaReference(ctx.db, fields);
+    if (invalidMedia) {
+      throw new DomainError('invalid_input', 'note contains an invalid media reference', {
+        reason: 'invalid_media',
+        fieldId: invalidMedia.fieldId,
+        reference: invalidMedia.reference
+      });
+    }
   }
 
   const status = patch.status ?? (stored.status as NoteStatus);
@@ -797,6 +978,16 @@ export async function update(
     }
 
     replaceNoteFts(tx, noteId, fields);
+
+    if (ctx.actor === 'mcp') {
+      recordAudit(
+        tx,
+        { now: ctx.now, actor: 'mcp', tokenId: ctx.tokenId ?? null },
+        'mcp_update_note',
+        [noteId],
+        'note updated'
+      );
+    }
   });
 
   return { status: 'updated', noteId, cardIds: computed.map((item) => item.id) };
@@ -806,9 +997,10 @@ export async function update(
 export function markPendingDelete(
   ctx: ServiceContext,
   ids: readonly string[]
-): { updated: string[]; missing: string[] } {
+): { updated: string[]; missing: string[]; unchanged?: string[] } {
   const updated: string[] = [];
   const missing: string[] = [];
+  const unchanged: string[] = [];
 
   ctx.db.transaction((tx) => {
     for (const id of ids) {
@@ -823,6 +1015,7 @@ export function markPendingDelete(
         continue;
       }
       if (row.status === 'pending_delete') {
+        unchanged.push(id);
         continue;
       }
 
@@ -832,7 +1025,121 @@ export function markPendingDelete(
         .run();
       updated.push(id);
     }
+
+    if (ctx.actor === 'mcp' && updated.length > 0) {
+      recordAudit(
+        tx,
+        { now: ctx.now, actor: 'mcp', tokenId: ctx.tokenId ?? null },
+        'mcp_delete_notes',
+        updated,
+        `marked ${updated.length} notes pending_delete`
+      );
+    }
   });
 
-  return { updated, missing };
+  return { updated, missing, ...(unchanged.length > 0 ? { unchanged } : {}) };
+}
+
+export interface NoteCardSummary {
+  id: string;
+  note_id: string;
+  template_id: string | null;
+  card_ord: number;
+  deck_id: string;
+  state: number;
+  due_at: number;
+  stability: number | null;
+  stability_fast: number | null;
+  difficulty: number | null;
+  step: number;
+  reps: number;
+  lapses: number;
+  last_review_at: number | null;
+  suspended: boolean;
+  buried_until: number | null;
+  model_version: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface NoteDetail {
+  id: string;
+  deck_id: string;
+  group_name: string | null;
+  notetype: string;
+  version_id: string;
+  fields: Record<string, string>;
+  sort_text: string;
+  status: string;
+  source: string;
+  source_ref: string | null;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+  tags: string[];
+  cards: NoteCardSummary[];
+}
+
+export function getDetail(ctx: ServiceContext, id: string): NoteDetail {
+  const row = ctx.db
+    .select({ note, deck })
+    .from(note)
+    .leftJoin(deck, eq(note.deckId, deck.id))
+    .where(eq(note.id, id))
+    .get();
+  if (!row || row.note.deletedAt !== null) {
+    throw new DomainError('not_found', `note "${id}" does not exist`);
+  }
+
+  const tags = ctx.db
+    .select({ tag: noteTag.tag })
+    .from(noteTag)
+    .where(and(eq(noteTag.noteId, id), isNull(noteTag.deletedAt)))
+    .all()
+    .map((item) => item.tag);
+
+  const cards = ctx.db
+    .select()
+    .from(card)
+    .where(and(eq(card.noteId, id), isNull(card.deletedAt)))
+    .all()
+    .map((item): NoteCardSummary => ({
+      id: item.id,
+      note_id: item.noteId,
+      template_id: item.templateId,
+      card_ord: item.cardOrd,
+      deck_id: item.deckId,
+      state: item.state,
+      due_at: item.dueAt,
+      stability: item.stability,
+      stability_fast: item.stabilityFast,
+      difficulty: item.difficulty,
+      step: item.step,
+      reps: item.reps,
+      lapses: item.lapses,
+      last_review_at: item.lastReviewAt,
+      suspended: item.suspended,
+      buried_until: item.buriedUntil,
+      model_version: item.modelVersion,
+      created_at: item.createdAt,
+      updated_at: item.updatedAt
+    }));
+
+  return {
+    id: row.note.id,
+    deck_id: row.note.deckId,
+    group_name: row.deck?.groupName ?? null,
+    notetype: row.note.notetype,
+    version_id: row.note.versionId,
+    fields: row.note.fields,
+    sort_text: row.note.sortText,
+    status: row.note.status,
+    source: row.note.source,
+    source_ref: row.note.sourceRef,
+    created_at: row.note.createdAt,
+    updated_at: row.note.updatedAt,
+    deleted_at: row.note.deletedAt,
+    tags,
+    cards
+  };
 }
