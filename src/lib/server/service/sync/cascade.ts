@@ -17,7 +17,7 @@ export type SyncExecutor = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'd
 
 export interface CascadeOptions {
   now: number;
-  deviceId: string;
+  deviceId: string | null;
   /** Tombstone time; explicit so two devices agree on the pull ordering. */
   deletedAt: number;
 }

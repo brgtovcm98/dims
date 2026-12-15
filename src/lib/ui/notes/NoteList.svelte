@@ -12,6 +12,7 @@
     NoteRow,
     NoteTagRow,
     NoteTypeRow,
+    NoteTypeVersionRow,
     SettingsRow
   } from '../../client/db/tables.js';
   import {
@@ -29,7 +30,10 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import NoteEditor from './NoteEditor.svelte';
   import NoteTable from './NoteTable.svelte';
+  import ReviewPanel from './ReviewPanel.svelte';
   import Icon from '../components/Icon.svelte';
+  import { getRuntime } from '../runtime.js';
+  import { app } from '../state/app.svelte.js';
 
   const store = getNoteScreenStore();
   const deleteReady = noteDeleteAvailable();
@@ -43,6 +47,7 @@
   let tags = $state<NoteTagRow[]>([]);
   let decks = $state<DeckRow[]>([]);
   let types = $state<NoteTypeRow[]>([]);
+  let versions = $state<NoteTypeVersionRow[]>([]);
   let settings = $state<SettingsRow | null>(null);
 
   let filters = $state<NoteFilters>({ ...EMPTY_FILTERS });
@@ -67,26 +72,40 @@
   let now = $derived(Date.now());
 
   onMount(() => {
+    app.init();
     void load();
+    const unsubscribe = getRuntime().bus.subscribe((message) => {
+      if (
+        message.tables.some((table) =>
+          ['note', 'card', 'note_tag', 'deck', 'note_type', 'note_type_version'].includes(table)
+        )
+      ) {
+        void load(false);
+      }
+    });
+    return () => unsubscribe();
   });
 
-  async function load() {
-    loading = true;
+  async function load(showLoading = true) {
+    if (showLoading) loading = true;
     error = '';
     try {
-      const [noteRows, cardRows, tagRows, deckRows, typeRows, settingsRow] = await Promise.all([
-        store.db.note.filter((row) => row.deleted_at === null).toArray(),
-        store.db.card.filter((row) => row.deleted_at === null).toArray(),
-        store.db.note_tag.filter((row) => row.deleted_at === null).toArray(),
-        store.db.deck.filter((row) => row.deleted_at === null).toArray(),
-        store.db.note_type.toArray(),
-        store.db.settings.get('singleton')
-      ]);
+      const [noteRows, cardRows, tagRows, deckRows, typeRows, versionRows, settingsRow] =
+        await Promise.all([
+          store.db.note.filter((row) => row.deleted_at === null).toArray(),
+          store.db.card.filter((row) => row.deleted_at === null).toArray(),
+          store.db.note_tag.filter((row) => row.deleted_at === null).toArray(),
+          store.db.deck.filter((row) => row.deleted_at === null).toArray(),
+          store.db.note_type.toArray(),
+          store.db.note_type_version.toArray(),
+          store.db.settings.get('singleton')
+        ]);
       notes = noteRows;
       cards = cardRows;
       tags = tagRows;
       decks = deckRows;
       types = typeRows;
+      versions = versionRows;
       settings = settingsRow ?? null;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : '노트를 불러오지 못했습니다';
@@ -275,173 +294,182 @@
   </nav>
 
   {#if filters.tab === 'review'}
-    <p class="note-line">AI가 만든 초안과 삭제 제안을 표시합니다. 승인·거부는 M5에서 연결됩니다.</p>
-  {/if}
-
-  <section class="filters" aria-label="노트 필터">
-    <label class="search">
-      <span>검색</span>
-      <input type="search" placeholder="노트 내용 검색" bind:value={filters.search} />
-    </label>
-
-    <label>
-      <span>그룹·덱</span>
-      <select bind:value={filters.deck}>
-        <option value="all">전체</option>
-        {#each deckOptions as option (option.value)}
-          <option value={option.value}>{option.label}</option>
-        {/each}
-      </select>
-    </label>
-
-    <label>
-      <span>태그</span>
-      <select bind:value={filters.tag}>
-        <option value="all">전체</option>
-        {#each allTags as tag (tag)}
-          <option value={tag}>{tag}</option>
-        {/each}
-      </select>
-    </label>
-
-    <label>
-      <span>노트 유형</span>
-      <select bind:value={filters.notetype}>
-        <option value="all">전체</option>
-        {#each types as type (type.id)}
-          <option value={type.id}>{type.name}</option>
-        {/each}
-      </select>
-    </label>
-
-    {#if filters.tab === 'notes'}
-      <label>
-        <span>노트 상태</span>
-        <select bind:value={filters.status}>
-          <option value="all">전체</option>
-          <option value="active">활성</option>
-          <option value="draft">초안</option>
-          <option value="pending_delete">삭제 대기</option>
-        </select>
+    <ReviewPanel
+      {notes}
+      {cards}
+      {tags}
+      {decks}
+      {types}
+      {versions}
+      online={app.online}
+      onRefresh={() => load(false)}
+    />
+  {:else}
+    <section class="filters" aria-label="노트 필터">
+      <label class="search">
+        <span>검색</span>
+        <input type="search" placeholder="노트 내용 검색" bind:value={filters.search} />
       </label>
-    {/if}
-
-    <label>
-      <span>카드 상태</span>
-      <select bind:value={filters.cardState}>
-        <option value="all">전체</option>
-        <option value="new">신규</option>
-        <option value="learning">학습 중</option>
-        <option value="review">복습</option>
-        <option value="relearning">재학습</option>
-      </select>
-    </label>
-
-    <label>
-      <span>보류</span>
-      <select bind:value={filters.suspended}>
-        <option value="all">전체</option>
-        <option value="yes">보류만</option>
-        <option value="no">보류 제외</option>
-      </select>
-    </label>
-
-    <label class="check">
-      <input type="checkbox" bind:checked={filters.leech} />
-      <span>거머리만</span>
-    </label>
-
-    <button type="button" class="ghost" onclick={resetFilters}>필터 초기화</button>
-  </section>
-
-  {#if selected.size > 0}
-    <section class="bulk" aria-label="선택한 노트 작업">
-      <strong>{selected.size}개 선택</strong>
 
       <label>
-        덱 이동
-        <select bind:value={bulkDeckId}>
-          <option value="">덱 선택</option>
-          {#each decks as deck (deck.id)}
-            <option value={deck.id}>
-              {deck.group_name ? `${deck.group_name} / ${deck.name}` : deck.name}
-            </option>
+        <span>그룹·덱</span>
+        <select bind:value={filters.deck}>
+          <option value="all">전체</option>
+          {#each deckOptions as option (option.value)}
+            <option value={option.value}>{option.label}</option>
           {/each}
         </select>
       </label>
-      <button type="button" onclick={moveSelected} disabled={!bulkDeckId || busy}>이동</button>
 
       <label>
-        태그
-        <input bind:value={bulkTag} placeholder="태그 입력" />
+        <span>태그</span>
+        <select bind:value={filters.tag}>
+          <option value="all">전체</option>
+          {#each allTags as tag (tag)}
+            <option value={tag}>{tag}</option>
+          {/each}
+        </select>
       </label>
-      <button type="button" onclick={() => editTags('add')} disabled={busy}>추가</button>
-      <button type="button" onclick={() => editTags('remove')} disabled={busy}>제거</button>
 
-      <button type="button" onclick={() => setSuspended(true)} disabled={busy}>보류</button>
-      <button type="button" onclick={() => setSuspended(false)} disabled={busy}>보류 해제</button>
-      <button type="button" onclick={askReset} disabled={busy}>기억 초기화</button>
-      <button type="button" onclick={editSelected} disabled={busy || selected.size !== 1}>
-        편집
-      </button>
-      <button
-        type="button"
-        class="danger"
-        onclick={askDelete}
-        disabled={busy || !deleteReady}
-        title={deleteReady ? undefined : '삭제 동작 연결 대기 중'}
-      >
-        삭제
-      </button>
+      <label>
+        <span>노트 유형</span>
+        <select bind:value={filters.notetype}>
+          <option value="all">전체</option>
+          {#each types as type (type.id)}
+            <option value={type.id}>{type.name}</option>
+          {/each}
+        </select>
+      </label>
+
+      {#if filters.tab === 'notes'}
+        <label>
+          <span>노트 상태</span>
+          <select bind:value={filters.status}>
+            <option value="all">전체</option>
+            <option value="active">활성</option>
+            <option value="draft">초안</option>
+            <option value="pending_delete">삭제 대기</option>
+          </select>
+        </label>
+      {/if}
+
+      <label>
+        <span>카드 상태</span>
+        <select bind:value={filters.cardState}>
+          <option value="all">전체</option>
+          <option value="new">신규</option>
+          <option value="learning">학습 중</option>
+          <option value="review">복습</option>
+          <option value="relearning">재학습</option>
+        </select>
+      </label>
+
+      <label>
+        <span>보류</span>
+        <select bind:value={filters.suspended}>
+          <option value="all">전체</option>
+          <option value="yes">보류만</option>
+          <option value="no">보류 제외</option>
+        </select>
+      </label>
+
+      <label class="check">
+        <input type="checkbox" bind:checked={filters.leech} />
+        <span>거머리만</span>
+      </label>
+
+      <button type="button" class="ghost" onclick={resetFilters}>필터 초기화</button>
     </section>
-  {/if}
 
-  {#if error}
-    <p class="error" role="alert">{error}</p>
-  {/if}
-  {#if notice}
-    <p class="notice" role="status">{notice}</p>
-  {/if}
+    {#if selected.size > 0}
+      <section class="bulk" aria-label="선택한 노트 작업">
+        <strong>{selected.size}개 선택</strong>
 
-  <div class="body">
-    <div class="list">
-      {#if loading}
-        <p class="empty">불러오는 중…</p>
-      {:else if notes.length === 0}
-        <div class="empty">
-          <p>노트가 없습니다.</p>
-          <a class="primary" href={resolve('/(local)/notes/new')}>첫 노트 추가</a>
-        </div>
-      {:else}
-        <NoteTable
-          rows={visible}
-          {selected}
-          timezone={settings?.timezone ?? 'UTC'}
-          {now}
-          onToggle={toggle}
-          onActivate={openRow}
-        />
-        <p class="count">{visible.length} / {items.length}개</p>
+        <label>
+          덱 이동
+          <select bind:value={bulkDeckId}>
+            <option value="">덱 선택</option>
+            {#each decks as deck (deck.id)}
+              <option value={deck.id}>
+                {deck.group_name ? `${deck.group_name} / ${deck.name}` : deck.name}
+              </option>
+            {/each}
+          </select>
+        </label>
+        <button type="button" onclick={moveSelected} disabled={!bulkDeckId || busy}>이동</button>
+
+        <label>
+          태그
+          <input bind:value={bulkTag} placeholder="태그 입력" />
+        </label>
+        <button type="button" onclick={() => editTags('add')} disabled={busy}>추가</button>
+        <button type="button" onclick={() => editTags('remove')} disabled={busy}>제거</button>
+
+        <button type="button" onclick={() => setSuspended(true)} disabled={busy}>보류</button>
+        <button type="button" onclick={() => setSuspended(false)} disabled={busy}>보류 해제</button>
+        <button type="button" onclick={askReset} disabled={busy}>기억 초기화</button>
+        <button type="button" onclick={editSelected} disabled={busy || selected.size !== 1}>
+          편집
+        </button>
+        <button
+          type="button"
+          class="danger"
+          onclick={askDelete}
+          disabled={busy || !deleteReady}
+          title={deleteReady ? undefined : '삭제 동작 연결 대기 중'}
+        >
+          삭제
+        </button>
+      </section>
+    {/if}
+
+    {#if error}
+      <p class="error" role="alert">{error}</p>
+    {/if}
+    {#if notice}
+      <p class="notice" role="status">{notice}</p>
+    {/if}
+
+    <div class="body">
+      <div class="list">
+        {#if loading}
+          <p class="empty">불러오는 중…</p>
+        {:else if notes.length === 0}
+          <div class="empty">
+            <p>노트가 없습니다.</p>
+            <a class="primary" href={resolve('/(local)/notes/new')}>첫 노트 추가</a>
+          </div>
+        {:else}
+          <NoteTable
+            rows={visible}
+            {selected}
+            timezone={settings?.timezone ?? 'UTC'}
+            {now}
+            onToggle={toggle}
+            onActivate={openRow}
+          />
+          <p class="count">{visible.length} / {items.length}개</p>
+        {/if}
+      </div>
+
+      {#if panelNoteId}
+        <aside class="panel" aria-label="노트 편집">
+          {#key panelNoteId}
+            <NoteEditor
+              noteId={panelNoteId}
+              mode="panel"
+              onSaved={() => load()}
+              onClose={() => (panelNoteId = null)}
+              onDeleted={() => {
+                panelNoteId = null;
+                void load();
+              }}
+            />
+          {/key}
+        </aside>
       {/if}
     </div>
-
-    {#if panelNoteId}
-      <aside class="panel" aria-label="노트 편집">
-        {#key panelNoteId}
-          <NoteEditor
-            noteId={panelNoteId}
-            mode="panel"
-            onSaved={() => load()}
-            onClose={() => (panelNoteId = null)}
-            onDeleted={() => {
-              panelNoteId = null;
-              void load();
-            }}
-          />
-        {/key}
-      </aside>
-    {/if}
-  </div>
+  {/if}
 </div>
 
 <ConfirmDialog
@@ -583,12 +611,6 @@
     background: var(--dims-surface-warning);
     color: var(--dims-learning);
     font-size: 12px;
-  }
-
-  .note-line {
-    margin: 0;
-    color: var(--dims-ink-muted);
-    font-size: 13px;
   }
 
   .filters {

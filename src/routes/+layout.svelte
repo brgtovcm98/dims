@@ -5,6 +5,7 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import AppNav from '#lib/ui/components/AppNav.svelte';
+  import MobileHeader from '#lib/ui/components/MobileHeader.svelte';
   import AlertBanner from '#lib/ui/components/AlertBanner.svelte';
   import Button from '#lib/ui/components/Button.svelte';
   import Toast from '#lib/ui/components/Toast.svelte';
@@ -22,9 +23,10 @@
   const isLogin = $derived(path === '/login');
   const isProbe = $derived(path.startsWith('/m0'));
   const isStudy = $derived(path.startsWith('/study'));
-  // H 2절: phone P09 edit sub-screens hide the bottom tabs.
+  // H 2절: phone P09 edit sub-screens hide the bottom tabs and shell header.
   const isNoteTypeEdit = $derived(path.startsWith('/note-types/'));
   const showNav = $derived(mounted && !isLogin && !isProbe && !isStudy);
+  const showMobileHeader = $derived(showNav && phone && !isNoteTypeEdit);
 
   function updateDevice(): void {
     phone = detectDevice() === 'phone';
@@ -46,9 +48,13 @@
   <title>Dims</title>
 </svelte:head>
 
-<div class="app">
+<div class="app" class:phone>
   {#if showNav && !phone}
     <AppNav {phone} />
+  {/if}
+
+  {#if showMobileHeader}
+    <MobileHeader />
   {/if}
 
   <main class="content" class:with-nav={showNav && !phone}>
@@ -86,6 +92,10 @@
     display: flex;
     min-height: 100dvh;
     background: var(--dims-canvas);
+  }
+
+  .app.phone {
+    flex-direction: column;
   }
 
   .content {

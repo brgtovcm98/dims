@@ -378,7 +378,7 @@ test('scenario 10: the scenario 1 flow works with keyboard only', async ({ page 
   await page.keyboard.press('Enter');
   await waitForDeck(page, deckName);
 
-  await tabToHref(page, '/notes/new');
+  await tabToHref(page, '/notes/new', { max: 400 });
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/notes\/new$/);
   await selectWithKeyboard(page, /덱/, `${groupName} / ${deckName}`);
