@@ -92,7 +92,7 @@
 5. HTML 방식의 CSS: `core/render`가 아래 규칙으로 정제한 뒤, `CardView`가 카드의 Shadow DOM에 `adoptedStyleSheets`로 붙인다.
    - 제거: `@import`, `@namespace`, `@font-face`, `/media/<sha256>`이 아닌 `url()`, `expression(`, `behavior`, `-moz-binding`, `javascript:`가 들어간 규칙.
    - 카드 바깥 상자(`:host`)에 `contain: layout paint`와 `overflow: hidden`을 걸어 `position: fixed`나 큰 음수 여백으로 학습 버튼을 가리지 못하게 한다.
-   - 카드 뿌리 요소는 `<div class="card front">` 또는 `<div class="card back">`이다. 앱 테마 변수(`--dims-*`)는 Shadow DOM 안으로 이어지므로 다크 모드는 이 변수나 `:host([data-theme="dark"])`로 맞춘다.
+   - 카드 뿌리 요소는 `<div class="card front">` 또는 `<div class="card back">`이다. 앱 테마 변수(`--dims-*`)는 Shadow DOM 안으로 이어지므로 다크 모드는 이 변수로만 맞춘다. 사용자 CSS의 `:host`·`:host(...)`·`:host-context`·`::slotted` 선택자 규칙, `contain`·`container*`·`overflow*` 선언, `@layer`와 중첩 규칙은 격리를 뒤집을 수 있어 제거하고 편집기에서 경고로 보여 준다. 정제 허용 목록은 `aria-*` 속성을 포함한다.
 
 실행 위치: 1~2단계와 CSS 정제는 `core/render`, 3~5단계의 DOM 작업은 브라우저의 `CardView` 컴포넌트(H 문서 7절)가 맡는다. 서버는 카드를 그리지 않는다. 서버가 하는 `sort_text` 추출과 카드 생성 판정(B 문서 4절)은 1단계 이전 텍스트 검사로 충분하므로 DOM이 필요 없다.
 
