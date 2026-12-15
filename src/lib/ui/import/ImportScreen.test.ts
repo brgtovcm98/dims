@@ -122,11 +122,18 @@ async function waitFor(predicate: () => boolean, attempts = 80): Promise<void> {
   throw new Error('condition not reached');
 }
 
-function mountScreen(api: ReturnType<typeof apiWith>['api'], openNotes?: () => Promise<void>) {
+interface ScreenOptions {
+  openNotes?: () => Promise<void>;
+  requestSync?: () => Promise<{ state: string }>;
+  navigateToNotes?: () => Promise<void>;
+  notify?: (message: string) => void;
+}
+
+function mountScreen(api: ReturnType<typeof apiWith>['api'], options: ScreenOptions = {}) {
   const target = document.createElement('div');
   document.body.append(target);
   targets.push(target);
-  instances.push(mount(ImportScreen, { target, props: { api, openNotes } }));
+  instances.push(mount(ImportScreen, { target, props: { api, ...options } }));
   return target;
 }
 
@@ -143,6 +150,58 @@ function clickButton(target: HTMLElement, label: string): void {
   );
   if (!button) throw new Error(`button missing: ${label}`);
   fireEvent.click(button);
+}
+
+async function clickRunWhenReady(target: HTMLElement): Promise<void> {
+  await waitFor(() => {
+    const button = [...target.querySelectorAll('button')].find(
+      (item) => item.textContent?.trim() === '실행'
+    ) as HTMLButtonElement | undefined;
+    return button !== undefined && !button.disabled;
+  });
+  clickButton(target, '실행');
+}
+
+async function seedOnlyUnsyncedType(): Promise<void> {
+  const runtime = getRuntime();
+  await runtime.db.note_type.clear();
+  await runtime.db.note_type_version.clear();
+  await runtime.db.note_type.put({
+    id: 'local-type',
+    name: '로컬 유형',
+    current_version_id: 'local@1',
+    archived_at: null,
+    created_at: NOW,
+    updated_at: NOW,
+    deleted_at: null,
+    device_id: null,
+    server_seq: 0
+  });
+  await runtime.db.note_type_version.put({
+    id: 'local@1',
+    type_id: 'local-type',
+    parent_id: null,
+    definition: {
+      fields: [
+        { id: 'f1', name: '앞면', kind: 'markdown', required: true },
+        { id: 'f2', name: '뒷면', kind: 'markdown', required: false }
+      ],
+      sort_field_id: 'f1',
+      templates: [
+        {
+          id: 't1',
+          name: '기본',
+          mode: 'blocks',
+          front: [{ field_id: 'f1', style: 'body' }],
+          back: [{ field_id: 'f2', style: 'body' }]
+        }
+      ],
+      css: ''
+    },
+    created_at: NOW,
+    device_id: null,
+    server_seq: 0
+  });
 }
 
 beforeEach(async () => {
@@ -179,8 +238,10 @@ describe('P06 import screen', () => {
       return jsonResponse(404, { error: { code: 'not_found', message: 'missing' } });
     });
     const navigated: string[] = [];
-    const target = mountScreen(api, async () => {
-      navigated.push('notes');
+    const target = mountScreen(api, {
+      openNotes: async () => {
+        navigated.push('notes');
+      }
     });
 
     pickFile(target, new File(['front,back\napple,사과'], 'words.csv', { type: 'text/csv' }));
@@ -221,12 +282,11 @@ describe('P06 import screen', () => {
     const frontHost = hosts.find((host) => host.getAttribute('data-card-face') === 'front');
     expect(frontHost?.innerHTML).toContain('<strong>apple</strong>');
 
+    await clickRunWhenReady(target);
     const runButton = [...target.querySelectorAll('button')].find(
       (button) => button.textContent?.trim() === '실행'
     );
-    if (!runButton) throw new Error('run button missing');
-    fireEvent.click(runButton);
-    fireEvent.click(runButton);
+    if (runButton) fireEvent.click(runButton);
     await waitFor(() => (target.textContent ?? '').includes('임포트 결과'));
 
     expect(calls.filter((call) => call.url.endsWith('/run'))).toHaveLength(1);
@@ -234,6 +294,11 @@ describe('P06 import screen', () => {
     const download = target.querySelector<HTMLAnchorElement>('a.download-link');
     expect(download?.getAttribute('href')).toBe('/api/v1/imports/job-1/errors.csv');
     expect(download?.getAttribute('download')).toBe('import-errors-job-1.csv');
+    const resultButtons = [...target.querySelectorAll('button')].map((button) =>
+      button.textContent?.trim()
+    );
+    expect(resultButtons).not.toContain('설정으로 돌아가기');
+    expect(resultButtons).not.toContain('미리보기');
 
     clickButton(target, '노트 목록으로');
     await waitFor(() => navigated.includes('notes'));
@@ -506,7 +571,7 @@ describe('P06 import screen', () => {
     await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
     clickButton(target, '미리보기');
     await waitFor(() => (target.textContent ?? '').includes('처음 2행 렌더링'));
-    clickButton(target, '실행');
+    await clickRunWhenReady(target);
     await waitFor(() => (target.textContent ?? '').includes('버전이 변경되었습니다'));
 
     expect(target.textContent).toContain('다시 매핑하고 미리보기를 받아 주세요');
@@ -516,45 +581,7 @@ describe('P06 import screen', () => {
   });
 
   it('guides syncing when only unsynced local note types exist', async () => {
-    const runtime = getRuntime();
-    await runtime.db.note_type.clear();
-    await runtime.db.note_type_version.clear();
-    await runtime.db.note_type.put({
-      id: 'local-type',
-      name: '로컬 유형',
-      current_version_id: 'local@1',
-      archived_at: null,
-      created_at: NOW,
-      updated_at: NOW,
-      deleted_at: null,
-      device_id: null,
-      server_seq: 0
-    });
-    await runtime.db.note_type_version.put({
-      id: 'local@1',
-      type_id: 'local-type',
-      parent_id: null,
-      definition: {
-        fields: [
-          { id: 'f1', name: '앞면', kind: 'markdown', required: true },
-          { id: 'f2', name: '뒷면', kind: 'markdown', required: false }
-        ],
-        sort_field_id: 'f1',
-        templates: [
-          {
-            id: 't1',
-            name: '기본',
-            mode: 'blocks',
-            front: [{ field_id: 'f1', style: 'body' }],
-            back: [{ field_id: 'f2', style: 'body' }]
-          }
-        ],
-        css: ''
-      },
-      created_at: NOW,
-      device_id: null,
-      server_seq: 0
-    });
+    await seedOnlyUnsyncedType();
     const { api } = apiWith((call) => {
       if (call.method === 'POST') return jsonResponse(201, uploadBody);
       return jsonResponse(500, {});
@@ -568,5 +595,110 @@ describe('P06 import screen', () => {
     expect((getByRole(target, 'button', { name: '미리보기' }) as HTMLButtonElement).disabled).toBe(
       true
     );
+  });
+
+  it('shows sync guidance for a 422 unknown_deck preview error', async () => {
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url.endsWith('/preview')) {
+        return jsonResponse(422, {
+          error: {
+            code: 'invalid_input',
+            message: 'unknown or deleted deck',
+            details: { reason: 'unknown_deck' }
+          }
+        });
+      }
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    clickButton(target, '미리보기');
+    await waitFor(() => (target.textContent ?? '').includes('대상 덱을 찾을 수 없습니다'));
+
+    expect(target.textContent).toContain('동기화한 뒤 다시 선택해 주세요');
+    expect(target.textContent).not.toContain('열 매핑을 확인해 주세요');
+  });
+
+  it('shows already_done 409 guidance without version-conflict remap flow', async () => {
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url.endsWith('/preview')) {
+        return jsonResponse(409, {
+          error: {
+            code: 'conflict',
+            message: 'already done',
+            details: { reason: 'already_done' }
+          }
+        });
+      }
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    clickButton(target, '미리보기');
+    await waitFor(() => (target.textContent ?? '').includes('이미 실행을 마친 임포트 작업'));
+
+    expect(target.textContent).not.toContain('버전이 변경되었습니다');
+    expect(target.textContent).toContain('새 파일을 선택해 주세요');
+  });
+
+  it('reports a non-idle sync result when clicking now-sync', async () => {
+    await seedOnlyUnsyncedType();
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST') return jsonResponse(201, uploadBody);
+      return jsonResponse(500, {});
+    });
+    const notices: string[] = [];
+    const target = mountScreen(api, {
+      requestSync: async () => ({ state: 'auth_required' }),
+      notify: (message) => notices.push(message)
+    });
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('동기화된 노트 유형이 없습니다'));
+    clickButton(target, '지금 동기화');
+    await waitFor(() => notices.some((message) => message.includes('로그인이 필요합니다')));
+
+    expect(target.textContent).toContain('로그인이 필요합니다');
+    expect(target.textContent).toContain('동기화하지 못했습니다');
+  });
+
+  it('warns but still navigates to notes when result sync is not idle', async () => {
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url.endsWith('/preview')) return jsonResponse(200, previewBody);
+      if (call.url.endsWith('/run')) return jsonResponse(200, runBody);
+      return jsonResponse(500, {});
+    });
+    const notices: string[] = [];
+    const navigated: string[] = [];
+    const target = mountScreen(api, {
+      requestSync: async () => ({ state: 'offline' }),
+      navigateToNotes: async () => {
+        navigated.push('notes');
+      },
+      notify: (message) => notices.push(message)
+    });
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    clickButton(target, '미리보기');
+    await waitFor(() => (target.textContent ?? '').includes('처음 2행 렌더링'));
+    await clickRunWhenReady(target);
+    await waitFor(() => (target.textContent ?? '').includes('임포트 결과'));
+    clickButton(target, '노트 목록으로');
+    await waitFor(() => navigated.includes('notes'));
+
+    const warning = notices.find((message) =>
+      message.includes('아직 동기화되지 않아 노트가 안 보일 수 있습니다')
+    );
+    expect(warning).toContain('오프라인');
   });
 });

@@ -43,6 +43,7 @@
     normalizeSuggestedMapping,
     openNotesAfterPull,
     parseCommonTags,
+    syncStateMessage,
     transitionImportStep,
     validateLocalFile,
     validateMapping,
@@ -52,12 +53,20 @@
   } from './model.js';
   import { renderPreviewRows, type PreviewRenderedRow } from './preview.js';
 
+  type SyncRequester = () => Promise<{ state: string }>;
+
   let {
     api = createHttpImportApi(),
-    openNotes
+    openNotes,
+    requestSync,
+    navigateToNotes,
+    notify
   }: {
     api?: ImportApi;
     openNotes?: () => Promise<void>;
+    requestSync?: SyncRequester;
+    navigateToNotes?: () => Promise<void>;
+    notify?: (message: string) => void;
   } = $props();
 
   const STEPS: readonly { id: ImportStep; label: string }[] = [
@@ -109,6 +118,7 @@
   let running = $state(false);
   let runError = $state('');
   let conflictMessage = $state('');
+  let syncMessage = $state('');
   let syncing = $state(false);
   let navigating = $state(false);
   let fileInput: HTMLInputElement | undefined = $state();
@@ -321,6 +331,7 @@
     conflictMessage = '';
     settingsError = '';
     settingsNotice = '';
+    syncMessage = '';
   }
 
   function clearTransientErrors(): void {
@@ -328,6 +339,7 @@
     retryFile = null;
     settingsError = '';
     settingsNotice = '';
+    syncMessage = '';
     previewError = '';
     runError = '';
     conflictMessage = '';
@@ -704,15 +716,32 @@
     conflictMessage = '';
   }
 
+  function showMessage(message: string): void {
+    if (notify) notify(message);
+    else app.toast(message);
+  }
+
+  function runSync(): Promise<{ state: string }> {
+    return requestSync ? requestSync() : getRuntime().engine.request('manual', { counts: true });
+  }
+
   async function synchronize(): Promise<void> {
     if (syncing) return;
     syncing = true;
+    syncMessage = '';
     try {
-      await getRuntime().engine.request('manual', { counts: true });
-      await loadLocalOptions();
-      resetMapping();
+      const result = await runSync();
+      if (result.state === 'idle') {
+        await loadLocalOptions();
+        resetMapping();
+        showMessage(syncStateMessage('idle'));
+        return;
+      }
+      syncMessage = syncStateMessage(result.state);
+      showMessage(syncMessage);
     } catch {
-      app.toast('동기화하지 못했습니다.');
+      syncMessage = syncStateMessage('error');
+      showMessage(syncMessage);
     } finally {
       syncing = false;
     }
@@ -727,8 +756,12 @@
         return;
       }
       await openNotesAfterPull({
-        pull: () => getRuntime().engine.request('manual', { counts: true }),
-        navigate: () => goto(resolve('/(local)/notes'))
+        pull: runSync,
+        navigate: () => (navigateToNotes ? navigateToNotes() : goto(resolve('/(local)/notes'))),
+        notify: (message) => {
+          syncMessage = message;
+          showMessage(message);
+        }
       });
     } finally {
       navigating = false;
@@ -854,6 +887,11 @@
       {#if settingsNotice}
         <AlertBanner tone="neutral" title="열과 샘플을 다시 불러왔습니다">
           {settingsNotice}
+        </AlertBanner>
+      {/if}
+      {#if syncMessage}
+        <AlertBanner tone="warning" title="동기화하지 못했습니다">
+          {syncMessage}
         </AlertBanner>
       {/if}
 

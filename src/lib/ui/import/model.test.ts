@@ -10,10 +10,14 @@ import {
   IMPORT_ERROR_MESSAGES,
   importErrorMessage,
   importRequiredFieldIds,
+  isAlreadyDoneError,
   isMappingValidationError,
+  isVersionConflict,
   normalizeSuggestedMapping,
+  notesNavigationMessage,
   openNotesAfterPull,
   parseCommonTags,
+  syncStateMessage,
   transitionImportStep,
   validateLocalFile,
   validateMapping
@@ -244,6 +248,98 @@ describe('import error messages and local checks', () => {
         })
       )
     ).toBe(false);
+    expect(
+      isMappingValidationError(
+        new ImportApiError({
+          status: 422,
+          code: 'invalid_input',
+          message: 'Import rows failed note validation',
+          details: { reason: 'note_validation', errors: [{ index: 0 }] }
+        })
+      )
+    ).toBe(false);
+  });
+
+  it('distinguishes 422 reasons, filename, limits and already_done', () => {
+    const error422 = (reason: string, extra: Record<string, unknown> = {}) =>
+      new ImportApiError({
+        status: 422,
+        code: 'invalid_input',
+        message: reason,
+        details: { reason, ...extra }
+      });
+
+    expect(importErrorMessage(error422('unknown_deck'))).toContain('동기화');
+    expect(importErrorMessage(error422('unknown_deck'))).not.toContain('열 매핑');
+    expect(importErrorMessage(error422('unknown_notetype'))).toContain('동기화');
+    expect(importErrorMessage(error422('archived_notetype'))).toContain('동기화');
+    expect(importErrorMessage(error422('archived_notetype'))).toContain('보관');
+    expect(importErrorMessage(error422('unknown_version'))).toContain('동기화');
+    expect(importErrorMessage(error422('note_validation'))).not.toContain('열 매핑');
+    expect(importErrorMessage(error422('note_validation'))).not.toContain('동기화');
+    expect(importErrorMessage(error422('invalid_mapping'))).toBe(IMPORT_ERROR_MESSAGES.mapping);
+    expect(importErrorMessage(error422('some_unknown_reason'))).not.toContain('열 매핑');
+    expect(importErrorMessage(error422('some_unknown_reason'))).not.toContain('동기화');
+    expect(importErrorMessage(error422('invalid_filename'))).toBe(
+      IMPORT_ERROR_MESSAGES.invalidFilename
+    );
+    expect(importErrorMessage(error422('filename_too_long'))).toBe(
+      IMPORT_ERROR_MESSAGES.invalidFilename
+    );
+
+    expect(
+      importErrorMessage(
+        new ImportApiError({
+          status: 413,
+          code: 'payload_too_large',
+          message: 'rows',
+          details: { reason: 'rows' }
+        })
+      )
+    ).toContain('5만 행');
+    expect(
+      importErrorMessage(
+        new ImportApiError({
+          status: 413,
+          code: 'payload_too_large',
+          message: 'bytes',
+          details: { reason: 'bytes' }
+        })
+      )
+    ).toContain('10MB');
+
+    const alreadyDone = new ImportApiError({
+      status: 409,
+      code: 'conflict',
+      message: 'already done',
+      details: { reason: 'already_done' }
+    });
+    expect(isAlreadyDoneError(alreadyDone)).toBe(true);
+    expect(isVersionConflict(alreadyDone)).toBe(false);
+    expect(importErrorMessage(alreadyDone)).toBe(IMPORT_ERROR_MESSAGES.alreadyDone);
+    const conflict = new ImportApiError({
+      status: 409,
+      code: 'conflict',
+      message: 'conflict',
+      details: { current_version_id: 'basic@2' }
+    });
+    expect(isVersionConflict(conflict)).toBe(true);
+  });
+
+  it('maps sync engine states to guidance and notes navigation warnings', () => {
+    expect(syncStateMessage('idle')).toBe('동기화했습니다.');
+    expect(syncStateMessage('offline')).toContain('오프라인');
+    expect(syncStateMessage('auth_required')).toContain('로그인');
+    expect(syncStateMessage('device_revoked')).toContain('폐기');
+    expect(syncStateMessage('upgrade_required')).toContain('업데이트');
+    expect(syncStateMessage('device_changed')).toContain('기기 변경');
+    expect(syncStateMessage('error')).toContain('동기화하지 못했습니다');
+    expect(syncStateMessage('something_else')).toContain('동기화하지 못했습니다');
+    expect(notesNavigationMessage('idle')).toBeNull();
+    expect(notesNavigationMessage('offline')).toContain(
+      '아직 동기화되지 않아 노트가 안 보일 수 있습니다'
+    );
+    expect(notesNavigationMessage('auth_required')).toContain('로그인');
   });
 
   it('rejects files over 10MB locally and parses common tags', () => {
@@ -394,17 +490,44 @@ describe('import error messages and local checks', () => {
     ]);
   });
 
-  it('requests one pull before navigating to notes even if it fails', async () => {
+  it('requests one pull before navigating to notes and warns when not idle', async () => {
     const calls: string[] = [];
-    await openNotesAfterPull({
+    const notices: string[] = [];
+    const failed = await openNotesAfterPull({
       pull: async () => {
         calls.push('pull');
         throw new Error('network');
       },
       navigate: () => {
         calls.push('navigate');
-      }
+      },
+      notify: (message) => notices.push(message)
     });
     expect(calls).toEqual(['pull', 'navigate']);
+    expect(failed.state).toBe('error');
+    expect(notices[0]).toContain('아직 동기화되지 않아 노트가 안 보일 수 있습니다');
+
+    const idleCalls: string[] = [];
+    const idleNotices: string[] = [];
+    const idle = await openNotesAfterPull({
+      pull: async () => ({ state: 'idle' }),
+      navigate: () => {
+        idleCalls.push('navigate');
+      },
+      notify: (message) => idleNotices.push(message)
+    });
+    expect(idle).toEqual({ state: 'idle', message: null });
+    expect(idleCalls).toEqual(['navigate']);
+    expect(idleNotices).toEqual([]);
+
+    const offlineNotices: string[] = [];
+    const offline = await openNotesAfterPull({
+      pull: async () => ({ state: 'offline' }),
+      navigate: () => undefined,
+      notify: (message) => offlineNotices.push(message)
+    });
+    expect(offline.message).toContain('오프라인');
+    expect(offline.message).toContain('아직 동기화되지 않아 노트가 안 보일 수 있습니다');
+    expect(offlineNotices).toHaveLength(1);
   });
 });

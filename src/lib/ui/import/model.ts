@@ -34,11 +34,22 @@ export const IMPORT_LIMITS = {
 export const IMPORT_ERROR_MESSAGES = {
   fileTooLarge: '파일 크기가 10MB를 넘습니다. 최대 10MB·5만 행까지 가져올 수 있습니다.',
   tooLarge: '파일 크기 또는 행 수가 제한을 넘었습니다. 최대 10MB·5만 행까지 가져올 수 있습니다.',
+  tooLargeBytes: '파일 크기가 10MB를 넘습니다. 10MB 이하 파일을 선택해 주세요.',
+  tooLargeRows: '데이터 행이 5만 행을 넘습니다. 5만 행 이하로 나눠 가져와 주세요.',
   encoding: 'UTF-8 인코딩이 아닙니다. 파일을 UTF-8(BOM 허용)로 저장한 뒤 다시 시도하세요.',
   mapping: '열 매핑을 확인해 주세요. 같은 필드 중복 연결이나 필수 필드 누락이 있습니다.',
+  unknownDeck:
+    '대상 덱을 찾을 수 없습니다. 덱이 삭제되었을 수 있으니 동기화한 뒤 다시 선택해 주세요.',
+  unknownNotetype: '노트 유형을 찾을 수 없습니다. 동기화한 뒤 다시 선택해 주세요.',
+  archivedNotetype: '보관된 노트 유형입니다. 동기화한 뒤 다른 노트 유형을 선택해 주세요.',
+  unknownVersion: '노트 유형 버전을 찾을 수 없습니다. 동기화한 뒤 다시 선택해 주세요.',
+  noteValidation: '노트 값 검증에 실패했습니다. 미리보기의 오류 행을 확인해 주세요.',
+  invalidFilename:
+    '파일 이름이 올바르지 않습니다. 255자 이하의 제어문자가 없는 이름으로 다시 선택해 주세요.',
   versionConflict: '노트 유형 버전이 변경되었습니다. 다시 매핑하고 미리보기를 받아 주세요.',
   versionConflictSync:
     '노트 유형 버전이 변경되었습니다. 먼저 동기화한 뒤 다시 매핑하고 미리보기를 받아 주세요.',
+  alreadyDone: '이미 실행을 마친 임포트 작업입니다. 새 파일을 선택해 주세요.',
   network: '서버에 연결할 수 없습니다. 인터넷 연결을 확인하세요.'
 } as const;
 
@@ -103,16 +114,31 @@ export function importErrorMessage(
     return '임포트 작업을 찾을 수 없습니다. 파일을 다시 선택해 주세요.';
   }
   if (apiError.status === 409) {
+    if (apiError.details?.reason === 'already_done') {
+      return IMPORT_ERROR_MESSAGES.alreadyDone;
+    }
     return IMPORT_ERROR_MESSAGES.versionConflict;
   }
   if (apiError.status === 413) {
+    if (apiError.details?.reason === 'rows') return IMPORT_ERROR_MESSAGES.tooLargeRows;
+    if (apiError.details?.reason === 'bytes') return IMPORT_ERROR_MESSAGES.tooLargeBytes;
     return IMPORT_ERROR_MESSAGES.tooLarge;
   }
-  if (apiError.status === 422) {
-    if (apiError.details?.reason === 'encoding') {
-      return IMPORT_ERROR_MESSAGES.encoding;
+  if (apiError.status === 422 || apiError.status === 400) {
+    const details = apiError.details;
+    const reason = typeof details?.reason === 'string' ? details.reason : null;
+    if (reason === 'encoding') return IMPORT_ERROR_MESSAGES.encoding;
+    if (reason === 'invalid_mapping') return IMPORT_ERROR_MESSAGES.mapping;
+    if (reason === 'unknown_deck') return IMPORT_ERROR_MESSAGES.unknownDeck;
+    if (reason === 'unknown_notetype') return IMPORT_ERROR_MESSAGES.unknownNotetype;
+    if (reason === 'archived_notetype') return IMPORT_ERROR_MESSAGES.archivedNotetype;
+    if (reason === 'unknown_version') return IMPORT_ERROR_MESSAGES.unknownVersion;
+    if (reason === 'note_validation') return IMPORT_ERROR_MESSAGES.noteValidation;
+    if (reason?.includes('filename')) return IMPORT_ERROR_MESSAGES.invalidFilename;
+    if (apiError.status === 422 && details && 'filename' in details) {
+      return IMPORT_ERROR_MESSAGES.invalidFilename;
     }
-    return IMPORT_ERROR_MESSAGES.mapping;
+    return fallback;
   }
   if (apiError.status >= 500) {
     return '서버에 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.';
@@ -132,7 +158,21 @@ export function conflictCurrentVersionId(error: unknown): string | null {
 export function isVersionConflict(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const apiError = error as ImportApiError;
-  return apiError.name === 'ImportApiError' && apiError.status === 409;
+  return (
+    apiError.name === 'ImportApiError' &&
+    apiError.status === 409 &&
+    apiError.details?.reason !== 'already_done'
+  );
+}
+
+export function isAlreadyDoneError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const apiError = error as ImportApiError;
+  return (
+    apiError.name === 'ImportApiError' &&
+    apiError.status === 409 &&
+    apiError.details?.reason === 'already_done'
+  );
 }
 
 /** 422 mapping validation failure (missing/duplicate fields or column count mismatch). */
@@ -140,9 +180,35 @@ export function isMappingValidationError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const apiError = error as ImportApiError;
   if (apiError.name !== 'ImportApiError' || apiError.status !== 422) return false;
-  const detail = apiError.details;
-  if (!detail) return false;
-  return detail.reason === 'invalid_mapping' || Array.isArray(detail.errors);
+  return apiError.details?.reason === 'invalid_mapping';
+}
+
+/** User-facing sync result messages (F 6절, J 6절). */
+export function syncStateMessage(state: string): string {
+  switch (state) {
+    case 'idle':
+      return '동기화했습니다.';
+    case 'offline':
+      return '오프라인 상태라 동기화하지 못했습니다.';
+    case 'auth_required':
+      return '로그인이 필요합니다. 다시 로그인해 주세요.';
+    case 'device_revoked':
+      return '이 기기는 폐기되었습니다. 다시 로그인해 주세요.';
+    case 'device_changed':
+      return '기기 변경 확인이 필요합니다.';
+    case 'upgrade_required':
+      return '앱 업데이트가 필요합니다. 새로고침해 주세요.';
+    case 'syncing':
+      return '동기화가 아직 끝나지 않았습니다. 잠시 뒤 다시 시도해 주세요.';
+    default:
+      return '동기화하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+  }
+}
+
+/** Result screen notice when moving to notes after a non-idle pull (F 6절). */
+export function notesNavigationMessage(state: string): string | null {
+  if (state === 'idle') return null;
+  return `${syncStateMessage(state)} 아직 동기화되지 않아 노트가 안 보일 수 있습니다.`;
 }
 
 export const DELIMITER_OPTIONS: readonly { id: DelimiterChoice; label: string }[] = [
@@ -480,17 +546,30 @@ export function buildImportOptions(input: {
   };
 }
 
-/** J 8절: request one pull for the imported notes, then move to P04. */
+/**
+ * J 8절/F 6절: request one pull for the imported notes, then move to P04.
+ * Non-idle sync outcomes still navigate but notify the user that the notes may
+ * not be visible yet.
+ */
 export async function openNotesAfterPull(options: {
   pull: () => Promise<unknown>;
   navigate: () => Promise<void> | void;
-}): Promise<void> {
+  notify?: (message: string) => void;
+}): Promise<{ state: string; message: string | null }> {
+  let state = 'error';
   try {
-    await options.pull();
+    const result = await options.pull();
+    if (result && typeof result === 'object' && 'state' in result) {
+      const value = (result as { state?: unknown }).state;
+      if (typeof value === 'string') state = value;
+    }
   } catch {
-    // The notes will still arrive on a later pull; keep navigation predictable.
+    state = 'error';
   }
+  const message = notesNavigationMessage(state);
+  if (message) options.notify?.(message);
   await options.navigate();
+  return { state, message };
 }
 
 export function fieldNameMap(definition: NoteTypeDefinition | null): Map<string, string> {
