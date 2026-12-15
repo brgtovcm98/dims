@@ -57,6 +57,47 @@ function page(rows: PullPage['rows'], extra: Partial<PullPage> = {}): PullPage {
   };
 }
 
+const definition = {
+  fields: [{ id: 'f1', name: 'Front', kind: 'markdown', required: true }],
+  sort_field_id: 'f1',
+  templates: [
+    {
+      id: 't1',
+      name: 'T',
+      mode: 'blocks',
+      front: [{ field_id: 'f1', style: 'body' }],
+      back: [{ field_id: 'f1', style: 'body' }]
+    }
+  ],
+  css: ''
+};
+
+function noteTypeVersionRow(id: string, parentId: string | null, serverSeq: number | null = 1) {
+  return {
+    id,
+    type_id: 'custom',
+    parent_id: parentId,
+    definition,
+    created_at: NOW,
+    device_id: serverSeq === null ? null : 'device-a',
+    server_seq: serverSeq ?? 0
+  };
+}
+
+function customNoteTypeRow(currentVersionId: string, updatedAt = NOW) {
+  return {
+    id: 'custom',
+    name: 'Old name',
+    current_version_id: currentVersionId,
+    archived_at: null,
+    created_at: NOW,
+    updated_at: updatedAt,
+    deleted_at: null,
+    device_id: 'device-a',
+    server_seq: 1
+  };
+}
+
 describe('applyPullPage', () => {
   it('returns the deduplicated tables it actually wrote (empty page writes nothing)', async () => {
     await addNote();
@@ -294,6 +335,142 @@ describe('applyPullPage', () => {
       name: 'Legacy rename',
       current_version_id: 'v2'
     });
+  });
+
+  it('does not roll back to a sibling version on legacy metadata reapply', async () => {
+    const v0 = noteTypeVersionRow('v0', null);
+    const v1 = noteTypeVersionRow('v1', 'v0');
+    const v2 = noteTypeVersionRow('v2', 'v0');
+    await db.note_type.put(customNoteTypeRow('v2'));
+    await db.note_type_version.bulkPut([v0, v1, v2]);
+    await db.outbox.put({
+      device_seq: 7,
+      kind: 'upsert',
+      entity: 'note_type',
+      entity_id: 'custom',
+      payload: {
+        id: 'custom',
+        name: 'Sibling rename',
+        current_version_id: 'v1',
+        archived_at: null,
+        created_at: NOW,
+        updated_at: NOW + 50,
+        deleted_at: null,
+        device_id: 'device-a',
+        version: v1
+      },
+      client_time: NOW + 50
+    });
+    await db.sync_state.put({ ...(await getSyncState(db)), next_device_seq: 8 });
+
+    await applyPullPage(
+      db,
+      page({
+        note_type: [
+          {
+            ...customNoteTypeRow('v2', NOW + 50),
+            name: 'Sibling rename',
+            server_seq: 60
+          }
+        ]
+      })
+    );
+
+    expect(await db.note_type.get('custom')).toMatchObject({
+      name: 'Sibling rename',
+      current_version_id: 'v2'
+    });
+  });
+
+  it('keeps the existing pointer when replaying an op for an already stored version', async () => {
+    const v0 = noteTypeVersionRow('v0', null);
+    const v2 = noteTypeVersionRow('v2', 'v0');
+    const v3 = noteTypeVersionRow('v3', 'v0');
+    await db.note_type.put(customNoteTypeRow('v3'));
+    await db.note_type_version.bulkPut([v0, v2, v3]);
+    await db.outbox.put({
+      device_seq: 7,
+      kind: 'upsert',
+      entity: 'note_type',
+      entity_id: 'custom',
+      payload: {
+        id: 'custom',
+        name: 'Replayed rename',
+        current_version_id: 'v2',
+        archived_at: null,
+        created_at: NOW,
+        updated_at: NOW + 50,
+        deleted_at: null,
+        device_id: 'device-a',
+        version: v2
+      },
+      client_time: NOW + 50
+    });
+    await db.sync_state.put({ ...(await getSyncState(db)), next_device_seq: 8 });
+
+    await applyPullPage(
+      db,
+      page({
+        note_type: [
+          {
+            ...customNoteTypeRow('v3', NOW + 50),
+            name: 'Replayed rename',
+            server_seq: 60
+          }
+        ]
+      })
+    );
+
+    expect(await db.note_type.get('custom')).toMatchObject({
+      name: 'Replayed rename',
+      current_version_id: 'v3'
+    });
+  });
+
+  it('updates the pointer when a pending op introduces a new version', async () => {
+    const v0 = noteTypeVersionRow('v0', null);
+    const v2 = noteTypeVersionRow('v2', 'v0');
+    const v3Pending = noteTypeVersionRow('v3', 'v2', null);
+    await db.note_type.put(customNoteTypeRow('v2'));
+    await db.note_type_version.bulkPut([v0, v2, v3Pending]);
+    await db.outbox.put({
+      device_seq: 7,
+      kind: 'upsert',
+      entity: 'note_type',
+      entity_id: 'custom',
+      payload: {
+        id: 'custom',
+        name: 'New version',
+        current_version_id: 'v3',
+        archived_at: null,
+        created_at: NOW,
+        updated_at: NOW + 50,
+        deleted_at: null,
+        device_id: 'device-a',
+        version: v3Pending
+      },
+      client_time: NOW + 50
+    });
+    await db.sync_state.put({ ...(await getSyncState(db)), next_device_seq: 8 });
+
+    await applyPullPage(
+      db,
+      page({
+        note_type: [
+          {
+            ...customNoteTypeRow('v2', NOW),
+            name: 'Server name',
+            server_seq: 60
+          }
+        ]
+      })
+    );
+
+    expect(await db.note_type.get('custom')).toMatchObject({
+      name: 'New version',
+      current_version_id: 'v3'
+    });
+    expect((await db.note_type_version.get('v3'))?.server_seq).toBe(0);
   });
 
   it('applies legacy out-of-range settings rows from a pull without throwing', async () => {

@@ -37,18 +37,34 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<s
         version?: Record<string, unknown>;
       };
       const existingType = await db.note_type.get(op.entity_id);
+      const versionId = typeof version?.id === 'string' ? version.id : undefined;
       const payloadPointer =
         typeof type.current_version_id === 'string' ? type.current_version_id : undefined;
-      let nextPointer = payloadPointer ?? existingType?.current_version_id;
-      if (
-        existingType &&
-        payloadPointer !== undefined &&
-        existingType.current_version_id !== payloadPointer &&
-        (await isAncestorVersion(db, payloadPointer, existingType.current_version_id))
-      ) {
-        // Legacy metadata-only ops may still carry the old pointer; a stale
-        // rename must not roll back the newer local current version.
-        nextPointer = existingType.current_version_id;
+      const existingVersion =
+        versionId === undefined ? undefined : await db.note_type_version.get(versionId);
+      // Match server `handleNoteTypeUpsert`: an op for a version already
+      // stored locally (metadata/replay) never moves the pointer. A version
+      // created locally (`server_seq = 0`, `device_id = null`) or missing from
+      // the local copy is the new immutable version introduced by this op and
+      // follows the existing pointer LWW/tie-break rule.
+      const introducesNewVersion =
+        versionId !== undefined &&
+        (existingVersion === undefined ||
+          (existingVersion.server_seq === 0 && existingVersion.device_id === null));
+      let nextPointer = existingType?.current_version_id ?? payloadPointer;
+      if (introducesNewVersion && versionId !== undefined) {
+        if (!existingType) {
+          nextPointer = versionId;
+        } else {
+          const incomingUpdatedAt =
+            typeof type.updated_at === 'number' ? type.updated_at : op.client_time;
+          const existingUpdatedAt = existingType.updated_at;
+          const currentPointer = existingType.current_version_id;
+          const pointerWins =
+            incomingUpdatedAt > existingUpdatedAt ||
+            (incomingUpdatedAt === existingUpdatedAt && versionId > (currentPointer ?? ''));
+          nextPointer = pointerWins ? versionId : currentPointer;
+        }
       }
       const nextType = {
         ...(existingType ?? {}),
@@ -209,22 +225,6 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<s
   }
 
   return [];
-}
-
-async function isAncestorVersion(
-  db: DimsDB,
-  ancestorId: string,
-  descendantId: string
-): Promise<boolean> {
-  const seen = new Set<string>();
-  let cursor: string | null = descendantId;
-  while (cursor !== null && !seen.has(cursor)) {
-    if (cursor === ancestorId) return true;
-    seen.add(cursor);
-    const row = await db.note_type_version.get(cursor);
-    cursor = (row?.parent_id ?? null) as string | null;
-  }
-  return false;
 }
 
 function tableKey(
