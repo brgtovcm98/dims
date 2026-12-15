@@ -11,7 +11,12 @@
  */
 import type { ImportOptions } from '../../shared/schema/import.js';
 import type { NoteTypeDefinition } from '../../shared/types.js';
-import { computeCards, extractSortText, hasFieldValue } from '../cardgen/index.js';
+import {
+  computeCards,
+  extractSortText,
+  hasFieldValue,
+  type ComputedCard
+} from '../cardgen/index.js';
 import { checksum, normalizeTag } from '../text/normalize.js';
 import { importRequiredFieldIds } from './mapping.js';
 import type { ImportDataRow, ParsedImportDocument } from './parse.js';
@@ -38,6 +43,17 @@ export interface ValidatedImportRow {
   cells: string[];
   /** Present for non-error rows; used for duplicate checks. */
   checksum?: number;
+  /**
+   * Full card/checksum preparation when a real note id is supplied (run).
+   * Lets `service/notes` reuse the same core/cardgen result without a second
+   * round of card generation and checksum hashing (F4).
+   */
+  build?: {
+    noteId: string;
+    cards: ComputedCard[];
+    sortText: string;
+    checksum: number;
+  };
 }
 
 export interface ImportTotals {
@@ -57,6 +73,8 @@ export interface AnalyzeImportInput {
   document: ParsedImportDocument;
   options: ImportOptions;
   definition: NoteTypeDefinition;
+  /** Optional real note id per valid row; Preview omits it (placeholder id). */
+  noteIdForRow?: (row: ImportDataRow, index: number) => string;
 }
 
 function parseTagCell(value: string): string[] {
@@ -75,7 +93,8 @@ async function analyzeRow(
   row: ImportDataRow,
   columnCount: number,
   options: ImportOptions,
-  definition: NoteTypeDefinition
+  definition: NoteTypeDefinition,
+  noteIdFactory?: () => string
 ): Promise<ValidatedImportRow> {
   const warnings: string[] = [];
   const cells = normalizedCells(row, columnCount);
@@ -120,10 +139,12 @@ async function analyzeRow(
 
   let cards = 0;
   let rowChecksum: number | undefined;
+  let build: ValidatedImportRow['build'];
 
   if (errors.length === 0) {
+    const noteId = noteIdFactory ? noteIdFactory() : PREVIEW_NOTE_ID;
     const note = {
-      id: PREVIEW_NOTE_ID,
+      id: noteId,
       notetype: options.notetype_id,
       fields
     };
@@ -139,6 +160,9 @@ async function analyzeRow(
       cards = computed.length;
       const sortText = extractSortText(note, version);
       rowChecksum = await checksum(sortText);
+      if (noteIdFactory) {
+        build = { noteId, cards: computed, sortText, checksum: rowChecksum };
+      }
     }
   }
 
@@ -152,7 +176,8 @@ async function analyzeRow(
     warnings,
     errors,
     cells,
-    ...(action === 'error' || rowChecksum === undefined ? {} : { checksum: rowChecksum })
+    ...(action === 'error' || rowChecksum === undefined ? {} : { checksum: rowChecksum }),
+    ...(build === undefined ? {} : { build })
   };
 }
 
@@ -162,8 +187,18 @@ async function analyzeRow(
  */
 export async function analyzeImportRows(input: AnalyzeImportInput): Promise<ValidatedImport> {
   const rows: ValidatedImportRow[] = [];
-  for (const row of input.document.rows) {
-    rows.push(await analyzeRow(row, input.document.column_count, input.options, input.definition));
+  for (const [index, row] of input.document.rows.entries()) {
+    const makeId = input.noteIdForRow;
+    const noteIdFactory = makeId ? () => makeId(row, index) : undefined;
+    rows.push(
+      await analyzeRow(
+        row,
+        input.document.column_count,
+        input.options,
+        input.definition,
+        noteIdFactory
+      )
+    );
   }
 
   const totals: ImportTotals = {

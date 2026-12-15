@@ -2,7 +2,8 @@ import { DATA_DIR } from '$app/env/private';
 import { getDb } from '#lib/server/db/index.js';
 import { fail, toErrorResponse } from '#lib/server/http/errors.js';
 import { upload } from '#lib/server/service/import/index.js';
-import { importUploadQuerySchema } from '#lib/shared/schema/import.js';
+import { importUploadQuerySchema, validateImportFilename } from '#lib/shared/schema/import.js';
+import { DomainError } from '#lib/server/service/errors.js';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, url, locals }) => {
@@ -15,6 +16,15 @@ export const POST: RequestHandler = async ({ request, url, locals }) => {
 
   try {
     const query = importUploadQuerySchema.parse(Object.fromEntries(url.searchParams));
+    const filenameCheck = validateImportFilename(query.filename);
+    if (!filenameCheck.ok) {
+      throw new DomainError(
+        'invalid_input',
+        filenameCheck.message,
+        filenameCheck.details,
+        filenameCheck.status
+      );
+    }
     if (!request.body) {
       return fail('invalid_input', 'request body is required');
     }

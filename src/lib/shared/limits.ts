@@ -22,6 +22,12 @@ export const IMPORT_MAX_BYTES = 10 * 1024 * 1024;
 /** D 5절: CSV/TSV import row limit (50,000 data rows). */
 export const IMPORT_MAX_ROWS = 50_000;
 
+/** E 2절 보안·한도: maximum columns per imported row. */
+export const IMPORT_MAX_COLUMNS = 500;
+
+/** E 2절 보안·한도: maximum upload filename length. */
+export const IMPORT_FILENAME_MAX_LENGTH = 255;
+
 /** D 5절/E 2절: preview and upload sample rows. */
 export const IMPORT_SAMPLE_ROWS = 20;
 

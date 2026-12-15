@@ -4,7 +4,13 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseCsvRows } from '../../../core/import/index.js';
 import type { ImportOptions } from '../../../shared/schema/import.js';
-import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, SYNC_PROTOCOL } from '../../../shared/limits.js';
+import {
+  IMPORT_FILENAME_MAX_LENGTH,
+  IMPORT_MAX_BYTES,
+  IMPORT_MAX_COLUMNS,
+  IMPORT_MAX_ROWS,
+  SYNC_PROTOCOL
+} from '../../../shared/limits.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import { card, device, importJob, note, noteTag, serverSyncState } from '../../db/schema.js';
 import { SERVER_SYNC_STATE_ID } from '../../db/seq.js';
@@ -554,6 +560,42 @@ describe('service/import upload → preview → run', () => {
     expect(current.db.select().from(note).all()).toHaveLength(6);
   });
 
+  it('rejects preview on a done job with 409 already_done and keeps options/errors frozen', async () => {
+    const uploaded = await upload(ctx, {
+      body: bytesOf('duplicates-errors.csv'),
+      filename: 'duplicates-errors.csv',
+      delimiter: 'auto',
+      has_header: true
+    });
+    const options = basicOptions();
+    const ran = await run(ctx, uploaded.id, options);
+    expect(ran.summary.notes_added).toBe(3);
+    const csvBefore = await errorCsv(ctx, uploaded.id);
+    const jobBefore = current.db
+      .select()
+      .from(importJob)
+      .where(eq(importJob.id, uploaded.id))
+      .get();
+
+    const changed = basicOptions({ has_header: false, duplicate: 'add' });
+    await expectDomainError(() => preview(ctx, uploaded.id, changed), {
+      code: 'conflict',
+      status: 409,
+      details: { reason: 'already_done' }
+    });
+    await expectDomainError(() => preview(ctx, uploaded.id, options), {
+      code: 'conflict',
+      status: 409,
+      details: { reason: 'already_done' }
+    });
+
+    const jobAfter = current.db.select().from(importJob).where(eq(importJob.id, uploaded.id)).get();
+    expect(jobAfter?.status).toBe('done');
+    expect(jobAfter?.options).toEqual(jobBefore?.options);
+    expect(jobAfter?.options).toMatchObject({ has_header: true, duplicate: 'skip' });
+    expect(await errorCsv(ctx, uploaded.id)).toBe(csvBefore);
+  });
+
   it('returns the previous result when run is called again for a done job', async () => {
     const uploaded = await upload(ctx, {
       body: bytesOf('basic-bom.csv'),
@@ -571,6 +613,27 @@ describe('service/import upload → preview → run', () => {
     expect(changedOptions).toEqual(first);
     expect(current.db.select().from(note).all()).toHaveLength(2);
     expect(current.db.select().from(card).all()).toHaveLength(2);
+  });
+
+  it('neutralizes CSV formula cells and headers in errors.csv', async () => {
+    const uploaded = await upload(ctx, {
+      body: new TextEncoder().encode('=front,back\r\n,"=1+1"\r\n,"+sum"\r\n'),
+      filename: 'formula.csv',
+      delimiter: 'auto',
+      has_header: true
+    });
+    const options = basicOptions({
+      mapping: [
+        { kind: 'field', field_id: 'front' },
+        { kind: 'field', field_id: 'back' }
+      ]
+    });
+    const ran = await run(ctx, uploaded.id, options);
+    expect(ran.error_count).toBe(2);
+    const rows = parseCsvRows(await errorCsv(ctx, uploaded.id), 'comma');
+    expect(rows[0]).toEqual(['row_number', 'reason', "'=front", 'back']);
+    expect(rows[1]).toEqual(['2', 'front:required', '', "'=1+1"]);
+    expect(rows[2]).toEqual(['3', 'front:required', '', "'+sum"]);
   });
 
   it('rolls back notes, cards, tags, FTS and job state when a middle insert fails', async () => {
@@ -710,7 +773,88 @@ describe('service/import validation, limits and encoding', () => {
         }),
       { code: 'payload_too_large', status: 413, details: { reason: 'rows' } }
     );
+    const blankFlood = new TextEncoder().encode('\n'.repeat(IMPORT_MAX_ROWS + 10));
+    await expectDomainError(
+      () =>
+        upload(ctx, {
+          body: blankFlood,
+          filename: 'blank.csv',
+          delimiter: 'auto',
+          has_header: true
+        }),
+      { code: 'payload_too_large', status: 413, details: { reason: 'rows' } }
+    );
+
+    const columnBomb = new TextEncoder().encode(
+      `${Array.from({ length: IMPORT_MAX_COLUMNS + 2 }, (_, i) => `c${i}`).join(',')}\na,b\n`
+    );
+    await expectDomainError(
+      () =>
+        upload(ctx, {
+          body: columnBomb,
+          filename: 'columns.csv',
+          delimiter: 'auto',
+          has_header: true
+        }),
+      { code: 'payload_too_large', status: 413, details: { reason: 'columns' } }
+    );
     expect(current.db.select().from(importJob).all()).toHaveLength(0);
+  });
+
+  it('accepts a large single cell within 10MB and handles an unterminated quote', async () => {
+    const bigCell = 'x'.repeat(1_000_000);
+    const big = await upload(ctx, {
+      body: new TextEncoder().encode(`front,back\n${bigCell},b\n`),
+      filename: 'big-cell.csv',
+      delimiter: 'auto',
+      has_header: true
+    });
+    expect(big.row_count).toBe(1);
+    expect(big.sample_rows[0][0]).toHaveLength(1_000_000);
+
+    const unterminated = await upload(ctx, {
+      body: new TextEncoder().encode('front,back\n"unterminated,rest'),
+      filename: 'quote.csv',
+      delimiter: 'auto',
+      has_header: true
+    });
+    expect(unterminated.row_count).toBe(1);
+    expect(unterminated.sample_rows[0].join('')).toContain('unterminated');
+  });
+
+  it('rejects invalid upload filenames with 422 and never uses them as storage paths', async () => {
+    const longName = 'a'.repeat(IMPORT_FILENAME_MAX_LENGTH + 1);
+    for (const filename of [
+      longName,
+      'bad\u0000name.csv',
+      'bad\nname.csv',
+      'bad\u007fname.csv',
+      '   '
+    ]) {
+      await expectDomainError(
+        () =>
+          upload(ctx, {
+            body: new TextEncoder().encode('front,back\na,b\n'),
+            filename,
+            delimiter: 'auto',
+            has_header: true
+          }),
+        { code: 'invalid_input', status: 422, details: { reason: 'invalid_filename' } }
+      );
+    }
+    expect(current.db.select().from(importJob).all()).toHaveLength(0);
+    expect(existsSync(join(ctx.dataDir, 'imports'))).toBe(false);
+
+    const traversalName = '../evil.csv';
+    const uploaded = await upload(ctx, {
+      body: new TextEncoder().encode('front,back\na,b\n'),
+      filename: traversalName,
+      delimiter: 'auto',
+      has_header: true
+    });
+    expect(uploaded.filename).toBe(traversalName);
+    expect(existsSync(join(ctx.dataDir, 'imports', `${uploaded.id}.csv`))).toBe(true);
+    expect(existsSync(join(ctx.dataDir, 'evil.csv'))).toBe(false);
   });
 
   it('rejects non-UTF-8 content with 422 invalid_input and reason=encoding', async () => {
