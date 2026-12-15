@@ -69,6 +69,8 @@ export interface PreviewResult {
   delimiter: Delimiter;
   has_header: boolean;
   row_count: number;
+  columns: ImportColumn[];
+  sample_rows: string[][];
   version_id: string;
   rows: PreviewRow[];
   totals: PreviewTotals;

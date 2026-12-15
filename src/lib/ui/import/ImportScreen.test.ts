@@ -40,6 +40,11 @@ const previewBody: PreviewResult = {
   delimiter: 'comma',
   has_header: true,
   row_count: 2,
+  columns: [
+    { index: 0, header: 'front' },
+    { index: 1, header: 'back' }
+  ],
+  sample_rows: [['**apple**', '사과']],
   version_id: 'basic@1',
   rows: [
     {
@@ -232,6 +237,199 @@ describe('P06 import screen', () => {
 
     clickButton(target, '노트 목록으로');
     await waitFor(() => navigated.includes('notes'));
+  });
+
+  it('refreshes columns and samples through preview (same job) when delimiter/header changes', async () => {
+    const { api, calls } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url.endsWith('/preview')) {
+        const body = JSON.parse(String(call.body)) as { delimiter: string; has_header: boolean };
+        if (!body.has_header) {
+          return jsonResponse(200, {
+            ...previewBody,
+            has_header: false,
+            columns: [
+              { index: 0, header: null },
+              { index: 1, header: null }
+            ],
+            sample_rows: [['front', 'back']]
+          });
+        }
+        if (body.delimiter === 'tab') {
+          return jsonResponse(200, {
+            ...previewBody,
+            delimiter: 'tab',
+            columns: [
+              { index: 0, header: 'front' },
+              { index: 1, header: 'back' },
+              { index: 2, header: 'tag' }
+            ],
+            sample_rows: [['A', 'B', 'x y']],
+            rows: [{ ...previewBody.rows[0]!, row_number: 2 }],
+            totals: { notes_to_add: 1, cards_to_create: 1, skipped: 0, errors: 0, warnings: 0 }
+          });
+        }
+        return jsonResponse(200, previewBody);
+      }
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(
+      target,
+      new File(['front\tback\ttag\nA\tB\tx y'], 'words.tsv', { type: 'text/tab-separated-values' })
+    );
+    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+
+    const delimiter = getByLabelText(target, '구분자') as HTMLSelectElement;
+    fireEvent.change(delimiter, { target: { value: 'tab' } });
+    await waitFor(() => (target.textContent ?? '').includes('x y'));
+    expect((target.textContent ?? '').includes('열과 샘플을 다시 불러왔습니다')).toBe(true);
+
+    expect(calls.filter((call) => call.url.startsWith('/api/v1/imports?'))).toHaveLength(1);
+    const previewCalls = calls.filter((call) => call.url.endsWith('/preview'));
+    expect(previewCalls).toHaveLength(1);
+    expect(previewCalls[0]!.url).toBe('/api/v1/imports/job-1/preview');
+    expect(JSON.parse(String(previewCalls[0]!.body))).toMatchObject({
+      delimiter: 'tab',
+      has_header: true
+    });
+    expect((getByLabelText(target, '열 3 매핑') as HTMLSelectElement).value).toBe('tags');
+    expect(target.querySelectorAll('.mapping-row')).toHaveLength(3);
+
+    const headerCheckbox = getByLabelText(target, '첫 행을 헤더로 사용') as HTMLInputElement;
+    fireEvent.click(headerCheckbox);
+    await waitFor(() => (target.textContent ?? '').includes('(헤더 없음)'));
+    expect(calls.filter((call) => call.url.startsWith('/api/v1/imports?'))).toHaveLength(1);
+    expect(calls.filter((call) => call.url.endsWith('/preview'))).toHaveLength(2);
+    expect(JSON.parse(String(calls.at(-1)!.body))).toMatchObject({
+      delimiter: 'tab',
+      has_header: false
+    });
+  });
+
+  it('rebuilds mapping after a column-count change returns 422 from preview', async () => {
+    const { api, calls } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url.endsWith('/preview')) {
+        const body = JSON.parse(String(call.body)) as { delimiter: string; mapping: unknown[] };
+        if (body.delimiter === 'tab' && body.mapping.length !== 3) {
+          return jsonResponse(422, {
+            error: {
+              code: 'invalid_input',
+              message: 'Invalid column mapping',
+              details: {
+                reason: 'invalid_mapping',
+                errors: [{ code: 'mapping_length', message: 'mapping must have 3 entries' }]
+              }
+            }
+          });
+        }
+        return jsonResponse(200, {
+          ...previewBody,
+          delimiter: 'tab',
+          columns: [
+            { index: 0, header: 'front' },
+            { index: 1, header: 'back' },
+            { index: 2, header: 'tag' }
+          ],
+          sample_rows: [['A', 'B', 'x y']]
+        });
+      }
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(
+      target,
+      new File(['front\tback\ttag\nA\tB\tx y'], 'words.tsv', { type: 'text/tab-separated-values' })
+    );
+    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    fireEvent.change(getByLabelText(target, '구분자'), { target: { value: 'tab' } });
+    await waitFor(() => target.querySelectorAll('.mapping-row').length === 3);
+
+    expect(calls.filter((call) => call.url.startsWith('/api/v1/imports?'))).toHaveLength(1);
+    const previewCalls = calls.filter((call) => call.url.endsWith('/preview'));
+    expect(previewCalls).toHaveLength(2);
+    expect(JSON.parse(String(previewCalls[1]!.body))).toMatchObject({
+      delimiter: 'tab',
+      mapping: [
+        { kind: 'field', field_id: 'front' },
+        { kind: 'field', field_id: 'back' },
+        { kind: 'tags' }
+      ]
+    });
+    expect((getByLabelText(target, '열 3 매핑') as HTMLSelectElement).value).toBe('tags');
+  });
+
+  it('offers only the current version for a note type', async () => {
+    const runtime = getRuntime();
+    const definition = {
+      fields: [
+        { id: 'f1', name: '앞면', kind: 'markdown' as const, required: true },
+        { id: 'f2', name: '뒷면', kind: 'markdown' as const, required: false }
+      ],
+      sort_field_id: 'f1',
+      templates: [
+        {
+          id: 't1',
+          name: '기본',
+          mode: 'blocks' as const,
+          front: [{ field_id: 'f1', style: 'body' as const }],
+          back: [{ field_id: 'f2', style: 'body' as const }]
+        }
+      ],
+      css: ''
+    };
+    await runtime.db.note_type.put({
+      id: 'custom-type',
+      name: '사용자 유형',
+      current_version_id: 'v2',
+      archived_at: null,
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      device_id: 'device-a',
+      server_seq: 5
+    });
+    await runtime.db.note_type_version.bulkPut([
+      {
+        id: 'v1',
+        type_id: 'custom-type',
+        parent_id: null,
+        definition,
+        created_at: NOW,
+        device_id: 'device-a',
+        server_seq: 4
+      },
+      {
+        id: 'v2',
+        type_id: 'custom-type',
+        parent_id: 'v1',
+        definition,
+        created_at: NOW,
+        device_id: 'device-a',
+        server_seq: 5
+      }
+    ]);
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST') return jsonResponse(201, uploadBody);
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+
+    const typeSelect = getByLabelText(target, '대상 노트 유형') as HTMLSelectElement;
+    expect(typeSelect.value).toBe('basic');
+    fireEvent.change(typeSelect, { target: { value: 'custom-type' } });
+    await flush();
+    const versionSelect = getByLabelText(target, '대상 버전') as HTMLSelectElement;
+    expect(versionSelect.value).toBe('v2');
+    expect([...versionSelect.options].map((option) => option.value)).toEqual(['v2']);
+    expect(versionSelect.options[0]?.textContent).toContain('v2 (현재)');
   });
 
   it('blocks duplicate and missing required mappings in the settings step', async () => {

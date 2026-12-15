@@ -54,6 +54,11 @@ const previewBody: PreviewResult = {
   delimiter: 'comma',
   has_header: true,
   row_count: 2,
+  columns: [
+    { index: 0, header: 'front' },
+    { index: 1, header: 'back' }
+  ],
+  sample_rows: [['apple', '사과']],
   version_id: 'basic@1',
   rows: [
     {

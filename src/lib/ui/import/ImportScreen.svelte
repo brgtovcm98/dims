@@ -9,11 +9,13 @@
   import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
   import type { DimsDB } from '#lib/client/index.js';
+  import { parseImportDocument, sampleRows as sampleImportRows } from '#lib/core/import/index.js';
   import type { NoteTypeDefinition } from '#lib/shared/types.js';
   import {
     createHttpImportApi,
     ImportApiError,
     type ColumnMap,
+    type Delimiter,
     type DelimiterChoice,
     type DuplicateMode,
     type ImportApi,
@@ -35,6 +37,7 @@
     fieldRequiredSet,
     IMPORT_ERROR_MESSAGES,
     importErrorMessage,
+    isMappingValidationError,
     isVersionConflict,
     mappingEquals,
     normalizeSuggestedMapping,
@@ -97,8 +100,9 @@
   let retryFile = $state<File | null>(null);
   let uploading = $state(false);
   let dragging = $state(false);
-  let reuploading = $state(false);
+  let refreshing = $state(false);
   let settingsError = $state('');
+  let settingsNotice = $state('');
   let previewing = $state(false);
   let previewError = $state('');
   let renderingPreview = $state(false);
@@ -142,7 +146,7 @@
         selectedDeck?.synced &&
         mappingIssues.length === 0 &&
         !previewing &&
-        !reuploading
+        !refreshing
       )
   );
   const canRun = $derived(
@@ -217,14 +221,8 @@
     }
     selectedTypeId = type?.id ?? '';
 
-    let version = type?.versions.find((item) => item.id === selectedVersionId);
-    if (!version) {
-      version =
-        type?.versions.find((item) => item.id === type.currentVersionId && item.synced) ??
-        type?.versions.find((item) => item.synced) ??
-        type?.versions.find((item) => item.id === type.currentVersionId) ??
-        type?.versions[0];
-    }
+    const version =
+      type?.versions.find((item) => item.id === type.currentVersionId) ?? type?.versions[0];
     selectedVersionId = version?.id ?? '';
     definition = version?.definition ?? null;
 
@@ -292,6 +290,7 @@
     runError = '';
     conflictMessage = '';
     settingsError = '';
+    settingsNotice = '';
 
     if (!selectedType || !selectedType.synced || !selectedVersion || !selectedVersion.synced) {
       const preferredType =
@@ -301,12 +300,9 @@
       if (preferredType) {
         selectedTypeId = preferredType.id;
         const preferredVersion =
-          preferredType.versions.find((item) => item.id === response.version_id && item.synced) ??
           preferredType.versions.find(
             (item) => item.id === preferredType.currentVersionId && item.synced
-          ) ??
-          preferredType.versions.find((item) => item.synced) ??
-          preferredType.versions[0];
+          ) ?? preferredType.versions[0];
         selectedVersionId = preferredVersion?.id ?? '';
         definition = preferredVersion?.definition ?? null;
       }
@@ -324,12 +320,14 @@
     runError = '';
     conflictMessage = '';
     settingsError = '';
+    settingsNotice = '';
   }
 
   function clearTransientErrors(): void {
     uploadError = '';
     retryFile = null;
     settingsError = '';
+    settingsNotice = '';
     previewError = '';
     runError = '';
     conflictMessage = '';
@@ -343,7 +341,7 @@
   }
 
   async function uploadFile(candidate: File): Promise<void> {
-    if (uploading || reuploading) return;
+    if (uploading || refreshing) return;
     uploadError = '';
     retryFile = null;
     const localMessage = validateLocalFile(candidate);
@@ -382,7 +380,7 @@
   function onDrop(event: DragEvent): void {
     event.preventDefault();
     dragging = false;
-    if (uploading || reuploading) return;
+    if (uploading || refreshing) return;
     const dropped = event.dataTransfer?.files?.[0];
     if (dropped) void uploadFile(dropped);
   }
@@ -393,36 +391,123 @@
       : 'auto';
   }
 
+  type PreviewShape = {
+    columns: ImportColumn[];
+    sampleRows: string[][];
+    rowCount: number;
+    delimiter: Delimiter;
+    hasHeader: boolean;
+  };
+
+  async function parseLocalShape(
+    delimiter: DelimiterChoice,
+    header: boolean
+  ): Promise<PreviewShape | null> {
+    if (!file) return null;
+    try {
+      const text = await file.text();
+      const document = parseImportDocument(text, { delimiter, has_header: header });
+      return {
+        columns: document.columns,
+        sampleRows: sampleImportRows(document.rows, 20),
+        rowCount: document.rows.length,
+        delimiter: document.delimiter,
+        hasHeader: document.has_header
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function applyRefreshedShape(shape: PreviewShape): void {
+    columns = shape.columns;
+    sampleRows = shape.sampleRows;
+    rowCount = shape.rowCount;
+    delimiterChoice = shape.delimiter;
+    hasHeader = shape.hasHeader;
+    resetMapping();
+    settingsNotice = '열 매핑을 확인한 뒤 미리보기를 눌러 주세요.';
+  }
+
+  async function applyPreviewShape(response: PreviewResult): Promise<void> {
+    let nextColumns = Array.isArray(response.columns) ? response.columns : columns;
+    let nextSampleRows = Array.isArray(response.sample_rows) ? response.sample_rows : sampleRows;
+    if (!Array.isArray(response.columns) || !Array.isArray(response.sample_rows)) {
+      const local = await parseLocalShape(response.delimiter, response.has_header);
+      if (local) {
+        nextColumns = local.columns;
+        nextSampleRows = local.sampleRows;
+      }
+    }
+    applyRefreshedShape({
+      columns: nextColumns,
+      sampleRows: nextSampleRows,
+      rowCount: response.row_count,
+      delimiter: response.delimiter,
+      hasHeader: response.has_header
+    });
+  }
+
   function onDelimiterChange(event: Event): void {
     delimiterChoice = decodeDelimiter((event.currentTarget as HTMLSelectElement).value);
-    void reupload();
+    void refreshFromPreview();
   }
 
   function onHeaderChange(event: Event): void {
     hasHeader = (event.currentTarget as HTMLInputElement).checked;
-    void reupload();
+    void refreshFromPreview();
   }
 
-  async function reupload(): Promise<void> {
-    if (!file || reuploading || uploading) return;
-    reuploading = true;
+  async function refreshFromPreview(): Promise<void> {
+    if (!job || refreshing || uploading) return;
+    const targetJob = job;
+    refreshing = true;
     settingsError = '';
+    settingsNotice = '';
     preview = null;
     renderedRows = [];
     previewError = '';
+    runError = '';
     conflictMessage = '';
     try {
-      const response = await api.upload({
-        file,
-        filename: file.name,
-        delimiter: delimiterChoice,
-        hasHeader
-      });
-      applyUploadResponse(response);
+      const response = await api.preview(targetJob.id, buildOptions());
+      await applyPreviewShape(response);
     } catch (cause) {
-      settingsError = importErrorMessage(cause, '파일을 다시 읽지 못했습니다.');
+      if (isVersionConflict(cause)) {
+        await handleVersionConflict(cause);
+        return;
+      }
+      if (isMappingValidationError(cause) && file) {
+        const local = await parseLocalShape(delimiterChoice, hasHeader);
+        if (local) {
+          applyRefreshedShape(local);
+          if (!definition || !typeSynced || !selectedDeck?.synced) return;
+          const issues = validateMapping({
+            columns,
+            mapping,
+            definition,
+            typeId: selectedTypeId
+          });
+          if (issues.length > 0) return;
+          try {
+            const retried = await api.preview(targetJob.id, buildOptions());
+            await applyPreviewShape(retried);
+          } catch (retryCause) {
+            if (isVersionConflict(retryCause)) {
+              await handleVersionConflict(retryCause);
+              return;
+            }
+            settingsError = importErrorMessage(
+              retryCause,
+              '구분자와 헤더 설정을 다시 적용하지 못했습니다.'
+            );
+          }
+          return;
+        }
+      }
+      settingsError = importErrorMessage(cause, '구분자와 헤더 설정을 다시 적용하지 못했습니다.');
     } finally {
-      reuploading = false;
+      refreshing = false;
     }
   }
 
@@ -431,10 +516,7 @@
     definition = null;
     if (!type) return;
     const version =
-      type.versions.find((item) => item.id === type.currentVersionId && item.synced) ??
-      type.versions.find((item) => item.synced) ??
-      type.versions.find((item) => item.id === type.currentVersionId) ??
-      type.versions[0];
+      type.versions.find((item) => item.id === type.currentVersionId) ?? type.versions[0];
     selectedVersionId = version?.id ?? '';
     definition = version?.definition ?? null;
   }
@@ -501,12 +583,13 @@
   }
 
   async function requestPreview(): Promise<void> {
-    if (previewing || reuploading || uploading) return;
+    if (previewing || refreshing || uploading) return;
     if (!job || !definition || !canRequestPreview) return;
     previewing = true;
     previewError = '';
     conflictMessage = '';
     settingsError = '';
+    settingsNotice = '';
     const targetDefinition = definition;
     const targetTypeId = selectedTypeId;
     const targetVersionId = selectedVersionId;
@@ -566,6 +649,7 @@
     renderedRows = [];
     previewError = '';
     runError = '';
+    settingsNotice = '';
     result = null;
     step = transitionImportStep(step, 'conflict');
     conflictMessage = IMPORT_ERROR_MESSAGES.versionConflict;
@@ -616,6 +700,7 @@
     previewError = '';
     runError = '';
     settingsError = '';
+    settingsNotice = '';
     conflictMessage = '';
   }
 
@@ -757,13 +842,18 @@
         <AlertBanner tone="alert" title="설정을 다시 적용하지 못했습니다">
           {settingsError}
           {#snippet action()}
-            <Button variant="secondary" onclick={() => void reupload()}>다시 시도</Button>
+            <Button variant="secondary" onclick={() => void refreshFromPreview()}>다시 시도</Button>
           {/snippet}
         </AlertBanner>
       {/if}
       {#if previewError}
         <AlertBanner tone="alert" title="미리보기를 만들지 못했습니다">
           {previewError}
+        </AlertBanner>
+      {/if}
+      {#if settingsNotice}
+        <AlertBanner tone="neutral" title="열과 샘플을 다시 불러왔습니다">
+          {settingsNotice}
         </AlertBanner>
       {/if}
 
@@ -830,7 +920,7 @@
               <span>구분자</span>
               <select
                 bind:value={delimiterChoice}
-                disabled={reuploading || uploading}
+                disabled={refreshing || uploading}
                 onchange={onDelimiterChange}
               >
                 {#each DELIMITER_OPTIONS as option (option.id)}
@@ -842,7 +932,7 @@
               <input
                 type="checkbox"
                 checked={hasHeader}
-                disabled={reuploading || uploading}
+                disabled={refreshing || uploading}
                 onchange={onHeaderChange}
               />
               <span>첫 행을 헤더로 사용</span>
@@ -854,7 +944,7 @@
               <span>대상 노트 유형</span>
               <select
                 bind:value={selectedTypeId}
-                disabled={reuploading || uploading || types.length === 0}
+                disabled={refreshing || uploading || types.length === 0}
                 onchange={onTypeChange}
               >
                 {#if types.length === 0}
@@ -871,7 +961,7 @@
               <span>대상 버전</span>
               <select
                 bind:value={selectedVersionId}
-                disabled={reuploading || uploading || !selectedType}
+                disabled={refreshing || uploading || !selectedType}
                 onchange={onVersionChange}
               >
                 {#if !selectedType || selectedType.versions.length === 0}
@@ -888,7 +978,7 @@
               <span>대상 덱</span>
               <select
                 bind:value={selectedDeckId}
-                disabled={reuploading || uploading || decks.length === 0}
+                disabled={refreshing || uploading || decks.length === 0}
                 onchange={onDeckChange}
               >
                 {#if !selectedDeckId}
@@ -981,7 +1071,7 @@
                   <label class="field mapping-select">
                     <span class="visually-hidden">열 {index + 1} 매핑</span>
                     <select
-                      disabled={reuploading || !definition}
+                      disabled={refreshing || !definition}
                       onchange={(event) =>
                         onMappingChange(index, (event.currentTarget as HTMLSelectElement).value)}
                     >
@@ -1003,8 +1093,8 @@
           {/if}
         </section>
 
-        {#if reuploading}
-          <p class="muted small" role="status">구분자와 헤더 설정을 다시 읽는 중…</p>
+        {#if refreshing}
+          <p class="muted small" role="status">구분자와 헤더 설정을 다시 적용하는 중…</p>
         {/if}
 
         <div class="actions">
