@@ -111,7 +111,9 @@ test('two-device sync: note add, edit and review pull to the other device', asyn
         .toBe(addedFront);
       await pageB.goto('/notes');
       await expect(pageB.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
-      await expect(pageB.locator('tbody tr').filter({ hasText: addedFront })).toBeVisible();
+      await expect(
+        pageB.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: addedFront })
+      ).toBeVisible();
     });
 
     await test.step('device A edits the note and device B pulls the edit', async () => {
@@ -158,8 +160,12 @@ test('two-device sync: note add, edit and review pull to the other device', asyn
 
       await pageB.goto('/notes');
       await expect(pageB.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
-      await expect(pageB.locator('tbody tr').filter({ hasText: editedFront })).toBeVisible();
-      await expect(pageB.locator('tbody tr').filter({ hasText: addedFront })).toHaveCount(0);
+      await expect(
+        pageB.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: editedFront })
+      ).toBeVisible();
+      await expect(
+        pageB.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: addedFront })
+      ).toHaveCount(0);
     });
 
     await test.step('device A reviews a card and device B pulls the review', async () => {
@@ -327,8 +333,12 @@ test('two-device sync: concurrent edits resolve by updated_at LWW and offline re
       expect(serverAfter?.updatedAt).toBe(winnerUpdatedAt);
 
       await pageA.goto('/notes');
-      await expect(pageA.locator('tbody tr').filter({ hasText: lwwBFront })).toBeVisible();
-      await expect(pageA.locator('tbody tr').filter({ hasText: lwwAFront })).toHaveCount(0);
+      await expect(
+        pageA.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: lwwBFront })
+      ).toBeVisible();
+      await expect(
+        pageA.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: lwwAFront })
+      ).toHaveCount(0);
 
       await syncNowAndWait(pageB);
       const localBAfterPull = (await localRows<NoteRow>(pageB, 'note')).find(
