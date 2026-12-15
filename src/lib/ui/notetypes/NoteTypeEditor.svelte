@@ -1,8 +1,11 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { beforeNavigate, goto, type BeforeNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { saveNoteTypeLocally } from '../../client/write/actions/entities.js';
+  import {
+    saveNoteTypeLocally,
+    updateNoteTypeMetadataLocally
+  } from '../../client/write/actions/entities.js';
   import type {
     CardRow,
     NoteRow,
@@ -21,6 +24,7 @@
     type HtmlToBlocksPreview
   } from '../../core/notetype/index.js';
   import { uuidv7 } from '../../core/ids/uuidv7.js';
+  import { renderFaces } from '../../core/render/index.js';
   import type {
     FieldKind,
     NoteTypeDefinition,
@@ -28,7 +32,10 @@
     NoteTypeTemplateHtml
   } from '../../shared/types.js';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import CardView from '../components/CardView.svelte';
+  import Icon from '../components/Icon.svelte';
   import TextField from '../components/TextField.svelte';
+  import NoteTypeFieldTable from './NoteTypeFieldTable.svelte';
   import BlockTemplateEditor from '../note-types/BlockTemplateEditor.svelte';
   import HtmlCssEditor from '../note-types/HtmlCssEditor.svelte';
   import type { HtmlCssStarter } from '../note-types/html-css-editor.js';
@@ -38,12 +45,13 @@
     computeExcludedStats,
     definitionsEqual,
     definitionOfVersion,
-    fieldKindLabel,
     formatIssueMessage,
     nextVersionNumber,
     prepareDefinitionForSave,
     summarizeVersionDiff,
     templateLabel,
+    versionNumber,
+    versionSaveHeadline,
     type ExcludedStats,
     type VersionDiffSummary
   } from './model.js';
@@ -68,6 +76,10 @@
   let notes = $state<NoteRow[]>([]);
 
   let newName = $state('');
+  let startMethod = $state<'blank'>('blank');
+  let editName = $state('');
+  let editingTitle = $state(false);
+  let titleInput = $state<HTMLInputElement>();
   let draft = $state<NoteTypeDefinition | null>(null);
   let originalDefinition = $state<NoteTypeDefinition | null>(null);
   let activeTab = $state<'fields' | 'templates'>('fields');
@@ -92,6 +104,8 @@
   let pendingSave = $state<{
     definition: NoteTypeDefinition;
     versionId: string;
+    typeName: string;
+    currentVersionNumber: number;
     versionNumber: number;
     summary: VersionDiffSummary;
     stats: ExcludedStats;
@@ -112,10 +126,42 @@
   );
   let dirty = $derived.by(() => {
     if (!draft) return false;
+    if (nameChanged) return true;
     if (!originalDefinition) return true;
     return !definitionsEqual(draft, originalDefinition);
   });
   let noteCount = $derived(notes.length);
+  let nameChanged = $derived(!isNew && typeRow !== null && editName.trim() !== typeRow.name);
+  let firstCardPreview = $derived.by(() => {
+    if (!isNew || !draft) return null;
+    const template = draft.templates[0];
+    if (!template) return null;
+    try {
+      const fields: Record<string, string> = {};
+      for (const field of draft.fields) {
+        fields[field.id] =
+          field.kind === 'markdown'
+            ? field.name || '예시'
+            : `/media/${(field.kind === 'image' ? 'a' : 'b').repeat(64)}`;
+      }
+      const rendered = renderFaces({
+        noteType: 'custom',
+        templateId: template.id,
+        fields,
+        definition: draft,
+        deckName: '',
+        tags: []
+      });
+      return {
+        front: rendered.front,
+        back: rendered.back,
+        mode: rendered.mode,
+        css: draft.css ?? ''
+      };
+    } catch {
+      return null;
+    }
+  });
 
   function cloneDefinition(definition: NoteTypeDefinition): NoteTypeDefinition {
     return JSON.parse(JSON.stringify(definition)) as NoteTypeDefinition;
@@ -169,10 +215,13 @@
         builtin = false;
         archived = false;
         newName = '';
+        startMethod = 'blank';
+        editName = '';
+        editingTitle = false;
         const blank = buildBlankDefinition(() => uuidv7(Date.now()));
         draft = blank;
         selectedTemplateId = blank.templates[0]?.id ?? '';
-        originalDefinition = null;
+        originalDefinition = cloneDefinition(blank);
         versions = [];
         notes = [];
         return;
@@ -195,6 +244,8 @@
       builtin = isBuiltinNoteTypeId(row.id);
       archived = row.archived_at !== null;
       newName = row.name;
+      editName = row.name;
+      editingTitle = false;
       originalDefinition = cloneDefinition(definition);
       draft = cloneDefinition(definition);
       selectedTemplateId = definition.templates[0]?.id ?? '';
@@ -217,6 +268,42 @@
     notice = '';
     fieldError = '';
     showErrors = false;
+  }
+
+  async function startTitleEdit(): Promise<void> {
+    if (isNew || readOnly || !typeRow) return;
+    if (!editName) editName = typeRow.name;
+    editingTitle = true;
+    await tick();
+    titleInput?.focus();
+    titleInput?.select();
+  }
+
+  function commitTitle(): void {
+    editingTitle = false;
+    titleInput = undefined;
+  }
+
+  function cancelTitle(): void {
+    editName = typeRow?.name ?? '';
+    editingTitle = false;
+    titleInput = undefined;
+  }
+
+  function handleTitleKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      commitTitle();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelTitle();
+    }
+  }
+
+  function setSortField(fieldId: string): void {
+    if (!draft || readOnly) return;
+    touch();
+    draft = { ...draft, sort_field_id: fieldId };
   }
 
   function updateField(fieldId: string, patch: Partial<NoteTypeField>) {
@@ -307,7 +394,7 @@
       const plainDefinition = JSON.parse(JSON.stringify(definition)) as NoteTypeDefinition;
       await saveNoteTypeLocally(store, {
         typeId,
-        name: typeRow.name,
+        name: isNew ? newName.trim() : editName.trim() || typeRow.name,
         definition: plainDefinition,
         versionId,
         parentId
@@ -366,6 +453,10 @@
       notice = '변경 사항이 없습니다.';
       return;
     }
+    if (nameChanged && !editName.trim()) {
+      error = '유형 이름을 입력하세요.';
+      return;
+    }
     const prepared = prepareDefinitionForSave(draft);
     showErrors = true;
     if (prepared.errors.length > 0) {
@@ -377,7 +468,25 @@
     const now = Date.now();
     const diff = diffVersions(originalDefinition, prepared.definition);
     if (!diff.changed) {
-      notice = '변경 사항이 없습니다.';
+      if (nameChanged) {
+        busy = true;
+        error = '';
+        try {
+          await updateNoteTypeMetadataLocally(store, {
+            typeId,
+            name: editName.trim(),
+            now: store.now()
+          });
+          await load();
+          notice = '이름을 변경했습니다.';
+        } catch (cause) {
+          error = cause instanceof Error ? cause.message : '이름을 변경하지 못했습니다.';
+        } finally {
+          busy = false;
+        }
+      } else {
+        notice = '변경 사항이 없습니다.';
+      }
       return;
     }
     if (activeNotes.length === 0) {
@@ -395,10 +504,14 @@
       fields: summary.excludedFields,
       templates: summary.excludedTemplates
     });
+    const nextNumber = nextVersionNumber(versions, typeId, typeRow.current_version_id);
+    const currentNumber = versionNumber(versions, typeRow.current_version_id);
     pendingSave = {
       definition: prepared.definition,
       versionId: uuidv7(now),
-      versionNumber: nextVersionNumber(versions, typeId, typeRow.current_version_id),
+      typeName: editName.trim() || typeRow.name,
+      currentVersionNumber: currentNumber,
+      versionNumber: nextNumber > currentNumber ? nextNumber : currentNumber + 1,
       summary,
       stats,
       noteCount: activeNotes.length
@@ -592,34 +705,75 @@
 </script>
 
 <svelte:head>
-  <title>{isNew ? '노트 유형 만들기' : '노트 유형 편집'} · Dims</title>
+  <title>{isNew ? '새 노트 유형' : '노트 유형 편집'} · Dims</title>
 </svelte:head>
 
 <div class="dims-page editor-page">
   <header class="top-bar">
-    <div class="top-left">
-      <button type="button" class="back" onclick={goBack} aria-label="노트 유형 목록으로">
-        ← 목록
-      </button>
-      <div>
-        <h1>{isNew ? '노트 유형 만들기' : (typeRow?.name ?? '노트 유형')}</h1>
-        {#if !isNew && typeRow}
-          <p class="sub muted">
-            <span class="pill">{builtin ? '기본' : archived ? '보관됨' : '사용자'}</span>
-            <span>
-              현재 버전 v{versions.length > 0
-                ? nextVersionNumber(versions, typeRow.id, typeRow.current_version_id) - 1
-                : 1}
-            </span>
-            <span>사용 노트 {noteCount}개</span>
-          </p>
-        {/if}
+    {#if isNew}
+      <div class="top-left">
+        <h1>새 노트 유형</h1>
       </div>
-    </div>
-    {#if !readOnly}
-      <button type="button" class="primary save" onclick={onSaveClick} disabled={busy}>
-        {busy ? '저장 중…' : isNew ? '저장' : '새 버전 저장'}
-      </button>
+      <div class="header-actions">
+        <button type="button" class="secondary cancel-btn" onclick={goBack} disabled={busy}>
+          취소
+        </button>
+        <button type="button" class="primary save" onclick={onSaveClick} disabled={busy}>
+          <Icon name="check" size={16} />
+          {busy ? '저장 중…' : '유형 만들기'}
+        </button>
+      </div>
+    {:else}
+      <div class="top-left">
+        <button type="button" class="back" onclick={goBack} aria-label="노트 유형 목록으로">
+          <Icon name="back" size={18} />
+          <span>노트 유형</span>
+        </button>
+        <span class="header-divider" aria-hidden="true"></span>
+        <div class="title-wrap">
+          {#if editingTitle}
+            <input
+              bind:this={titleInput}
+              class="title-input"
+              aria-label="유형 이름"
+              value={editName}
+              maxlength={80}
+              oninput={(event) => (editName = event.currentTarget.value)}
+              onkeydown={handleTitleKeydown}
+              onblur={commitTitle}
+            />
+          {:else}
+            <h1>{editName || typeRow?.name || '노트 유형'}</h1>
+            {#if !readOnly && typeRow}
+              <button
+                type="button"
+                class="title-pencil"
+                aria-label="유형 이름 변경"
+                onclick={() => void startTitleEdit()}
+              >
+                <Icon name="pencil" size={16} />
+              </button>
+            {/if}
+          {/if}
+        </div>
+      </div>
+      {#if !readOnly}
+        <div class="header-actions">
+          <button type="button" class="secondary cancel-btn" onclick={goBack} disabled={busy}>
+            취소
+          </button>
+          <button
+            type="button"
+            class="primary save"
+            onclick={onSaveClick}
+            disabled={busy}
+            aria-label="변경 사항 저장"
+          >
+            <Icon name="check" size={16} />
+            {busy ? '저장 중…' : '변경 사항 저장'}
+          </button>
+        </div>
+      {/if}
     {/if}
   </header>
 
@@ -639,36 +793,6 @@
       </p>
     {/if}
 
-    {#if isNew}
-      <div class="name-field">
-        <TextField
-          label="유형 이름"
-          bind:value={newName}
-          placeholder="예: 일본어 단어"
-          maxlength={80}
-        />
-      </div>
-    {/if}
-
-    <nav class="tabs" aria-label="노트 유형 편집 탭">
-      <button
-        type="button"
-        class:active={activeTab === 'fields'}
-        aria-current={activeTab === 'fields' ? 'page' : undefined}
-        onclick={() => changeTab('fields')}
-      >
-        필드
-      </button>
-      <button
-        type="button"
-        class:active={activeTab === 'templates'}
-        aria-current={activeTab === 'templates' ? 'page' : undefined}
-        onclick={() => changeTab('templates')}
-      >
-        카드 템플릿
-      </button>
-    </nav>
-
     {#if error}
       <p class="error" role="alert">{error}</p>
     {/if}
@@ -679,16 +803,30 @@
       <p class="error" role="alert">{fieldError}</p>
     {/if}
 
-    {#if activeTab === 'templates'}
-      <section class="dims-card templates-panel" aria-label="카드 템플릿">
-        <div class="templates-toolbar">
-          <div>
-            <h2>카드 템플릿</h2>
-            <p class="muted small">
-              방향별로 필드를 앞면·뒷면에 배치하고 텍스트 스타일을 정합니다. 저장하지 않은 변경은 새
-              버전 저장 확인창에 반영됩니다.
-            </p>
+    {#if isNew}
+      <div class="new-meta-grid">
+        <div class="name-field">
+          <TextField
+            label="유형 이름"
+            bind:value={newName}
+            placeholder="예: 일본어 단어"
+            maxlength={80}
+          />
+        </div>
+        <label class="start-method">
+          <span>시작 방식</span>
+          <select bind:value={startMethod} aria-label="시작 방식">
+            <option value="blank">직접 구성</option>
+          </select>
+        </label>
+      </div>
+
+      <section class="fields-panel new-fields" aria-label="필드">
+        <div class="fields-toolbar">
+          <div class="fields-title">
+            <h2>필드</h2>
           </div>
+          <button type="button" class="secondary" onclick={openAddField}>+ 필드 추가</button>
         </div>
         {#if validationErrors.length > 0 && showErrors}
           <ul class="error-list" role="alert">
@@ -697,190 +835,171 @@
             {/each}
           </ul>
         {/if}
-        <BlockTemplateEditor
-          definition={draft}
-          templateId={selectedTemplateId}
-          readonly={readOnly}
-          onModeChange={handleModeChange}
-          onSelectTemplate={handleTemplateSelect}
-          onChange={handleTemplateChange}
-        >
-          {#snippet htmlEditor(template)}
-            <HtmlCssEditor
-              fields={draft?.fields ?? []}
-              readonly={readOnly}
-              frontHtml={templateEditorHtml(template, 'front')}
-              backHtml={templateEditorHtml(template, 'back')}
-              css={draft?.css ?? ''}
-              sortFieldId={draft?.sort_field_id}
-              starter={htmlStarterFor(template)}
-              onresetstarter={() => resetHtmlStarter(template.id)}
-              onchange={(code) => {
-                if (draft) handleHtmlChange(template.id, code);
-              }}
-            />
-          {/snippet}
-        </BlockTemplateEditor>
+        <NoteTypeFieldTable
+          fields={draft.fields}
+          sortFieldId={draft.sort_field_id}
+          sortLocked={noteCount > 0}
+          {fieldUsage}
+          onUpdateField={updateField}
+          onSetSortField={setSortField}
+          onMoveField={moveField}
+          onRemoveField={removeField}
+        />
+      </section>
+
+      <section class="first-template" aria-label="첫 카드 템플릿">
+        <h2>첫 카드 템플릿</h2>
+        {#if firstCardPreview}
+          <div class="first-template-card dims-card">
+            <div class="first-face">
+              <span class="face-label">앞면</span>
+              <div class="face-preview">
+                {#key firstCardPreview.mode}
+                  <CardView
+                    html={firstCardPreview.front}
+                    mode={firstCardPreview.mode}
+                    face="front"
+                    css={firstCardPreview.css}
+                    db={store.db}
+                  />
+                {/key}
+              </div>
+            </div>
+            <div class="first-face back-face">
+              <span class="face-label">뒷면</span>
+              <div class="face-preview">
+                {#key firstCardPreview.mode}
+                  <CardView
+                    html={firstCardPreview.back}
+                    mode={firstCardPreview.mode}
+                    face="back"
+                    css={firstCardPreview.css}
+                    db={store.db}
+                  />
+                {/key}
+              </div>
+            </div>
+          </div>
+        {:else}
+          <p class="muted">템플릿 미리보기를 만들 수 없습니다.</p>
+        {/if}
+        <p class="muted small">유형을 만든 후에도 필드와 템플릿을 추가할 수 있습니다.</p>
       </section>
     {:else}
-      <section class="fields-panel" aria-label="필드 관리">
-        <div class="fields-toolbar">
-          <div>
-            <h2>필드</h2>
-            <p class="muted small">
-              표시 이름, 형식, 필수 여부, 정렬 기준과 입력 순서를 관리합니다.
-            </p>
+      <nav class="tabs" aria-label="노트 유형 편집 탭">
+        <button
+          type="button"
+          class:active={activeTab === 'fields'}
+          aria-current={activeTab === 'fields' ? 'page' : undefined}
+          aria-label="필드"
+          onclick={() => changeTab('fields')}
+        >
+          필드 <span class="tab-count">{draft.fields.length}</span>
+        </button>
+        <button
+          type="button"
+          class:active={activeTab === 'templates'}
+          aria-current={activeTab === 'templates' ? 'page' : undefined}
+          aria-label="카드 템플릿"
+          onclick={() => changeTab('templates')}
+        >
+          카드 템플릿 <span class="tab-count">{draft.templates.length}</span>
+        </button>
+      </nav>
+
+      {#if activeTab === 'templates'}
+        <section class="dims-card templates-panel" aria-label="카드 템플릿">
+          <div class="templates-toolbar">
+            <div>
+              <h2>카드 템플릿</h2>
+              <p class="muted small">
+                방향별로 필드를 앞면·뒷면에 배치하고 텍스트 스타일을 정합니다. 저장하지 않은 변경은
+                새 버전 저장 확인창에 반영됩니다.
+              </p>
+            </div>
           </div>
-          {#if !readOnly}
-            <button type="button" class="secondary" onclick={openAddField}>+ 필드 추가</button>
-          {/if}
-        </div>
-
-        {#if validationErrors.length > 0 && showErrors}
-          <ul class="error-list" role="alert">
-            {#each validationErrors as message, index (index)}
-              <li>{message}</li>
-            {/each}
-          </ul>
-        {/if}
-
-        <div class="field-table-wrap dims-card">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">표시 이름</th>
-                <th scope="col">형식</th>
-                <th scope="col">필수</th>
-                <th scope="col">정렬 기준</th>
-                <th scope="col">입력 순서</th>
-                {#if !readOnly}<th scope="col"><span class="sr-only">삭제</span></th>{/if}
-              </tr>
-            </thead>
-            <tbody>
-              {#each draft.fields as field, index (field.id)}
-                {@const isSort = draft.sort_field_id === field.id}
-                {@const usage = fieldUsage(field)}
-                <tr>
-                  <td>
-                    {#if !readOnly}
-                      <input
-                        type="text"
-                        aria-label={`${field.name || '필드'} 표시 이름`}
-                        value={field.name}
-                        maxlength={80}
-                        oninput={(event) =>
-                          updateField(field.id, { name: event.currentTarget.value })}
-                      />
-                    {:else}
-                      <span>{field.name}</span>
-                    {/if}
-                    {#if usage}<span class="field-usage muted small">{usage}</span>{/if}
-                  </td>
-                  <td>
-                    {#if !readOnly}
-                      <select
-                        aria-label={`${field.name || '필드'} 형식`}
-                        value={field.kind}
-                        disabled={isSort}
-                        onchange={(event) =>
-                          updateField(field.id, { kind: event.currentTarget.value as FieldKind })}
-                      >
-                        <option value="markdown">Markdown</option>
-                        <option value="image">이미지</option>
-                        <option value="audio">오디오</option>
-                      </select>
-                    {:else}
-                      {fieldKindLabel(field.kind)}
-                    {/if}
-                  </td>
-                  <td>
-                    {#if !readOnly}
-                      <input
-                        type="checkbox"
-                        aria-label={`${field.name || '필드'} 필수`}
-                        checked={field.required}
-                        disabled={isSort}
-                        onchange={(event) =>
-                          updateField(field.id, { required: event.currentTarget.checked })}
-                      />
-                    {:else}
-                      {field.required ? '필수' : '선택'}
-                    {/if}
-                  </td>
-                  <td>
-                    {#if !readOnly}
-                      <input
-                        type="radio"
-                        name="sort-field"
-                        aria-label={`${field.name || '필드'} 정렬 기준`}
-                        checked={isSort}
-                        disabled={noteCount > 0 || field.kind !== 'markdown' || !field.required}
-                        onchange={() => {
-                          if (!draft || readOnly) return;
-                          touch();
-                          draft = { ...draft, sort_field_id: field.id };
-                        }}
-                      />
-                    {:else if isSort}
-                      정렬 기준
-                    {/if}
-                  </td>
-                  <td>
-                    <div class="order-cell">
-                      <span>{index + 1}</span>
-                      {#if !readOnly}
-                        <button
-                          type="button"
-                          class="icon-button"
-                          aria-label={`${field.name || '필드'} 위로 이동`}
-                          disabled={index === 0}
-                          onclick={() => moveField(index, -1)}
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          class="icon-button"
-                          aria-label={`${field.name || '필드'} 아래로 이동`}
-                          disabled={index === draft.fields.length - 1}
-                          onclick={() => moveField(index, 1)}
-                        >
-                          ↓
-                        </button>
-                      {/if}
-                    </div>
-                  </td>
-                  {#if !readOnly}
-                    <td>
-                      <button
-                        type="button"
-                        class="link-button danger"
-                        aria-label={`${field.name || '필드'} 삭제`}
-                        onclick={() => removeField(field)}
-                      >
-                        삭제
-                      </button>
-                    </td>
-                  {/if}
-                </tr>
+          {#if validationErrors.length > 0 && showErrors}
+            <ul class="error-list" role="alert">
+              {#each validationErrors as message, index (index)}
+                <li>{message}</li>
               {/each}
-            </tbody>
-          </table>
-        </div>
+            </ul>
+          {/if}
+          <BlockTemplateEditor
+            definition={draft}
+            templateId={selectedTemplateId}
+            readonly={readOnly}
+            onModeChange={handleModeChange}
+            onSelectTemplate={handleTemplateSelect}
+            onChange={handleTemplateChange}
+          >
+            {#snippet htmlEditor(template)}
+              <HtmlCssEditor
+                fields={draft?.fields ?? []}
+                readonly={readOnly}
+                frontHtml={templateEditorHtml(template, 'front')}
+                backHtml={templateEditorHtml(template, 'back')}
+                css={draft?.css ?? ''}
+                sortFieldId={draft?.sort_field_id}
+                starter={htmlStarterFor(template)}
+                onresetstarter={() => resetHtmlStarter(template.id)}
+                onchange={(code) => {
+                  if (draft) handleHtmlChange(template.id, code);
+                }}
+              />
+            {/snippet}
+          </BlockTemplateEditor>
+        </section>
+      {:else}
+        <section class="fields-panel" aria-label="필드 관리">
+          <div class="fields-toolbar">
+            <div class="fields-title">
+              <h2>필드 순서</h2>
+              <p class="muted small">이 순서대로 노트 입력란이 표시됩니다.</p>
+            </div>
+            {#if !readOnly}
+              <button type="button" class="secondary" onclick={openAddField}>+ 필드 추가</button>
+            {/if}
+          </div>
 
-        {#if !readOnly && noteCount > 0}
-          <p class="muted small">
-            노트 {noteCount}개가 사용 중인 유형은 정렬 기준을 변경할 수 없습니다. 바꾸려면 유형을
-            복제하세요.
-          </p>
-        {/if}
-        {#if !readOnly}
-          <p class="muted small">
-            정렬 기준 필드는 Markdown·필수여야 하며 삭제할 수 없습니다. 템플릿이 참조하는 필드는
-            템플릿에서 연결을 해제하기 전까지 삭제할 수 없습니다.
-          </p>
-        {/if}
-      </section>
+          {#if validationErrors.length > 0 && showErrors}
+            <ul class="error-list" role="alert">
+              {#each validationErrors as message, index (index)}
+                <li>{message}</li>
+              {/each}
+            </ul>
+          {/if}
+
+          <NoteTypeFieldTable
+            fields={draft.fields}
+            sortFieldId={draft.sort_field_id}
+            {readOnly}
+            sortLocked={noteCount > 0}
+            {fieldUsage}
+            onUpdateField={updateField}
+            onSetSortField={setSortField}
+            onMoveField={moveField}
+            onRemoveField={removeField}
+          />
+
+          {#if !readOnly && noteCount > 0}
+            <p class="muted small">
+              노트 {noteCount}개가 사용 중인 유형은 정렬 기준을 변경할 수 없습니다. 바꾸려면 유형을
+              복제하세요.
+            </p>
+          {/if}
+          {#if !readOnly}
+            <p class="muted small">
+              정렬 기준 필드는 텍스트·필수여야 하며 삭제할 수 없습니다. 템플릿이 참조하는 필드는
+              템플릿에서 연결을 해제하기 전까지 삭제할 수 없습니다.
+            </p>
+            <p class="version-note">
+              <Icon name="help" size={16} />
+              변경 사항은 새 노트부터 적용됩니다. 기존 노트 {noteCount}개는 현재 버전을 유지합니다.
+            </p>
+          {/if}
+        </section>
+      {/if}
     {/if}
   {/if}
 </div>
@@ -896,7 +1015,7 @@
   <label class="dialog-field">
     <span>형식</span>
     <select bind:value={newFieldKind}>
-      <option value="markdown">Markdown</option>
+      <option value="markdown">텍스트</option>
       <option value="image">이미지</option>
       <option value="audio">오디오</option>
     </select>
@@ -911,46 +1030,86 @@
   open={pendingSave !== null}
   title="새 버전으로 저장할까요?"
   confirmLabel="새 버전 저장"
+  confirmIcon="check"
+  wide
   {busy}
   onconfirm={confirmSaveVersion}
   oncancel={() => (pendingSave = null)}
 >
   {#if pendingSave}
-    <p class="dialog-lead">
-      <strong>v{pendingSave.versionNumber}</strong>을 새 버전으로 저장합니다. 적용 범위는 새로
-      만드는 노트부터입니다.
+    <p class="save-subject">
+      {versionSaveHeadline({
+        typeName: pendingSave.typeName,
+        currentVersion: pendingSave.currentVersionNumber,
+        nextVersion: pendingSave.versionNumber
+      })}
     </p>
-    <p class="muted">
-      현재 버전을 유지하는 기존 노트: {pendingSave.noteCount}개. 기존 노트에는 P05에서 노트마다 새
-      버전을 적용합니다.
-    </p>
-    <div class="dialog-section">
-      <h3>바뀐 필드·템플릿</h3>
+    <div class="save-stats" role="group" aria-label="버전 적용 요약">
+      <div class="save-stat">
+        <span class="save-stat-label">기존 노트</span>
+        <strong class="save-stat-value">
+          {pendingSave.noteCount}개 · v{pendingSave.currentVersionNumber} 유지
+        </strong>
+      </div>
+      <div class="save-stat">
+        <span class="save-stat-label">적용 범위</span>
+        <strong class="save-stat-value">새로 만드는 노트부터</strong>
+      </div>
+    </div>
+    <div class="save-changes">
+      <p class="save-changes-label">바뀐 내용</p>
       {#if pendingSave.summary.changedLines.length === 0}
-        <p class="muted">바뀐 항목이 없습니다.</p>
+        <p class="muted small">바뀐 항목이 없습니다.</p>
       {:else}
         <ul>
-          {#each pendingSave.summary.changedLines as line (line)}
+          {#each pendingSave.summary.changedLines.slice(0, 2) as line (line)}
             <li>{line}</li>
           {/each}
         </ul>
+        {#if pendingSave.summary.changedLines.length > 2}
+          <p class="muted small">
+            외 {pendingSave.summary.changedLines.length - 2}개 변경은 '자세히'에서 확인하세요.
+          </p>
+        {/if}
       {/if}
     </div>
-    <div class="dialog-section">
-      <h3>기존 노트에 새 버전을 적용하면 제외될 필드와 템플릿</h3>
-      {#if pendingSave.stats.fields.length === 0 && pendingSave.stats.templates.length === 0}
-        <p class="muted">제외될 필드나 템플릿이 없습니다.</p>
-      {:else}
-        <ul>
-          {#each pendingSave.stats.fields as stat (stat.item.id)}
-            <li>필드 "{stat.item.name}" · 값이 있는 노트 {stat.noteCount}개</li>
-          {/each}
-          {#each pendingSave.stats.templates as stat (stat.item.id)}
-            <li>템플릿 "{stat.item.name}" · 카드가 있는 노트 {stat.noteCount}개</li>
-          {/each}
-        </ul>
-      {/if}
-    </div>
+    <p class="save-keep-note">기존 노트에는 P05에서 노트마다 새 버전을 적용합니다.</p>
+    <details class="save-details">
+      <summary>자세히</summary>
+      <div class="save-details-body">
+        <div class="dialog-section">
+          <h3>바뀐 필드·템플릿</h3>
+          {#if pendingSave.summary.changedLines.length === 0}
+            <p class="muted small">바뀐 항목이 없습니다.</p>
+          {:else}
+            <ul>
+              {#each pendingSave.summary.changedLines as line (line)}
+                <li>{line}</li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+        <div class="dialog-section">
+          <h3>기존 노트에 새 버전을 적용하면 제외될 필드와 템플릿</h3>
+          {#if pendingSave.stats.fields.length === 0 && pendingSave.stats.templates.length === 0}
+            <p class="muted small">제외될 필드나 템플릿이 없습니다.</p>
+          {:else}
+            <ul>
+              {#each pendingSave.stats.fields as stat (stat.item.id)}
+                <li>필드 "{stat.item.name}" · 값이 있는 노트 {stat.noteCount}개</li>
+              {/each}
+              {#each pendingSave.stats.templates as stat (stat.item.id)}
+                <li>템플릿 "{stat.item.name}" · 카드가 있는 노트 {stat.noteCount}개</li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+        <p class="muted small">
+          적용 범위는 새로 만드는 노트부터입니다. 기존 노트의 값과 카드 학습 기록은 그대로
+          유지됩니다.
+        </p>
+      </div>
+    </details>
   {/if}
 </ConfirmDialog>
 
@@ -1026,23 +1185,6 @@
     font-size: var(--dims-text-sm);
     font-weight: 600;
     white-space: nowrap;
-  }
-
-  .sub {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--dims-space-1);
-    margin-top: 4px;
-    font-size: var(--dims-text-sm);
-  }
-
-  .pill {
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--dims-active);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
   }
 
   .primary,
@@ -1144,84 +1286,6 @@
     font-size: var(--dims-text-sm);
   }
 
-  .field-table-wrap {
-    min-width: 0;
-    max-width: 100%;
-    overflow-x: auto;
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--dims-text-sm);
-  }
-
-  th,
-  td {
-    padding: var(--dims-space-1) 12px;
-    border-bottom: 1px solid var(--dims-border);
-    text-align: left;
-    vertical-align: middle;
-  }
-
-  th {
-    background: var(--dims-soft);
-    color: var(--dims-ink-muted);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  td input[type='text'],
-  td select {
-    width: 100%;
-    min-width: 120px;
-    max-width: 100%;
-    min-height: var(--dims-field-compact-h);
-    padding: 0 8px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
-  }
-
-  .field-usage {
-    display: block;
-    margin-top: 2px;
-  }
-
-  .order-cell {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .icon-button {
-    width: 30px;
-    height: 30px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
-  }
-
-  .icon-button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  .link-button {
-    min-height: 32px;
-    padding: 0 8px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .link-button.danger {
-    color: var(--dims-danger);
-  }
-
   .templates-panel {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1292,18 +1356,420 @@
     text-decoration: underline;
   }
 
+  .editor-page {
+    width: 100%;
+    max-width: 1056px;
+    margin: 0 auto;
+    padding: 42px 60px 32px;
+    gap: var(--dims-space-3);
+  }
+
+  .top-bar {
+    align-items: center;
+    flex-wrap: nowrap;
+    padding-bottom: var(--dims-space-2);
+    border-bottom: 1px solid var(--dims-line);
+  }
+
+  .top-left {
+    align-items: center;
+    gap: var(--dims-space-2);
+    flex: 1;
+    min-width: 0;
+  }
+
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: var(--dims-button-h);
+    padding: 0 0.375rem;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .back:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .header-divider {
+    width: 1px;
+    height: 24px;
+    background: var(--dims-line);
+    flex: 0 0 auto;
+  }
+
+  .title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .title-wrap h1 {
+    font-size: var(--dims-text-xl);
+    line-height: 1.3;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .title-input {
+    width: min(260px, 100%);
+    min-height: var(--dims-button-h);
+    padding: 0 0.5rem;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-lg);
+    font-weight: 700;
+  }
+
+  .title-pencil {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 auto;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+  }
+
+  .title-pencil:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--dims-space-1);
+    flex: 0 0 auto;
+  }
+
+  .primary,
+  .secondary {
+    gap: 0.375rem;
+  }
+
+  .new-meta-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--dims-space-3);
+    align-items: end;
+  }
+
+  .name-field {
+    max-width: none;
+  }
+
+  .start-method {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    color: var(--dims-ink-muted);
+  }
+
+  .start-method select {
+    min-height: var(--dims-field-h);
+    padding: 0 12px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-md);
+  }
+
+  .fields-title {
+    display: flex;
+    align-items: baseline;
+    gap: var(--dims-space-2);
+    flex-wrap: wrap;
+  }
+
+  .fields-title h2 {
+    font-size: var(--dims-text-lg);
+    font-weight: 700;
+  }
+
+  .fields-title p {
+    margin: 0;
+  }
+
+  .tabs {
+    gap: 2rem;
+    border-bottom: 1px solid var(--dims-line);
+  }
+
+  .tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 46px;
+    padding: 0 0 0.75rem;
+    margin-bottom: -1px;
+    border-bottom: 3px solid transparent;
+    font-size: var(--dims-text-md);
+    font-weight: 600;
+  }
+
+  .tabs button.active {
+    border-bottom-color: var(--dims-ink);
+    font-weight: 700;
+  }
+
+  .tab-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.375rem;
+    height: 1.375rem;
+    padding: 0 0.375rem;
+    border-radius: 0.25rem;
+    background: var(--dims-soft);
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .fields-panel {
+    gap: var(--dims-space-2);
+  }
+
+  .first-template {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .first-template h2 {
+    font-size: var(--dims-text-lg);
+    font-weight: 700;
+  }
+
+  .first-template-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding: var(--dims-space-3);
+    gap: var(--dims-space-3);
+    min-height: 146px;
+  }
+
+  .first-face {
+    display: grid;
+    align-content: start;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .back-face {
+    padding-left: var(--dims-space-3);
+    border-left: 1px solid var(--dims-line);
+  }
+
+  .face-label {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  .face-preview {
+    min-width: 0;
+  }
+
+  .version-note {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+  }
+
+  .version-note :global(svg) {
+    flex: 0 0 auto;
+    color: var(--dims-ink-muted);
+  }
+
+  .save-subject {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+    font-weight: 500;
+  }
+
+  .save-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: var(--dims-space-2) 0;
+    border-radius: 0.75rem;
+    background: var(--dims-soft);
+  }
+
+  .save-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0 var(--dims-space-2);
+  }
+
+  .save-stat + .save-stat {
+    border-left: 1px solid var(--dims-line);
+  }
+
+  .save-stat-label {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  .save-stat-value {
+    color: var(--dims-ink);
+    font-size: var(--dims-text-lg);
+    font-weight: 700;
+    line-height: 1.35;
+  }
+
+  .save-changes {
+    display: grid;
+    gap: 0.375rem;
+  }
+
+  .save-changes-label {
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+  }
+
+  .save-changes ul,
+  .save-details ul {
+    margin: 0;
+    padding-left: 1.125rem;
+    display: grid;
+    gap: 0.1875rem;
+    font-size: var(--dims-text-sm);
+    line-height: 1.5;
+  }
+
+  .save-keep-note {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+  }
+
+  .save-details {
+    font-size: var(--dims-text-sm);
+  }
+
+  .save-details summary {
+    width: fit-content;
+    color: var(--dims-ink-muted);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .save-details-body {
+    margin-top: var(--dims-space-2);
+    padding-top: var(--dims-space-2);
+    border-top: 1px solid var(--dims-line);
+    display: grid;
+    gap: var(--dims-space-2);
+  }
+
   @media (max-width: 767px) {
     .editor-page {
-      padding-bottom: calc(var(--dims-space-3) + env(safe-area-inset-bottom));
-    }
-
-    .top-left {
-      flex-direction: column;
-      gap: var(--dims-space-1);
+      padding: 0 var(--dims-space-2) calc(var(--dims-space-3) + env(safe-area-inset-bottom));
+      gap: var(--dims-space-2);
     }
 
     .top-bar {
-      flex-wrap: nowrap;
+      min-height: 56px;
+      padding: env(safe-area-inset-top) 0 0;
+      margin: 0 calc(var(--dims-space-2) * -1);
+      padding-left: var(--dims-space-2);
+      padding-right: var(--dims-space-2);
+      background: var(--dims-canvas);
+    }
+
+    .top-left {
+      gap: 0.25rem;
+    }
+
+    .header-divider,
+    .cancel-btn {
+      display: none;
+    }
+
+    .back {
+      min-width: 44px;
+      padding: 0 0.25rem;
+      justify-content: flex-start;
+    }
+
+    .back span {
+      display: none;
+    }
+
+    .back::after {
+      content: '목록';
+      font-size: var(--dims-text-sm);
+    }
+
+    .title-wrap h1 {
+      font-size: var(--dims-text-md);
+    }
+
+    .title-pencil {
+      width: 32px;
+      height: 32px;
+    }
+
+    .save {
+      min-height: 36px;
+      padding: 0 0.75rem;
+      font-size: var(--dims-text-xs);
+    }
+
+    .new-meta-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--dims-space-2);
+    }
+
+    .tabs {
+      gap: 1.25rem;
+      overflow-x: auto;
+    }
+
+    .tabs button {
+      min-height: 44px;
+      font-size: var(--dims-text-sm);
+      white-space: nowrap;
+    }
+
+    .first-template-card {
+      grid-template-columns: minmax(0, 1fr);
+      padding: var(--dims-space-2);
+      gap: var(--dims-space-2);
+    }
+
+    .back-face {
+      padding-left: 0;
+      padding-top: var(--dims-space-2);
+      border-left: 0;
+      border-top: 1px solid var(--dims-line);
+    }
+
+    .save-stat-value {
+      font-size: var(--dims-text-md);
     }
   }
 </style>

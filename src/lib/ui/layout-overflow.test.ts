@@ -16,6 +16,7 @@ const appNav = read('components/AppNav.svelte');
 const baseCss = read('styles/base.css');
 const settings = read('settings/SettingsScreen.svelte');
 const noteTypeEditor = read('notetypes/NoteTypeEditor.svelte');
+const noteTypeFieldTable = read('notetypes/NoteTypeFieldTable.svelte');
 const importScreen = read('import/ImportScreen.svelte');
 const importRoute = read('../../routes/(online)/import/+page.svelte');
 const onlineLayout = read('../../routes/(online)/+layout.svelte');
@@ -81,9 +82,10 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(noteTypeEditor).toMatch(
       /\.editor-page\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
-    expect(noteTypeEditor).toMatch(
-      /\.field-table-wrap\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/s
+    expect(noteTypeFieldTable).toMatch(
+      /\.field-table-wrap\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
+    expect(noteTypeFieldTable).toMatch(/table\s*\{[^}]*table-layout:\s*fixed;/s);
     expect(noteTypeEditor).toMatch(
       /\.templates-panel\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );

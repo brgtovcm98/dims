@@ -1,0 +1,491 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import Icon from '../components/Icon.svelte';
+  import type { FieldKind, NoteTypeField } from '../../shared/types.js';
+  import { FIELD_KIND_OPTIONS, fieldKindLabel } from './model.js';
+
+  let {
+    fields,
+    sortFieldId,
+    readOnly = false,
+    sortLocked = false,
+    fieldUsage,
+    onUpdateField,
+    onSetSortField,
+    onMoveField,
+    onRemoveField
+  }: {
+    fields: readonly NoteTypeField[];
+    sortFieldId: string;
+    readOnly?: boolean;
+    sortLocked?: boolean;
+    fieldUsage?: (field: NoteTypeField) => string;
+    onUpdateField: (fieldId: string, patch: Partial<NoteTypeField>) => void;
+    onSetSortField: (fieldId: string) => void;
+    onMoveField: (index: number, delta: number) => void;
+    onRemoveField: (field: NoteTypeField) => void;
+  } = $props();
+
+  let editingFieldId = $state<string | null>(null);
+  let originalName = '';
+  let editingInput = $state<HTMLInputElement>();
+
+  async function startEditing(field: NoteTypeField): Promise<void> {
+    if (readOnly) return;
+    editingFieldId = field.id;
+    originalName = field.name;
+    await tick();
+    editingInput?.focus();
+    editingInput?.select();
+  }
+
+  function commitEditing(): void {
+    editingFieldId = null;
+    editingInput = undefined;
+  }
+
+  function cancelEditing(field: NoteTypeField): void {
+    if (field.name !== originalName) onUpdateField(field.id, { name: originalName });
+    editingFieldId = null;
+    editingInput = undefined;
+  }
+
+  function handleNameKeydown(event: KeyboardEvent, field: NoteTypeField): void {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      commitEditing();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelEditing(field);
+    }
+  }
+
+  function closeMenu(event: MouseEvent): void {
+    const details = (event.currentTarget as HTMLElement | null)?.closest('details');
+    if (details) details.open = false;
+  }
+</script>
+
+<div class="field-table-wrap dims-card">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col" class="order-head">순서</th>
+        <th scope="col">필드 이름</th>
+        <th scope="col">형식</th>
+        <th scope="col">필수 입력</th>
+        <th scope="col">정렬 기준</th>
+        {#if !readOnly}
+          <th scope="col"><span class="visually-hidden">필드 메뉴</span></th>
+        {/if}
+      </tr>
+    </thead>
+    <tbody>
+      {#each fields as field, index (field.id)}
+        {@const isSort = sortFieldId === field.id}
+        {@const usage = fieldUsage?.(field) ?? ''}
+        <tr>
+          <td class="order-cell">{index + 1}</td>
+          <td>
+            <div class="name-cell">
+              {#if !readOnly && editingFieldId === field.id}
+                <input
+                  bind:this={editingInput}
+                  class="name-input"
+                  type="text"
+                  aria-label={`${field.name || '필드'} 표시 이름`}
+                  value={field.name}
+                  maxlength={80}
+                  oninput={(event) => onUpdateField(field.id, { name: event.currentTarget.value })}
+                  onkeydown={(event) => handleNameKeydown(event, field)}
+                  onblur={commitEditing}
+                />
+              {:else}
+                <span class="field-name">{field.name}</span>
+                {#if !readOnly}
+                  <button
+                    type="button"
+                    class="pencil-button"
+                    aria-label={`${field.name || '필드'} 표시 이름 편집`}
+                    onclick={() => void startEditing(field)}
+                  >
+                    <Icon name="pencil" size={14} />
+                  </button>
+                {/if}
+              {/if}
+            </div>
+            {#if usage}<span class="field-usage muted small">{usage}</span>{/if}
+          </td>
+          <td>
+            {#if !readOnly}
+              <select
+                class="kind-select"
+                aria-label={`${field.name || '필드'} 형식`}
+                value={field.kind}
+                disabled={isSort}
+                onchange={(event) =>
+                  onUpdateField(field.id, { kind: event.currentTarget.value as FieldKind })}
+              >
+                {#each FIELD_KIND_OPTIONS as option (option.value)}
+                  <option value={option.value}>{option.label}</option>
+                {/each}
+              </select>
+            {:else}
+              <span class="readonly-kind">{fieldKindLabel(field.kind)}</span>
+            {/if}
+          </td>
+          <td class="check-cell">
+            <input
+              type="checkbox"
+              aria-label={`${field.name || '필드'} 필수`}
+              checked={field.required}
+              disabled={readOnly || isSort}
+              onchange={(event) =>
+                onUpdateField(field.id, { required: event.currentTarget.checked })}
+            />
+          </td>
+          <td class="check-cell">
+            <input
+              type="radio"
+              name="sort-field"
+              aria-label={`${field.name || '필드'} 정렬 기준`}
+              checked={isSort}
+              disabled={readOnly || sortLocked || field.kind !== 'markdown' || !field.required}
+              onchange={() => {
+                if (!readOnly && !isSort) onSetSortField(field.id);
+              }}
+            />
+          </td>
+          {#if !readOnly}
+            <td class="menu-cell">
+              <details class="field-menu">
+                <summary aria-label={`${field.name || '필드'} 필드 메뉴`}>
+                  <Icon name="more" size={18} />
+                </summary>
+                <div class="menu-pop" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="danger"
+                    aria-label={`${field.name || '필드'} 삭제`}
+                    onclick={(event) => {
+                      closeMenu(event);
+                      onRemoveField(field);
+                    }}
+                  >
+                    <Icon name="trash" size={15} /> 삭제
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={`${field.name || '필드'} 위로 이동`}
+                    disabled={index === 0}
+                    onclick={(event) => {
+                      closeMenu(event);
+                      onMoveField(index, -1);
+                    }}
+                  >
+                    ↑ 위로
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={`${field.name || '필드'} 아래로 이동`}
+                    disabled={index === fields.length - 1}
+                    onclick={(event) => {
+                      closeMenu(event);
+                      onMoveField(index, 1);
+                    }}
+                  >
+                    ↓ 아래로
+                  </button>
+                </div>
+              </details>
+            </td>
+          {/if}
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+</div>
+
+<style>
+  .field-table-wrap {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--dims-text-sm);
+  }
+
+  th,
+  td {
+    padding: var(--dims-space-1) 0.75rem;
+    border-bottom: 1px solid var(--dims-line);
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  th {
+    background: var(--dims-soft);
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  th:nth-child(1),
+  td:nth-child(1) {
+    width: 48px;
+  }
+
+  th:nth-child(3),
+  td:nth-child(3) {
+    width: 140px;
+  }
+
+  th:nth-child(4),
+  td:nth-child(4) {
+    width: 88px;
+  }
+
+  th:nth-child(5),
+  td:nth-child(5) {
+    width: 88px;
+  }
+
+  th:nth-child(6),
+  td:nth-child(6) {
+    width: 56px;
+  }
+
+  .order-head,
+  .order-cell {
+    text-align: center;
+    color: var(--dims-ink-muted);
+  }
+
+  .name-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .field-name {
+    color: var(--dims-ink);
+    font-size: var(--dims-text-md);
+    font-weight: 500;
+  }
+
+  .pencil-button {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+  }
+
+  .pencil-button:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .name-input {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--dims-field-compact-h);
+    padding: 0 8px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+  }
+
+  .kind-select {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--dims-field-compact-h);
+    padding: 0 8px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+  }
+
+  .readonly-kind {
+    color: var(--dims-ink);
+  }
+
+  .check-cell {
+    text-align: center;
+  }
+
+  .check-cell input[type='checkbox'],
+  .check-cell input[type='radio'] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--dims-ink);
+  }
+
+  .field-usage {
+    display: block;
+    margin-top: 2px;
+  }
+
+  .menu-cell {
+    text-align: right;
+  }
+
+  .field-menu {
+    position: relative;
+    display: inline-block;
+    text-align: left;
+  }
+
+  .field-menu summary {
+    list-style: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--dims-radius-sm);
+    color: var(--dims-ink-muted);
+    cursor: pointer;
+  }
+
+  .field-menu summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .field-menu summary:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  details:not([open]) > .menu-pop {
+    display: none;
+  }
+
+  .menu-pop {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 30;
+    min-width: 140px;
+    padding: 6px;
+    background: var(--dims-paper);
+    border: 1px solid var(--dims-border);
+    border-radius: 0.75rem;
+    box-shadow: var(--dims-shadow-popover);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .menu-pop button {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.625rem;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .menu-pop button:hover:not(:disabled) {
+    background: var(--dims-soft);
+  }
+
+  .menu-pop button.danger {
+    color: var(--dims-danger);
+  }
+
+  .menu-pop button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .small {
+    font-size: var(--dims-text-sm);
+  }
+
+  @media (max-width: 767px) {
+    th,
+    td {
+      padding: 0.375rem 0.25rem;
+    }
+
+    th {
+      font-size: var(--dims-text-xs);
+      white-space: normal;
+      line-height: 1.3;
+    }
+
+    th:nth-child(1),
+    td:nth-child(1) {
+      width: 24px;
+    }
+
+    th:nth-child(3),
+    td:nth-child(3) {
+      width: 84px;
+    }
+
+    th:nth-child(4),
+    td:nth-child(4) {
+      width: 40px;
+    }
+
+    th:nth-child(5),
+    td:nth-child(5) {
+      width: 40px;
+    }
+
+    th:nth-child(6),
+    td:nth-child(6) {
+      width: 32px;
+    }
+
+    .field-name {
+      font-size: var(--dims-text-sm);
+      overflow-wrap: anywhere;
+    }
+
+    .kind-select {
+      min-height: 32px;
+      padding: 0 4px;
+      font-size: var(--dims-text-xs);
+    }
+
+    .check-cell input[type='checkbox'],
+    .check-cell input[type='radio'] {
+      width: 16px;
+      height: 16px;
+    }
+
+    .field-menu summary {
+      width: 28px;
+      height: 28px;
+    }
+
+    .menu-pop {
+      min-width: 128px;
+    }
+  }
+</style>

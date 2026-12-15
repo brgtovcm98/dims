@@ -109,9 +109,10 @@ async function waitFor(predicate: () => boolean | Promise<boolean>, attempts = 8
 }
 
 function buttonByText(root: ParentNode, text: string): HTMLButtonElement {
-  const button = [...root.querySelectorAll('button')].find(
-    (candidate) => candidate.textContent?.trim() === text
-  );
+  const buttons = [...root.querySelectorAll('button')];
+  const button =
+    buttons.find((candidate) => candidate.textContent?.trim() === text) ??
+    buttons.find((candidate) => candidate.getAttribute('aria-label') === text);
   if (!button) throw new Error(`button not found: ${text}`);
   return button;
 }
@@ -122,10 +123,30 @@ function buttonByLabel(root: ParentNode, label: string): HTMLButtonElement {
   return button;
 }
 
+function summaryByLabel(root: ParentNode, label: string): HTMLElement {
+  const summary = root.querySelector<HTMLElement>(`summary[aria-label="${label}"]`);
+  if (!summary) throw new Error(`summary not found: ${label}`);
+  return summary;
+}
+
 async function inputValue(input: HTMLInputElement, value: string): Promise<void> {
   input.value = value;
   input.dispatchEvent(new Event('input', { bubbles: true }));
   await flush();
+}
+
+async function editFieldName(
+  root: ParentNode,
+  oldName: string,
+  newName: string
+): Promise<HTMLInputElement> {
+  buttonByLabel(root, `${oldName} 표시 이름 편집`).click();
+  await waitFor(() => root.querySelector(`input[aria-label="${oldName} 표시 이름"]`) !== null);
+  const input = root.querySelector<HTMLInputElement>(`input[aria-label="${oldName} 표시 이름"]`)!;
+  await inputValue(input, newName);
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await flush();
+  return input;
 }
 
 describe('NoteTypeEditor fields (P09)', () => {
@@ -200,10 +221,7 @@ describe('NoteTypeEditor fields (P09)', () => {
     expect(navigate({ type: 'link', href: 'http://localhost/notes' })).toBe(false);
     expect(document.querySelector('.dialog')).toBeNull();
 
-    const firstName = target.querySelector<HTMLInputElement>(
-      'input[aria-label="Front 표시 이름"]'
-    )!;
-    await inputValue(firstName, 'Word');
+    await editFieldName(target, 'Front', 'Word');
 
     const unload = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(unload);
@@ -262,7 +280,7 @@ describe('NoteTypeEditor fields (P09)', () => {
         target.querySelector<HTMLInputElement>('input[placeholder="예: 일본어 단어"]')!,
         'Fresh'
       );
-      buttonByText(target, '저장').click();
+      buttonByText(target, '유형 만들기').click();
       await waitFor(() => nav.goto.mock.calls.length > 0);
 
       const created = (await runtime.db.note_type.toArray()).find((row) => row.name === 'Fresh')!;
@@ -294,11 +312,8 @@ describe('NoteTypeEditor fields (P09)', () => {
     instances.push(mount(NoteTypeEditor, { target, props: { typeId: 'empty' } }));
 
     await waitFor(() => target.querySelectorAll('tbody tr').length === 2);
-    const firstName = target.querySelector<HTMLInputElement>(
-      'input[aria-label="Front 표시 이름"]'
-    )!;
-    await inputValue(firstName, 'Front ');
-    buttonByText(target, '새 버전 저장').click();
+    await editFieldName(target, 'Front', 'Front ');
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => target.textContent?.includes('변경 사항이 없습니다') ?? false);
 
     expect(await runtime.db.note_type_version.where('type_id').equals('empty').count()).toBe(1);
@@ -314,26 +329,30 @@ describe('NoteTypeEditor fields (P09)', () => {
 
     await waitFor(() => target.querySelectorAll('tbody tr').length === 2);
 
-    const firstName = target.querySelector<HTMLInputElement>(
-      'input[aria-label="Front 표시 이름"]'
-    )!;
-    await inputValue(firstName, 'Word');
+    await editFieldName(target, 'Front', 'Word');
+    summaryByLabel(target, 'Word 필드 메뉴').click();
+    await flush();
     buttonByLabel(target, 'Word 아래로 이동').click();
     await flush();
 
-    buttonByText(target, '새 버전 저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => document.querySelector('.dialog') !== null);
     let dialog = document.querySelector('.dialog') as HTMLElement;
     expect(dialog.textContent).toContain('v2');
     expect(dialog.textContent).toContain('Word');
-    expect(dialog.textContent).toContain('기존 노트: 1개');
+    expect(dialog.textContent).toContain('기존 노트 1개 · v1 유지');
+    expect(dialog.textContent).toContain('새로 만드는 노트부터');
+    expect(dialog.textContent).toContain('Words · v1 → v2');
     expect(dialog.textContent).toContain('필드 순서 변경');
+    expect(dialog.querySelector('details.save-details summary')?.textContent).toBe('자세히');
+    expect(dialog.querySelector('.save-stats')?.textContent).toContain('적용 범위');
+    expect(dialog.querySelector('.save-stats')?.textContent).toContain('새로 만드는 노트부터');
 
     buttonByText(dialog, '취소').click();
     await waitFor(() => document.querySelector('.dialog') === null);
     expect(await runtime.db.note_type_version.where('type_id').equals('custom').count()).toBe(1);
 
-    buttonByText(target, '새 버전 저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => document.querySelector('.dialog') !== null);
     dialog = document.querySelector('.dialog') as HTMLElement;
     buttonByText(dialog, '새 버전 저장').click();
@@ -350,5 +369,47 @@ describe('NoteTypeEditor fields (P09)', () => {
     expect(nextDefinition.templates).toEqual(definition.templates);
     expect(nextDefinition.css).toBe(definition.css);
     expect(next.parent_id).toBe('v1');
+  });
+  it('shows numbered field order, Korean format labels and reorders only through the menu', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    instances.push(mount(NoteTypeEditor, { target, props: { typeId: 'custom' } }));
+    await waitFor(() => target.querySelectorAll('tbody tr').length === 2);
+
+    const headers = [...target.querySelectorAll('thead th')].map((cell) =>
+      cell.textContent?.replace(/\s+/g, ' ').trim()
+    );
+    expect(headers).toEqual(['순서', '필드 이름', '형식', '필수 입력', '정렬 기준', '필드 메뉴']);
+    const rows = [...target.querySelectorAll('tbody tr')];
+    expect(rows.map((row) => row.querySelector('.order-cell')?.textContent?.trim())).toEqual([
+      '1',
+      '2'
+    ]);
+    expect(rows.map((row) => row.querySelector('.field-name')?.textContent?.trim())).toEqual([
+      'Front',
+      'Back'
+    ]);
+    const formatSelect = rows[0]!.querySelector<HTMLSelectElement>(
+      'select[aria-label="Front 형식"]'
+    )!;
+    expect([...formatSelect.options].map((option) => option.textContent)).toEqual([
+      '텍스트',
+      '이미지',
+      '오디오'
+    ]);
+    expect(formatSelect.value).toBe('markdown');
+    expect(target.querySelector('button[aria-label="Front 위로 이동"]')).not.toBeNull();
+    expect(target.textContent).not.toContain('입력 순서');
+
+    summaryByLabel(target, 'Front 필드 메뉴').click();
+    buttonByLabel(target, 'Front 아래로 이동').click();
+    await flush();
+    expect(
+      [...target.querySelectorAll('tbody tr .field-name')].map((node) => node.textContent?.trim())
+    ).toEqual(['Back', 'Front']);
+    expect(
+      [...target.querySelectorAll('tbody tr .order-cell')].map((node) => node.textContent?.trim())
+    ).toEqual(['1', '2']);
   });
 });

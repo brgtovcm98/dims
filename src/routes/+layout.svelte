@@ -27,7 +27,8 @@
   const isLogin = $derived(path === '/login');
   const isProbe = $derived(path.startsWith('/m0'));
   const isStudy = $derived(path.startsWith('/study'));
-  // H 2절: phone P09 edit sub-screens hide the bottom tabs and shell header.
+  // H 2절: phone P09 list uses its own top bar (bottom tabs stay); edit sub-screens hide both.
+  const isNoteTypes = $derived(path.startsWith('/note-types'));
   const isNoteTypeEdit = $derived(path.startsWith('/note-types/'));
   const showNav = $derived(mounted && !isLogin && !isProbe && !isStudy);
   const isHome = $derived(path === '/');
@@ -36,7 +37,7 @@
     mounted && !isLogin && !isProbe && isHome && homeState.limitWarning
   );
   const settingsBase = $derived(resolve('/(local)/settings'));
-  const showMobileHeader = $derived(showNav && phone && !isNoteTypeEdit);
+  const showMobileHeader = $derived(showNav && phone && !isNoteTypes);
 
   function updateDevice(): void {
     phone = detectDevice() === 'phone';
