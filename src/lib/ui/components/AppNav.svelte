@@ -2,61 +2,88 @@
   /* eslint-disable svelte/no-navigation-without-resolve -- P04/P07 routes are owned by t3g */
   import { onMount } from 'svelte';
   import { page } from '$app/state';
+  import BrandMark from './BrandMark.svelte';
   import Icon from './Icon.svelte';
   import StatusBar from './StatusBar.svelte';
-  import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
+  import {
+    formatNoteBadge,
+    noteCountAriaLabel,
+    readSidebarCollapsed,
+    writeSidebarCollapsed
+  } from '../shell.js';
 
   let { phone }: { phone: boolean } = $props();
-  let badge = $state(0);
+  let noteCount = $state(0);
+  let collapsed = $state(readSidebarCollapsed());
 
   const items = [
-    { href: '/', label: '홈', icon: 'home' as const },
-    { href: '/notes/new', label: '추가', icon: 'plus' as const },
-    { href: '/notes', label: '노트', icon: 'notes' as const, badge: true },
-    { href: '/settings', label: '설정', icon: 'settings' as const }
+    { id: 'home', href: '/', label: '홈', icon: 'home' as const },
+    { id: 'add', href: '/notes/new', label: '추가', icon: 'plus' as const },
+    { id: 'notes', href: '/notes', label: '노트', icon: 'notes' as const },
+    { id: 'settings', href: '/settings', label: '설정', icon: 'settings' as const }
   ];
 
-  const active = (href: string): boolean =>
-    href === '/'
-      ? page.url.pathname === '/'
-      : href === '/notes'
-        ? page.url.pathname === '/notes' ||
-          (page.url.pathname.startsWith('/notes/') && page.url.pathname !== '/notes/new')
-        : page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
+  const sidebarItems = items.filter((item) => item.id !== 'add');
+  const badgeText = $derived(formatNoteBadge(noteCount));
+  const notesLabel = $derived(noteCountAriaLabel(noteCount));
 
-  async function loadBadge(): Promise<void> {
+  function active(href: string): boolean {
+    const path = page.url.pathname;
+    if (href === '/') return path === '/';
+    if (href === '/notes/new') return path === '/notes/new';
+    if (href === '/notes') {
+      return path === '/notes' || (path.startsWith('/notes/') && path !== '/notes/new');
+    }
+    if (href === '/settings') {
+      return (
+        path === '/settings' ||
+        path.startsWith('/settings/') ||
+        path === '/import' ||
+        path.startsWith('/import/')
+      );
+    }
+    return path === href;
+  }
+
+  async function loadNoteCount(): Promise<void> {
     const db = getRuntime().db;
-    badge = await db.note
-      .filter(
-        (note) =>
-          note.deleted_at === null && (note.status === 'draft' || note.status === 'pending_delete')
-      )
+    // One indexed count query over active/draft notes; excludes deleted and
+    // pending_delete notes without loading rows into memory (H 2절, J 2절).
+    noteCount = await db.note
+      .where('status')
+      .anyOf('active', 'draft')
+      .filter((note) => note.deleted_at === null)
       .count();
   }
 
+  function toggleSidebar(): void {
+    collapsed = !collapsed;
+    writeSidebarCollapsed(collapsed);
+  }
+
   onMount(() => {
-    void loadBadge();
+    void loadNoteCount();
     return getRuntime().bus.subscribe((message) => {
-      if (message.tables.includes('note')) void loadBadge();
+      if (message.tables.includes('note')) void loadNoteCount();
     });
   });
 </script>
 
 {#if phone}
   <nav class="bottom" aria-label="주요 메뉴">
-    <div class="mobile-status"><StatusBar compact /></div>
     <div class="tabs">
-      {#each items as item (item.href)}
+      {#each items as item (item.id)}
         <a
           href={item.href}
           class:active={active(item.href)}
           aria-current={active(item.href) ? 'page' : undefined}
+          aria-label={item.id === 'notes' ? notesLabel : undefined}
         >
           <span class="icon-wrap">
             <Icon name={item.icon} size={20} />
-            {#if item.badge && badge > 0}<span class="badge">
-                {badge > 99 ? '99+' : badge}
+            {#if item.id === 'notes' && badgeText}<span class="badge" aria-hidden="true">
+                {badgeText}
               </span>{/if}
           </span>
           <span>{item.label}</span>
@@ -65,34 +92,57 @@
     </div>
   </nav>
 {:else}
-  <aside class="sidebar">
-    <div class="brand">Dims</div>
-    <a class="cta" href="/notes/new"><Icon name="plus" /> 노트 추가</a>
+  <aside class="sidebar" class:collapsed>
+    <div class="sidebar-head">
+      <div class="brand">
+        <BrandMark />
+        {#if !collapsed}<span class="brand-name">Dims</span>{/if}
+      </div>
+      <button
+        type="button"
+        class="collapse-button"
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? '사이드바 펼치기' : '사이드바 접기'}
+        title={collapsed ? '사이드바 펼치기' : '사이드바 접기'}
+        onclick={toggleSidebar}
+      >
+        <Icon name="panel" />
+      </button>
+    </div>
+    <a
+      class="cta"
+      href="/notes/new"
+      aria-label="노트 추가"
+      title={collapsed ? '노트 추가' : undefined}
+    >
+      <Icon name="plus" />
+      {#if !collapsed}<span>노트 추가</span>{/if}
+    </a>
     <nav class="links" aria-label="주요 메뉴">
-      {#each items as item (item.href)}
-        {#if item.href !== '/notes/new'}
-          <a
-            href={item.href}
-            class:active={active(item.href)}
-            aria-current={active(item.href) ? 'page' : undefined}
-          >
-            <Icon name={item.icon} />
-            <span>{item.label}</span>
-            {#if item.badge && badge > 0}<span class="badge">
-                {badge > 99 ? '99+' : badge}
-              </span>{/if}
-          </a>
-        {/if}
+      {#each sidebarItems as item (item.id)}
+        <a
+          href={item.href}
+          class:active={active(item.href)}
+          aria-current={active(item.href) ? 'page' : undefined}
+          aria-label={collapsed || item.id === 'notes'
+            ? item.id === 'notes'
+              ? notesLabel
+              : item.label
+            : undefined}
+          title={collapsed ? (item.id === 'notes' ? `노트 ${noteCount}건` : item.label) : undefined}
+        >
+          <Icon name={item.icon} />
+          {#if !collapsed}<span class="link-label">{item.label}</span>{/if}
+          {#if item.id === 'notes' && badgeText}<span class="badge" aria-hidden="true">
+              {badgeText}
+            </span>{/if}
+        </a>
       {/each}
     </nav>
     <div class="spacer"></div>
-    <button type="button" class="theme" onclick={() => app.cycleTheme()}>
-      <Icon name="settings" />
-      <span>
-        테마: {app.theme === 'system' ? '시스템' : app.theme === 'light' ? '밝게' : '어둡게'}
-      </span>
-    </button>
-    <StatusBar />
+    <div class="status-block">
+      <StatusBar variant="sidebar" iconOnly={collapsed} />
+    </div>
   </aside>
 {/if}
 
@@ -109,12 +159,60 @@
     flex-direction: column;
     gap: var(--dims-space-1);
     flex: 0 0 auto;
+    box-sizing: border-box;
+  }
+
+  .sidebar.collapsed {
+    width: 64px;
+    padding-left: var(--dims-space-1);
+    padding-right: var(--dims-space-1);
+  }
+
+  .sidebar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+    padding: 0 4px var(--dims-space-1);
+    min-height: 36px;
   }
 
   .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--dims-space-1);
+    min-width: 0;
     font-size: var(--dims-text-lg);
     font-weight: 750;
-    padding: 0 8px var(--dims-space-1);
+  }
+
+  .brand-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .collapse-button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 auto;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+  }
+
+  .collapse-button:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .sidebar.collapsed .sidebar-head {
+    flex-direction: column;
+    gap: var(--dims-space-1);
+    padding: 0 0 var(--dims-space-1);
   }
 
   .cta {
@@ -130,14 +228,18 @@
     font-weight: 650;
   }
 
+  .sidebar.collapsed .cta {
+    justify-content: center;
+    padding: 0;
+  }
+
   .links {
     display: flex;
     flex-direction: column;
     gap: 2px;
   }
 
-  .links a,
-  .theme {
+  .links a {
     display: flex;
     align-items: center;
     gap: var(--dims-space-1);
@@ -149,10 +251,10 @@
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-sm);
     text-align: left;
+    min-width: 0;
   }
 
-  .links a:hover,
-  .theme:hover {
+  .links a:hover {
     background: var(--dims-soft);
     color: var(--dims-ink);
   }
@@ -163,21 +265,51 @@
     font-weight: 650;
   }
 
-  .badge {
+  .link-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sidebar.collapsed .links a {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .sidebar.collapsed .links .badge {
+    display: none;
+  }
+
+  .links .badge {
     margin-left: auto;
-    min-width: 20px;
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--dims-danger);
-    color: #fff;
-    font-size: 11px;
-    line-height: 20px;
-    text-align: center;
+    min-width: auto;
+    height: auto;
+    padding: 0 4px;
+    border-radius: 0;
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    line-height: 1.2;
+    font-weight: 600;
+  }
+
+  .links a.active .badge {
+    color: var(--dims-ink);
   }
 
   .spacer {
     flex: 1;
+  }
+
+  .status-block {
+    border-top: 1px solid var(--dims-border);
+    padding-top: var(--dims-space-1);
+  }
+
+  .sidebar.collapsed .status-block {
+    display: flex;
+    justify-content: center;
   }
 
   .bottom {
@@ -189,11 +321,6 @@
     background: var(--dims-paper);
     border-top: 1px solid var(--dims-border);
     padding-bottom: env(safe-area-inset-bottom);
-  }
-
-  .mobile-status {
-    padding: 2px 8px;
-    border-bottom: 1px solid var(--dims-border);
   }
 
   .tabs {
@@ -221,6 +348,18 @@
   .icon-wrap {
     position: relative;
     display: inline-flex;
+  }
+
+  .badge {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--dims-danger);
+    color: var(--dims-on-primary);
+    font-size: 11px;
+    line-height: 20px;
+    text-align: center;
   }
 
   .icon-wrap .badge {

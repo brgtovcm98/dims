@@ -218,7 +218,8 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
   await syncNowAndWait(page);
 
   await expect.poll(async () => (await localOutbox(page)).length, { timeout: 20_000 }).toBe(0);
-  expect(await statusText(page)).not.toContain('미전송');
+  expect(await statusText(page)).toMatch(/동기화 완료/);
+  expect(await statusText(page)).not.toMatch(/미전송 [1-9]/);
 
   await expect
     .poll(async () => (await serverNoteRow(p05.noteId))?.deletedAt ?? null, { timeout: 20_000 })

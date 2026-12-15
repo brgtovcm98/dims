@@ -3,40 +3,36 @@
   import { resolve } from '$app/paths';
   import Icon from './Icon.svelte';
   import { app } from '../state/app.svelte.js';
-  import { formatDateTime, formatInterval } from '../format.js';
+  import { formatInterval } from '../format.js';
+  import { syncDisplay } from '../shell.js';
 
-  let { compact = false }: { compact?: boolean } = $props();
+  let {
+    compact = false,
+    variant = 'inline',
+    iconOnly = false
+  }: {
+    compact?: boolean;
+    variant?: 'inline' | 'sidebar' | 'header';
+    iconOnly?: boolean;
+  } = $props();
 
-  const statusText = $derived.by(() => {
-    const status = app.status;
-    if (status.state === 'syncing') return '동기화 중…';
-    if (status.state === 'auth_required') return '다시 로그인 필요';
-    if (status.state === 'device_revoked') return '이 기기는 폐기됨 · 다시 로그인';
-    if (status.state === 'device_changed') return '기기 확인 필요';
-    if (status.state === 'upgrade_required') return '앱 업데이트 필요';
-    if (status.state === 'error') return '동기화 오류';
-    if (!app.online || status.state === 'offline') {
-      return status.pending > 0 ? `오프라인 · 미전송 ${status.pending}건` : '오프라인';
-    }
-    if (status.pending > 0) {
-      return status.mediaPending > 0
-        ? `미전송 ${status.pending}건 · 미디어 ${status.mediaPending}개`
-        : `미전송 ${status.pending}건`;
-    }
-    return status.lastSyncedAt ? `동기화됨 · ${formatDateTime(status.lastSyncedAt)}` : '동기화됨';
+  const display = $derived(
+    syncDisplay({
+      state: app.status.state,
+      online: app.online,
+      pending: app.status.pending,
+      mediaPending: app.status.mediaPending,
+      lastSyncedAt: app.status.lastSyncedAt
+    })
+  );
+
+  const iconName = $derived.by(() => {
+    if (app.status.state === 'syncing') return 'sync';
+    if (display.tone === 'review') return 'cloud-check';
+    return 'clock';
   });
 
-  const tone = $derived(
-    app.status.state === 'auth_required' ||
-      app.status.state === 'device_revoked' ||
-      app.status.state === 'error'
-      ? 'danger'
-      : app.status.state === 'syncing'
-        ? 'learning'
-        : !app.online || app.status.state === 'offline'
-          ? 'warning'
-          : 'review'
-  );
+  const accessibleLabel = $derived(iconOnly ? `${display.title}. ${display.meta}` : undefined);
 
   async function activate(): Promise<void> {
     const state = app.status.state;
@@ -52,13 +48,34 @@
   }
 </script>
 
-<button type="button" class="status {tone}" class:compact onclick={activate}>
-  <Icon name={app.status.state === 'syncing' ? 'sync' : 'clock'} />
-  <span class="text">{statusText}</span>
-  {#if !compact && app.status.clockSkewWarning}
-    <span class="skew" title="기기 시계 확인">
-      시계 오차 {formatInterval(Math.abs(app.status.clockSkewMs))}
+<button
+  type="button"
+  class="status {display.tone}"
+  class:compact
+  class:sidebar={variant === 'sidebar'}
+  class:header={variant === 'header'}
+  class:icon-only={iconOnly}
+  aria-label={accessibleLabel}
+  title={iconOnly ? `${display.title} · ${display.meta}` : undefined}
+  onclick={activate}
+>
+  <Icon name={iconName} size={variant === 'sidebar' ? 18 : 16} />
+  {#if iconOnly}
+    <span class="visually-hidden">{display.title} · {display.meta}</span>
+  {:else if variant === 'sidebar'}
+    <span class="shell-lines">
+      <span class="title">{display.title}</span>
+      <span class="meta">{display.meta}</span>
     </span>
+  {:else if variant === 'header'}
+    <span class="title">{display.title}</span>
+  {:else}
+    <span class="text">{display.title}</span>
+    {#if !compact && app.status.clockSkewWarning}
+      <span class="skew" title="기기 시계 확인">
+        시계 오차 {formatInterval(Math.abs(app.status.clockSkewMs))}
+      </span>
+    {/if}
   {/if}
 </button>
 
@@ -76,6 +93,7 @@
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
     text-align: left;
+    min-width: 0;
   }
 
   .status:hover {
@@ -111,6 +129,65 @@
 
   .compact {
     min-height: 28px;
+    justify-content: center;
+  }
+
+  .sidebar {
+    align-items: flex-start;
+    gap: var(--dims-space-1);
+    padding: var(--dims-space-1);
+    min-height: 44px;
+  }
+
+  .shell-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .sidebar .title {
+    color: inherit;
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .meta {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .header {
+    width: auto;
+    min-height: 32px;
+    justify-content: flex-end;
+    gap: var(--dims-space-1);
+    padding: 0 4px;
+    flex: 0 0 auto;
+    max-width: 60%;
+  }
+
+  .header .title {
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  .icon-only {
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
     justify-content: center;
   }
 </style>
