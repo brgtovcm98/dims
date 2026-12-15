@@ -7,6 +7,8 @@
   import EmptyState from '#lib/ui/components/EmptyState.svelte';
   import DeckDialog from '#lib/ui/components/DeckDialog.svelte';
   import ConfirmDialog from '#lib/ui/components/ConfirmDialog.svelte';
+  import DeckDeleteDialog from '#lib/ui/components/DeckDeleteDialog.svelte';
+  import DeckTable from '#lib/ui/components/DeckTable.svelte';
   import TextField from '#lib/ui/components/TextField.svelte';
   import { homeState, type DeckSummary } from '#lib/ui/state/home.svelte.js';
   import { app } from '#lib/ui/state/app.svelte.js';
@@ -15,7 +17,6 @@
   import { formatPercent, formatStudyTime } from '#lib/ui/format.js';
   import type { DeckRow } from '#lib/client/index.js';
 
-  let expanded = $state<Record<string, boolean>>({});
   let showSkeleton = $state(false);
   let deckDialogOpen = $state(false);
   let editingDeck = $state<DeckRow | null>(null);
@@ -26,8 +27,9 @@
   let groupRenameFrom = $state('');
   let groupRenameTo = $state('');
 
-  const groups = $derived(homeState.groups);
-  const groupNames = $derived(groups.map((group) => group.name));
+  const groupNames = $derived(homeState.groups.map((group) => group.name));
+  const studyTime = $derived(formatStudyTime(homeState.today.studyMs));
+  const retention = $derived(formatPercent(homeState.today.retention));
 
   onMount(() => {
     const timer = window.setTimeout(() => (showSkeleton = true), 300);
@@ -40,8 +42,9 @@
 
   onDestroy(() => homeState.stop());
 
-  function toggleGroup(name: string): void {
-    expanded = { ...expanded, [name]: !expanded[name] };
+  function openCreateDeck(): void {
+    editingDeck = null;
+    deckDialogOpen = true;
   }
 
   async function openEditDeck(deck: DeckSummary): Promise<void> {
@@ -79,6 +82,7 @@
       await deleteDeckLocally(getRuntime().store, { deckId: deleteTarget.id });
       app.toast('덱을 삭제했습니다.');
       deleteTarget = null;
+      deleteCounts = null;
       await getRuntime().engine.request('manual');
       await homeState.reload();
     } catch (cause) {
@@ -109,201 +113,76 @@
   <title>홈 · Dims</title>
 </svelte:head>
 
-<div class="dims-page">
-  <header class="dims-page-header">
-    <div>
-      <p class="muted eyebrow">오늘의 학습</p>
-      <h1>무엇을 공부할까요?</h1>
-    </div>
-    <Button
-      variant="primary"
-      onclick={() => {
-        editingDeck = null;
-        deckDialogOpen = true;
-      }}
-    >
-      <Icon name="plus" /> 덱 만들기
-    </Button>
-  </header>
-
+<div class="home-page">
   {#if showSkeleton && homeState.loading && !homeState.loadedAt}
-    <div class="summary" aria-hidden="true">
-      {#each [1, 2, 3] as item (item)}
-        <div class="summary-card skeleton"></div>
-      {/each}
+    <div class="today-card skeleton-card skeleton" aria-hidden="true"></div>
+    <div class="section-head" aria-hidden="true">
+      <span class="skeleton title-skeleton"></span>
+      <span class="skeleton button-skeleton"></span>
     </div>
-    <div class="skeleton list-skeleton"></div>
+    <div class="skeleton list-skeleton" aria-hidden="true"></div>
   {:else if homeState.error}
     <AlertBanner tone="alert" title="홈을 불러오지 못했습니다">
       {homeState.error}
     </AlertBanner>
   {:else}
-    <section class="summary" aria-label="오늘 요약">
-      <div class="summary-card">
-        <span class="summary-label">학습한 카드</span>
-        <strong class="summary-value">{homeState.today.reviewed}</strong>
-        <span class="muted small">오늘</span>
+    <section class="today-card" aria-labelledby="today-title">
+      <div class="today-head">
+        <h1 id="today-title">오늘의 학습</h1>
+        <p class="today-date">
+          <span class="date-full">{homeState.todayDateLabel}</span>
+          <span class="date-compact">{homeState.todayDateLabelCompact}</span>
+        </p>
       </div>
-      <div class="summary-card">
-        <span class="summary-label">학습 시간</span>
-        <strong class="summary-value">{formatStudyTime(homeState.today.studyMs)}</strong>
-        <span class="muted small">답한 시간 합계</span>
+      <div class="metric">
+        <span class="metric-label"><Icon name="layers" size={17} /> <span>학습한 카드</span></span>
+        <p class="metric-value">
+          <strong>{homeState.today.reviewed}</strong><span class="unit">장</span>
+        </p>
       </div>
-      <div class="summary-card">
-        <span class="summary-label">최근 30일 기억률</span>
-        <strong class="summary-value">{formatPercent(homeState.today.retention)}</strong>
-        <span class="muted small">복습 평가 기준</span>
+      <div class="metric">
+        <span class="metric-label"><Icon name="clock" size={17} /> <span>학습 시간</span></span>
+        <p class="metric-value time"><strong>{studyTime}</strong></p>
+      </div>
+      <div class="metric">
+        <span class="metric-label"><Icon name="target" size={17} /> <span>30일 기억률</span></span>
+        <p class="metric-value"><strong>{retention}</strong></p>
       </div>
     </section>
 
-    {#if homeState.decks.length === 0}
-      <div class="dims-card">
-        <EmptyState
-          title="아직 만든 덱이 없습니다"
-          description="새 덱을 만들어 학습을 시작하거나, 기존 CSV/TSV 파일로 노트를 한꺼번에 가져올 수 있습니다."
-        >
-          {#snippet action()}
-            <Button
-              variant="primary"
-              onclick={() => {
-                editingDeck = null;
-                deckDialogOpen = true;
-              }}
-            >
-              덱 만들기
-            </Button>
-            <a class="secondary-link" href={resolve('/(online)/import')}>CSV 임포트</a>
-          {/snippet}
-        </EmptyState>
+    <section class="deck-section" aria-labelledby="my-decks-title">
+      <div class="section-head">
+        <h2 id="my-decks-title">내 덱</h2>
+        <Button variant="primary" onclick={openCreateDeck}>
+          <Icon name="plus" /> 덱 만들기
+        </Button>
       </div>
-    {:else}
-      <div class="deck-list">
-        {#each groups as group (group.name)}
-          <section class="group">
-            <div class="group-header">
-              <button
-                type="button"
-                class="group-toggle"
-                aria-expanded={expanded[group.name] ?? true}
-                onclick={() => toggleGroup(group.name)}
-              >
-                <span class="chevron" class:open={expanded[group.name] ?? true}>
-                  <Icon name="chevron" />
-                </span>
-                <h2>{group.name}</h2>
-                <span class="muted small">{group.decks.length}개 덱</span>
-              </button>
-              <div class="group-counts">
-                <span class="count new">신규 {group.newCount}</span>
-                <span class="count learning">학습 {group.learningCount}</span>
-                <span class="count review">복습 {group.reviewCount}</span>
-              </div>
-              <!-- eslint-disable svelte/no-navigation-without-resolve -- query string -->
-              <a
-                class="study-link"
-                href={resolve('/(local)/study/group') + `?name=${encodeURIComponent(group.name)}`}
-              >
-                그룹 학습
-              </a>
-              <!-- eslint-enable svelte/no-navigation-without-resolve -->
-              <button
-                type="button"
-                class="icon-button"
-                aria-label={`${group.name} 그룹 이름 변경`}
-                onclick={() => openGroupRename(group.name)}
-              >
-                <Icon name="pencil" />
-              </button>
-            </div>
 
-            {#if expanded[group.name] ?? true}
-              <ul class="decks">
-                {#each group.decks as deck (deck.id)}
-                  <li class="deck-row">
-                    <a
-                      class="deck-link"
-                      href={resolve('/(local)/study/[deckId]', { deckId: deck.id })}
-                    >
-                      <span class="deck-name">{deck.name}</span>
-                      {#if deck.description}<span class="muted small">{deck.description}</span>{/if}
-                    </a>
-                    <div class="deck-counts">
-                      {#if deck.done}
-                        <span class="done"><Icon name="check" /> 완료</span>
-                      {:else}
-                        <span class="count new">신규 {deck.newCount}</span>
-                        <span class="count learning">학습 {deck.learningCount}</span>
-                        <span class="count review">복습 {deck.reviewCount}</span>
-                      {/if}
-                    </div>
-                    <details class="deck-menu">
-                      <summary aria-label={`${deck.name} 덱 메뉴`}><Icon name="more" /></summary>
-                      <div class="menu-pop">
-                        <button type="button" onclick={() => void openEditDeck(deck)}>
-                          덱 수정
-                        </button>
-                        <button type="button" class="danger" onclick={() => void openDelete(deck)}>
-                          덱 삭제
-                        </button>
-                      </div>
-                    </details>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </section>
-        {/each}
-
-        {#if homeState.ungrouped.length > 0}
-          <section class="group">
-            <div class="group-header plain">
-              <h2>최상위 덱</h2>
-              <div class="group-counts">
-                <span class="count new">
-                  신규 {homeState.ungrouped.reduce((sum, deck) => sum + deck.newCount, 0)}
-                </span>
-                <span class="count learning">
-                  학습 {homeState.ungrouped.reduce((sum, deck) => sum + deck.learningCount, 0)}
-                </span>
-                <span class="count review">
-                  복습 {homeState.ungrouped.reduce((sum, deck) => sum + deck.reviewCount, 0)}
-                </span>
-              </div>
-            </div>
-            <ul class="decks">
-              {#each homeState.ungrouped as deck (deck.id)}
-                <li class="deck-row">
-                  <a
-                    class="deck-link"
-                    href={resolve('/(local)/study/[deckId]', { deckId: deck.id })}
-                  >
-                    <span class="deck-name">{deck.name}</span>
-                  </a>
-                  <div class="deck-counts">
-                    {#if deck.done}
-                      <span class="done"><Icon name="check" /> 완료</span>
-                    {:else}
-                      <span class="count new">신규 {deck.newCount}</span>
-                      <span class="count learning">학습 {deck.learningCount}</span>
-                      <span class="count review">복습 {deck.reviewCount}</span>
-                    {/if}
-                  </div>
-                  <details class="deck-menu">
-                    <summary aria-label={`${deck.name} 덱 메뉴`}><Icon name="more" /></summary>
-                    <div class="menu-pop">
-                      <button type="button" onclick={() => void openEditDeck(deck)}>덱 수정</button>
-                      <button type="button" class="danger" onclick={() => void openDelete(deck)}>
-                        덱 삭제
-                      </button>
-                    </div>
-                  </details>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
-      </div>
-    {/if}
+      {#if homeState.decks.length === 0}
+        <div class="empty-card">
+          <EmptyState
+            icon="folder"
+            title="아직 만든 덱이 없습니다"
+            description="새 덱을 만들어 학습을 시작하거나, 기존 CSV/TSV 파일로 노트를 한꺼번에 가져올 수 있습니다."
+          >
+            {#snippet action()}
+              <Button variant="primary" onclick={openCreateDeck}>
+                <Icon name="plus" /> 덱 만들기
+              </Button>
+              <a class="secondary-link" href={resolve('/(online)/import')}>CSV 임포트</a>
+            {/snippet}
+          </EmptyState>
+        </div>
+      {:else}
+        <DeckTable
+          groups={homeState.groups}
+          ungrouped={homeState.ungrouped}
+          onedit={(deck) => void openEditDeck(deck)}
+          ondelete={(deck) => void openDelete(deck)}
+          onrename={openGroupRename}
+        />
+      {/if}
+    </section>
   {/if}
 </div>
 
@@ -315,22 +194,18 @@
   onsaved={() => void homeState.reload()}
 />
 
-<ConfirmDialog
+<DeckDeleteDialog
   open={deleteTarget !== null}
-  title="덱을 삭제할까요?"
-  description="덱과 포함된 노트·카드가 삭제됩니다. 삭제는 되돌릴 수 없습니다."
-  confirmLabel="덱 삭제"
-  tone="danger"
+  deckName={deleteTarget?.name ?? ''}
+  groupName={deleteTarget?.groupName ?? null}
+  counts={deleteCounts}
   busy={deleting}
   onconfirm={confirmDelete}
-  oncancel={() => (deleteTarget = null)}
->
-  {#if deleteTarget && deleteCounts}
-    <p class="muted small">
-      {deleteTarget.name} · 노트 {deleteCounts.notes}개 · 카드 {deleteCounts.cards}장
-    </p>
-  {/if}
-</ConfirmDialog>
+  oncancel={() => {
+    deleteTarget = null;
+    deleteCounts = null;
+  }}
+/>
 
 <ConfirmDialog
   open={groupRenameOpen}
@@ -343,242 +218,117 @@
 </ConfirmDialog>
 
 <style>
-  .eyebrow {
-    font-size: var(--dims-text-xs);
-    font-weight: 650;
+  .home-page {
+    width: 100%;
+    max-width: 1056px;
+    margin: 0 auto;
+    padding: 44px 60px 32px;
   }
 
-  .summary {
+  .today-card {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--dims-space-2);
-    margin-bottom: var(--dims-space-3);
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+    min-height: 128px;
+    margin-bottom: var(--dims-space-4);
+    background: var(--dims-tint);
+    border-radius: var(--dims-radius-lg);
   }
 
-  .summary-card {
+  .today-head {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: var(--dims-space-2);
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    min-height: 96px;
-  }
-
-  .summary-label {
-    font-size: var(--dims-text-xs);
-    color: var(--dims-ink-muted);
-  }
-
-  .summary-value {
-    font-size: var(--dims-text-hero);
-    line-height: 1.1;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .small {
-    font-size: var(--dims-text-xs);
-  }
-
-  .deck-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-3);
-  }
-
-  .group {
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    overflow: hidden;
-  }
-
-  .group-header {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-2);
-    min-height: 56px;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--dims-border);
-    background: var(--dims-soft);
-    flex-wrap: wrap;
-  }
-
-  .group-header.plain {
-    border-bottom: 1px solid var(--dims-border);
-  }
-
-  .group-toggle {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    border: 0;
-    background: transparent;
-    padding: 4px;
+    justify-content: center;
+    gap: 14px;
+    padding: 28px 32px;
     min-width: 0;
   }
 
-  .group-toggle h2 {
-    font-size: var(--dims-text-md);
+  .today-head h1 {
+    font-size: var(--dims-text-xl);
+    line-height: 1.35;
+    font-weight: 700;
   }
 
-  .chevron {
-    display: inline-flex;
-    transition: transform 120ms ease;
+  .today-date {
+    margin: 0;
     color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+    line-height: 1.5;
   }
 
-  .chevron.open {
-    transform: rotate(180deg);
-  }
-
-  .group-counts,
-  .deck-counts {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    margin-left: auto;
-    font-size: var(--dims-text-xs);
-    font-variant-numeric: tabular-nums;
-    flex-wrap: wrap;
-  }
-
-  .count.new {
-    color: var(--dims-ink);
-  }
-
-  .count.learning {
-    color: var(--dims-learning);
-  }
-
-  .count.review {
-    color: var(--dims-review);
-  }
-
-  .study-link {
-    font-size: var(--dims-text-xs);
-    font-weight: 650;
-    color: var(--dims-review);
-    padding: 6px 8px;
-    border-radius: var(--dims-radius-sm);
-  }
-
-  .study-link:hover {
-    background: var(--dims-surface-success);
-  }
-
-  .icon-button {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink-muted);
-  }
-
-  .icon-button:hover {
-    background: var(--dims-active);
-    color: var(--dims-ink);
-  }
-
-  .deck-menu {
-    position: relative;
-  }
-
-  .deck-menu summary {
-    list-style: none;
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: var(--dims-radius-sm);
-    color: var(--dims-ink-muted);
-    cursor: pointer;
-  }
-
-  .deck-menu summary::-webkit-details-marker {
+  .date-compact {
     display: none;
   }
 
-  .deck-menu summary:hover {
-    background: var(--dims-active);
-    color: var(--dims-ink);
-  }
-
-  .menu-pop {
-    position: absolute;
-    right: 0;
-    top: 38px;
-    z-index: 20;
-    min-width: 120px;
-    padding: 6px;
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    box-shadow: var(--dims-shadow-popover);
+  .metric {
     display: flex;
     flex-direction: column;
-  }
-
-  .menu-pop button {
-    border: 0;
-    background: transparent;
-    color: var(--dims-ink);
-    text-align: left;
-    padding: 8px 10px;
-    border-radius: var(--dims-radius-sm);
-    font-size: var(--dims-text-sm);
-  }
-
-  .menu-pop button:hover {
-    background: var(--dims-soft);
-  }
-
-  .menu-pop button.danger {
-    color: var(--dims-danger);
-  }
-
-  .decks {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  .deck-row {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-2);
-    min-height: 60px;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--dims-border);
-  }
-
-  .deck-row:last-child {
-    border-bottom: 0;
-  }
-
-  .deck-link {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    justify-content: center;
+    gap: 8px;
     min-width: 0;
-    flex: 1;
+    padding: 20px 32px;
+    border-left: 1px solid var(--dims-line);
   }
 
-  .deck-name {
-    font-weight: 650;
-  }
-
-  .done {
+  .metric-label {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    color: var(--dims-review);
-    font-size: var(--dims-text-xs);
-    font-weight: 650;
+    gap: 7px;
+    color: var(--dims-body);
+    font-size: var(--dims-text-sm);
+    line-height: 1.5;
+  }
+
+  .metric-label :global(svg) {
+    color: var(--dims-ink-muted);
+    flex: 0 0 auto;
+  }
+
+  .metric-value {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0;
+    min-width: 0;
+  }
+
+  .metric-value strong {
+    font-size: var(--dims-text-hero);
+    line-height: 1.1;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .metric-value.time strong {
+    font-size: var(--dims-text-xl);
+  }
+
+  .unit {
+    color: var(--dims-ink);
+    font-size: var(--dims-text-md);
+    font-weight: 600;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-2);
+    min-height: 40px;
+    margin-bottom: 20px;
+  }
+
+  .section-head h2 {
+    font-size: var(--dims-text-xl);
+    line-height: 1.3;
+    font-weight: 700;
+  }
+
+  .empty-card {
+    background: var(--dims-paper);
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
   }
 
   .secondary-link {
@@ -599,42 +349,122 @@
     background: var(--dims-soft);
   }
 
+  .skeleton-card {
+    background: var(--dims-soft);
+  }
+
+  .title-skeleton {
+    display: inline-block;
+    width: 72px;
+    height: 24px;
+  }
+
+  .button-skeleton {
+    display: inline-block;
+    width: 116px;
+    height: 40px;
+  }
+
   .list-skeleton {
     height: 240px;
   }
 
   @media (max-width: 767px) {
-    .summary {
+    .home-page {
+      padding: var(--dims-space-2);
+      padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    }
+
+    .today-card {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      min-height: 134px;
+      margin-bottom: var(--dims-space-2);
+    }
+
+    .today-head {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
       gap: var(--dims-space-1);
+      padding: 15px 18px 10px;
     }
 
-    .summary-card {
-      padding: 12px;
-      min-height: 84px;
+    .today-head h1 {
+      font-size: var(--dims-text-lg);
+      line-height: 1.35;
     }
 
-    .summary-value {
+    .today-date {
+      font-size: var(--dims-text-xs);
+      white-space: nowrap;
+    }
+
+    .date-full {
+      display: none;
+    }
+
+    .date-compact {
+      display: inline;
+    }
+
+    .metric {
+      gap: 6px;
+      padding: 10px 10px 16px;
+    }
+
+    .today-head + .metric {
+      border-left: 0;
+    }
+
+    .metric + .metric {
+      border-left: 1px solid var(--dims-line);
+    }
+
+    .metric-label {
+      gap: 5px;
+      font-size: var(--dims-text-xs);
+      white-space: nowrap;
+    }
+
+    .metric-label :global(svg) {
+      width: 14px;
+      height: 14px;
+    }
+
+    .metric-value strong {
       font-size: var(--dims-text-xl);
     }
 
-    .group-header {
-      gap: var(--dims-space-1);
+    .metric-value.time strong {
+      font-size: var(--dims-text-lg);
     }
 
-    .group-counts {
-      order: 3;
-      width: 100%;
-      margin-left: 28px;
+    .unit {
+      font-size: var(--dims-text-sm);
     }
 
-    .deck-counts {
-      gap: 6px;
+    .section-head {
+      min-height: 40px;
+      margin-bottom: var(--dims-space-2);
+    }
+
+    .section-head h2 {
+      font-size: var(--dims-text-lg);
+    }
+
+    .section-head :global(.btn) {
+      min-height: var(--dims-button-h);
+    }
+
+    .secondary-link {
+      min-height: var(--dims-button-h);
     }
   }
 
   @media (max-width: 359px) {
-    .summary {
-      grid-template-columns: 1fr;
+    .metric-label {
+      white-space: normal;
     }
   }
 </style>

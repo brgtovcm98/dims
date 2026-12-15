@@ -9,6 +9,8 @@
     labelSuffix,
     requiredMark = false,
     type = 'text',
+    multiline = false,
+    rows = 3,
     value = $bindable(''),
     placeholder,
     autocomplete,
@@ -28,6 +30,8 @@
     labelSuffix?: string;
     requiredMark?: boolean;
     type?: 'text' | 'password' | 'number' | 'search' | 'email';
+    multiline?: boolean;
+    rows?: number;
     value?: string;
     placeholder?: string;
     autocomplete?: HTMLInputAttributes['autocomplete'];
@@ -55,28 +59,42 @@
         {` ${labelSuffix}`}
       </span>{/if}
   </label>
-  <div class="control">
-    <input
-      {id}
-      {type}
-      {name}
-      {list}
-      {placeholder}
-      {autocomplete}
-      {inputmode}
-      {maxlength}
-      {disabled}
-      readonly={locked}
-      bind:value
-      aria-invalid={error ? 'true' : undefined}
-      aria-describedby={error || hint ? `${id}-note` : undefined}
-      onkeydown={(event) => {
-        if (event.key === 'Enter' && onenter) {
-          event.preventDefault();
-          onenter();
-        }
-      }}
-    />
+  <div class="control" class:multiline>
+    {#if multiline}
+      <textarea
+        {id}
+        {name}
+        {placeholder}
+        {maxlength}
+        {disabled}
+        {rows}
+        readonly={locked}
+        bind:value
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error || hint ? `${id}-note` : undefined}></textarea>
+    {:else}
+      <input
+        {id}
+        {type}
+        {name}
+        {list}
+        {placeholder}
+        {autocomplete}
+        {inputmode}
+        {maxlength}
+        {disabled}
+        readonly={locked}
+        bind:value
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error || hint ? `${id}-note` : undefined}
+        onkeydown={(event) => {
+          if (event.key === 'Enter' && onenter) {
+            event.preventDefault();
+            onenter();
+          }
+        }}
+      />
+    {/if}
     {#if action}
       <div class="action">{@render action()}</div>
     {/if}
@@ -121,6 +139,11 @@
     padding: 0 12px;
   }
 
+  .control.multiline {
+    align-items: stretch;
+    padding: 0 12px;
+  }
+
   input {
     flex: 1;
     min-width: 0;
@@ -128,6 +151,19 @@
     outline: none;
     background: transparent;
     height: var(--dims-field-h);
+    font-size: var(--dims-text-md);
+  }
+
+  textarea {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    padding: 12px 0;
+    min-height: 68px;
+    resize: vertical;
+    line-height: 1.45;
     font-size: var(--dims-text-md);
   }
 

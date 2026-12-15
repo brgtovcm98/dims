@@ -24,7 +24,12 @@
     | 'eye'
     | 'eyeOff'
     | 'panel'
-    | 'cloud-check';
+    | 'cloud-check'
+    | 'folder'
+    | 'layers'
+    | 'target'
+    | 'deck'
+    | 'play';
 
   let { name, size = 16, label }: { name: IconName; size?: number; label?: string } = $props();
 
@@ -55,7 +60,13 @@
       'M3 3l18 18M10.6 6.3A9.4 9.4 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-3.2 3.8M6.5 6.9C3.9 8.7 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.7 0 3.2-.4 4.5-1M9.9 9.9a3 3 0 0 0 4.2 4.2',
     panel: 'M4 5h16v14H4zM9 5v14',
     'cloud-check':
-      'M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 9.1 4.5 4.5 0 0 1 17.5 18H7ZM9.5 13.5l2 2 3.5-4'
+      'M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 9.1 4.5 4.5 0 0 1 17.5 18H7ZM9.5 13.5l2 2 3.5-4',
+    folder: 'M3 6h6l2 2h10v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6z',
+    layers: 'm12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5',
+    target:
+      'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',
+    deck: 'M5 7h14v12H5zM7 4h10M9 10h6M9 13h6M9 16h4',
+    play: 'm8 5 11 7-11 7V5z'
   };
 </script>
 
