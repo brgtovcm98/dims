@@ -22,6 +22,8 @@
     countReviewBadge,
     EMPTY_FILTERS,
     filterNoteItems,
+    NOTE_LIST_PANEL_QUERY,
+    NOTE_LIST_PHONE_QUERY,
     type NoteFilters
   } from './model.js';
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
@@ -47,6 +49,7 @@
   let error = $state('');
   let notice = $state('');
   let isPhone = $state(false);
+  let panelLayout = $state(false);
 
   let notes = $state<NoteRow[]>([]);
   let cards = $state<CardRow[]>([]);
@@ -94,10 +97,14 @@
   onMount(() => {
     app.init();
     void load();
-    const media = window.matchMedia('(max-width: 767px)');
+    const media = window.matchMedia(NOTE_LIST_PHONE_QUERY);
     const updateDevice = () => (isPhone = media.matches);
     updateDevice();
     media.addEventListener('change', updateDevice);
+    const panelMedia = window.matchMedia(NOTE_LIST_PANEL_QUERY);
+    const updatePanelLayout = () => (panelLayout = panelMedia.matches);
+    updatePanelLayout();
+    panelMedia.addEventListener('change', updatePanelLayout);
     const unsubscribe = getRuntime().bus.subscribe((message) => {
       if (
         message.tables.some((table) =>
@@ -110,6 +117,7 @@
     return () => {
       unsubscribe();
       media.removeEventListener('change', updateDevice);
+      panelMedia.removeEventListener('change', updatePanelLayout);
     };
   });
 
@@ -157,14 +165,14 @@
   }
 
   function openRow(id: string, event: MouseEvent) {
-    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches) {
+    if (panelLayout) {
       event.preventDefault();
       openPanel(id);
     }
   }
 
   function editRow(id: string) {
-    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches) {
+    if (panelLayout) {
       openPanel(id);
     } else {
       void goto(resolve('/(local)/notes/[id]', { id }));
@@ -341,7 +349,11 @@
   }
 </script>
 
-<div class="notes-screen" class:with-bulk={filters.tab === 'notes' && selected.size > 0}>
+<div
+  class="notes-screen"
+  class:panel-layout={panelLayout}
+  class:with-bulk={filters.tab === 'notes' && selected.size > 0}
+>
   <header class="head">
     <h1>노트</h1>
     <div class="head-actions">
@@ -687,21 +699,19 @@
     color: var(--dims-ink-muted);
   }
 
-  @media (min-width: 768px) {
-    .panel {
-      display: block;
-      position: fixed;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      width: min(572px, 100vw);
-      max-width: 100%;
-      overflow-y: auto;
-      background: var(--dims-paper);
-      border-left: 1px solid var(--dims-line);
-      box-shadow: -8px 0 24px rgb(20 20 20 / 8%);
-      z-index: 35;
-    }
+  .notes-screen.panel-layout .panel {
+    display: block;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(572px, 100vw);
+    max-width: 100%;
+    overflow-y: auto;
+    background: var(--dims-paper);
+    border-left: 1px solid var(--dims-line);
+    box-shadow: -8px 0 24px rgb(20 20 20 / 8%);
+    z-index: 35;
   }
 
   @media (max-width: 767px) {

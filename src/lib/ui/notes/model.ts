@@ -32,6 +32,15 @@ export interface NoteFilters {
   leech: boolean;
 }
 
+/**
+ * P04 layout breakpoint (H 2절·P04, J 8절): below 768px uses the phone card
+ * list; 768px and up uses the desktop table with the fixed editor panel. CSS
+ * and click handling share these queries so the panel cannot become dead UI.
+ */
+export const NOTE_LIST_PHONE_MAX_WIDTH = 767;
+export const NOTE_LIST_PHONE_QUERY = `(max-width: ${NOTE_LIST_PHONE_MAX_WIDTH}px)`;
+export const NOTE_LIST_PANEL_QUERY = `(min-width: ${NOTE_LIST_PHONE_MAX_WIDTH + 1}px)`;
+
 export const EMPTY_FILTERS: NoteFilters = {
   tab: 'notes',
   search: '',
