@@ -1,11 +1,14 @@
+import { DATA_DIR } from '$app/env/private';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { SESSION_COOKIE, resolveSessionToken } from '#lib/server/auth/session.js';
 import { writeSessionCookie } from '#lib/server/auth/cookie.js';
 import { getDb, initializeDatabase } from '#lib/server/db/index.js';
 import { BASE_SECURITY_HEADERS, DEV_SECURITY_HEADERS } from '#lib/server/http/security-headers.js';
+import { startJobSchedulerOnce } from '#lib/server/jobs/scheduler.js';
 
 export const init = async () => {
-  await initializeDatabase();
+  const opened = await initializeDatabase();
+  startJobSchedulerOnce(opened, DATA_DIR);
 };
 
 const securityHeaders =

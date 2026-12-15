@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { dayEnd, dayKey, dayStart, isSameDay, nextDayStart, zonedParts } from './day.js';
+import {
+  dayEnd,
+  dayKey,
+  dayStart,
+  isSameDay,
+  nextDayStart,
+  nextLocalTime,
+  zonedParts
+} from './day.js';
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -54,5 +62,22 @@ describe('day boundary', () => {
     expect(dayStart(justBefore, 'UTC', 4)).toBe(Date.parse('2025-12-31T04:00:00.000Z'));
     expect(nextDayStart(justBefore, 'UTC', 4) - dayStart(justBefore, 'UTC', 4)).toBe(24 * HOUR);
     expect(MINUTE).toBe(60_000);
+  });
+
+  it('finds the next strict local wall-clock time and handles DST', () => {
+    // Explicit UTC: before 05:30 stays the same local day; exactly 05:30 moves to tomorrow.
+    expect(nextLocalTime(Date.parse('2026-02-03T05:29:59.999Z'), 'UTC', 5, 30)).toBe(
+      Date.parse('2026-02-03T05:30:00.000Z')
+    );
+    expect(nextLocalTime(Date.parse('2026-02-03T05:30:00.000Z'), 'UTC', 5, 30)).toBe(
+      Date.parse('2026-02-04T05:30:00.000Z')
+    );
+    // America/New_York on 2026-03-08 springs forward at 02:00; 05:30 is EDT (UTC-4).
+    expect(nextLocalTime(Date.parse('2026-03-08T09:00:00.000Z'), 'America/New_York', 5, 30)).toBe(
+      Date.parse('2026-03-08T09:30:00.000Z')
+    );
+    expect(nextLocalTime(Date.parse('2026-03-08T09:30:00.000Z'), 'America/New_York', 5, 30)).toBe(
+      Date.parse('2026-03-09T09:30:00.000Z')
+    );
   });
 });
