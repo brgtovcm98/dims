@@ -30,11 +30,11 @@ export interface CssSanitizeResult {
 }
 
 const FORBIDDEN_AT_RULES: ReadonlyMap<string, string> = new Map([
-  ['@import', '@import is removed from card CSS'],
-  ['@namespace', '@namespace is removed from card CSS'],
-  ['@font-face', '@font-face is removed from card CSS'],
-  ['@charset', '@charset is removed from card CSS'],
-  ['@layer', '@layer is removed from card CSS']
+  ['@import', '@import 규칙은 제거됩니다'],
+  ['@namespace', '@namespace 규칙은 제거됩니다'],
+  ['@font-face', '@font-face 규칙은 제거됩니다'],
+  ['@charset', '@charset 규칙은 제거됩니다'],
+  ['@layer', '@layer 규칙은 제거됩니다']
 ]);
 
 const STRUCTURAL_AT_RULES = new Set([
@@ -46,17 +46,17 @@ const STRUCTURAL_AT_RULES = new Set([
 ]);
 
 const FORBIDDEN_TEXT_PATTERNS: ReadonlyArray<{ pattern: RegExp; message: string }> = [
-  { pattern: /@import\b/gi, message: '@import is removed from card CSS' },
-  { pattern: /@namespace\b/gi, message: '@namespace is removed from card CSS' },
-  { pattern: /@font-face\b/gi, message: '@font-face is removed from card CSS' },
-  { pattern: /@layer\b/gi, message: '@layer is removed from card CSS' },
-  { pattern: /expression\s*\(/gi, message: 'expression() is removed from card CSS' },
+  { pattern: /@import\b/gi, message: '@import 규칙은 제거됩니다' },
+  { pattern: /@namespace\b/gi, message: '@namespace 규칙은 제거됩니다' },
+  { pattern: /@font-face\b/gi, message: '@font-face 규칙은 제거됩니다' },
+  { pattern: /@layer\b/gi, message: '@layer 규칙은 제거됩니다' },
+  { pattern: /expression\s*\(/gi, message: 'expression()은 제거됩니다' },
   {
     pattern: /(?:^|[;{\s])behavior\s*:/gi,
-    message: 'behavior is removed from card CSS'
+    message: 'behavior 속성은 제거됩니다'
   },
-  { pattern: /-moz-binding\s*:/gi, message: '-moz-binding is removed from card CSS' },
-  { pattern: /javascript\s*:/gi, message: 'javascript: is removed from card CSS' }
+  { pattern: /-moz-binding\s*:/gi, message: '-moz-binding 속성은 제거됩니다' },
+  { pattern: /javascript\s*:/gi, message: 'javascript: URL은 제거됩니다' }
 ];
 
 const URL_PATTERN = /url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi;
@@ -214,7 +214,7 @@ function selectorFinding(prelude: string, offset: number): CssSanitizeFinding {
   const selector = match?.[0] ?? ':host';
   return {
     code: 'sanitize_css_selector',
-    message: `${selector} selectors are removed from card CSS`,
+    message: `${selector} 선택자는 제거됩니다`,
     offset
   };
 }
@@ -363,7 +363,7 @@ function collectFunctionFindings(
     if (resource) {
       findings.push({
         code: 'sanitize_css_url',
-        message: `${resource}() is removed from card CSS`,
+        message: `${resource}()는 제거됩니다`,
         offset: originalOffset(match.index)
       });
       FUNCTION_CALL_PATTERN.lastIndex = findClosingParen(masked, openParen) + 1;
@@ -380,7 +380,7 @@ function collectFunctionFindings(
     if (maskedArgs.includes('//') || hasStringUrl) {
       findings.push({
         code: 'sanitize_css_url',
-        message: `${normalized}() with an external URL is removed from card CSS`,
+        message: `외부 URL을 사용하는 ${normalized}()는 제거됩니다`,
         offset: originalOffset(match.index)
       });
       FUNCTION_CALL_PATTERN.lastIndex = close + 1;
@@ -422,7 +422,7 @@ function collectForbiddenTextFindings(
     if (!isMediaPath(value)) {
       findings.push({
         code: 'sanitize_css_url',
-        message: 'url() is limited to /media/<sha256> in card CSS',
+        message: 'url()은 /media/<sha256> 참조만 허용됩니다',
         offset: originalOffset(urlMatch.index)
       });
     }
@@ -548,7 +548,7 @@ function sanitizeRuleList(
     if (innerText.includes('{') || innerText.includes('}')) {
       findings.push({
         code: 'sanitize_css_directive',
-        message: 'nested CSS rules are removed from card CSS',
+        message: '중첩 CSS 규칙은 제거됩니다',
         offset: ruleStart
       });
       continue;
@@ -587,7 +587,7 @@ function sanitizeDeclarations(
     if (isContainmentProperty(property)) {
       findings.push({
         code: 'sanitize_css_property',
-        message: `"${decodeCssEscapes(property)}" declarations are removed from card CSS`,
+        message: `"${decodeCssEscapes(property)}" 속성은 제거됩니다`,
         offset: offset + Math.max(0, leading)
       });
       return;

@@ -24,7 +24,7 @@ export async function attachMedia(
   input: AttachMediaInput
 ): Promise<AttachedMedia> {
   if (input.blob.size > MEDIA_MAX_BYTES) {
-    throw new Error('media exceeds 20MB');
+    throw new Error('파일 크기가 20MB를 초과합니다.');
   }
 
   const now = input.now ?? store.now();
@@ -33,14 +33,14 @@ export async function attachMedia(
   const sha256 = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
   const existing = await store.db.media_cache.get(sha256);
-  if (existing && existing.uploaded === 0) {
+  if (existing) {
     return { sha256, mime: existing.mime, size: existing.size, alreadyCached: true };
   }
 
   const pending = await store.db.media_cache.where('uploaded').equals(0).toArray();
   const pendingBytes = pending.reduce((sum, row) => sum + row.size, 0);
-  if (!existing && pendingBytes + input.blob.size > MEDIA_PENDING_LIMIT_BYTES) {
-    throw new Error('pending media exceeds 200MB');
+  if (pendingBytes + input.blob.size > MEDIA_PENDING_LIMIT_BYTES) {
+    throw new Error('대기 중인 미디어 용량이 200MB를 초과합니다.');
   }
 
   await store.write(['media_cache'], async (write) => {

@@ -11,7 +11,7 @@ const noteFilters = read('notes/NoteFilters.svelte');
 const noteCardList = read('notes/NoteCardList.svelte');
 const bulkActionBar = read('notes/BulkActionBar.svelte');
 const noteEditor = read('notes/NoteEditor.svelte');
-const notesDialog = read('notes/ConfirmDialog.svelte');
+const confirmDialog = read('components/ConfirmDialog.svelte');
 const appNav = read('components/AppNav.svelte');
 const baseCss = read('styles/base.css');
 const settings = read('settings/SettingsScreen.svelte');
@@ -56,16 +56,24 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(baseCss).toContain('scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom));');
   });
 
-  it('keeps the P04 delete dialog above the bottom nav and scrolls inside the phone sheet', () => {
-    const dialogZ = zIndex(notesDialog, '.backdrop');
+  it('keeps the shared P04/P05 dialog above the bottom nav and scrolls inside the phone sheet', () => {
+    const dialogZ = zIndex(confirmDialog, '.overlay');
     const navZ = zIndex(appNav, '.bottom');
     expect(dialogZ).toBeGreaterThan(navZ);
-    expect(notesDialog).toMatch(
-      /\.dialog\s*\{[^}]*max-width:\s*100%;[^}]*max-height:[^}]*overflow:\s*auto;/s
+    expect(confirmDialog).toMatch(
+      /\.dialog\s*\{[^}]*width:\s*min\(440px,\s*100%\);[^}]*max-height:[^}]*overflow:\s*auto;/s
     );
-    expect(notesDialog).toMatch(
-      /@media \(max-width: 767px\)[\s\S]*\.backdrop\s*\{[^}]*place-items:\s*end center;/
+    expect(confirmDialog).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.overlay\s*\{[^}]*place-items:\s*end center;/
     );
+    expect(confirmDialog).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.dialog\s*\{[^}]*width:\s*100%;[^}]*max-height:\s*88vh;/
+    );
+    expect(noteList).toContain("import ConfirmDialog from '../components/ConfirmDialog.svelte';");
+    expect(noteEditor).toContain("import ConfirmDialog from '../components/ConfirmDialog.svelte';");
+    expect(noteList).not.toContain('./ConfirmDialog.svelte');
+    expect(noteEditor).not.toContain('./ConfirmDialog.svelte');
+    expect(() => read('notes/ConfirmDialog.svelte')).toThrow();
   });
 
   it('keeps select/form widths constrained in the P04 panel, P07 and P09', () => {

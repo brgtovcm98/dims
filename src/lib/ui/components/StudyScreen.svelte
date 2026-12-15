@@ -31,6 +31,14 @@
   let moreElement = $state<HTMLDetailsElement>();
   let lastKey = '';
   let lastEditRequest = 0;
+  let completionTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearCompletionTimer(): void {
+    if (completionTimer !== null) {
+      clearTimeout(completionTimer);
+      completionTimer = null;
+    }
+  }
 
   const targetKey = $derived(
     target.type === 'deck' ? `deck:${target.deckId}` : `group:${target.name}`
@@ -58,7 +66,29 @@
     return () => media.removeEventListener('change', update);
   });
 
-  onDestroy(() => studyState.stop());
+  // Completion waiting text is recalculated when the earliest learning card
+  // becomes due. Only UI code reads the wall clock; queue code still takes now.
+  $effect(() => {
+    const dueAt = studyState.finished ? studyState.futureDueAt : null;
+    clearCompletionTimer();
+    if (dueAt === null) return;
+    const schedule = () => {
+      const remaining = dueAt - Date.now();
+      if (remaining > 0) {
+        completionTimer = setTimeout(schedule, remaining);
+        return;
+      }
+      completionTimer = null;
+      void studyState.reload();
+    };
+    schedule();
+    return clearCompletionTimer;
+  });
+
+  onDestroy(() => {
+    clearCompletionTimer();
+    studyState.stop();
+  });
 
   $effect(() => {
     const request = studyState.editRequest;

@@ -7,6 +7,7 @@ import {
   openWithSession,
   saveNote,
   seedDeck,
+  seedNote,
   unique
 } from './helpers';
 
@@ -75,6 +76,35 @@ test('C7 unsaved page edits ask before browser back and keep values on cancel', 
   await dialog.getByRole('button', { name: '나가기', exact: true }).click();
   await expect(page).toHaveURL(/\/notes$/);
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
+});
+
+test('C7 dangerous delete dialog starts on cancel so Enter does not delete', async ({
+  context
+}) => {
+  const deckId = await seedDeck({ name: unique('C7 Delete Guard Deck') });
+  const front = unique('C7 delete guard note');
+  const { noteId } = await seedNote({
+    deckId,
+    notetype: 'basic',
+    fields: { front, back: 'delete guard back' }
+  });
+  const page = await openWithSession(context, { path: `/notes/${noteId}` });
+  await expect(page.getByRole('heading', { name: '노트 편집', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+  await expect(page.locator('#field-front')).toHaveValue(front);
+
+  await page.getByRole('button', { name: '노트 삭제', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '노트를 삭제할까요?' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '취소', exact: true })).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: '노트 편집', exact: true })).toBeVisible();
+  const rows = await localRows<NoteRow>(page, 'note');
+  expect(rows.find((row) => row.id === noteId)?.deleted_at).toBeNull();
 });
 
 test('C7 phone edit/preview tabs keep entered values', async ({ context }, testInfo) => {
