@@ -1,7 +1,10 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import type { ComponentProps, Snippet } from 'svelte';
   import { tick } from 'svelte';
   import Button from './Button.svelte';
+  import Icon from './Icon.svelte';
+
+  type IconName = ComponentProps<typeof Icon>['name'];
 
   let {
     open,
@@ -12,6 +15,9 @@
     confirmLabel = '확인',
     cancelLabel = '취소',
     showCancel = true,
+    showClose = false,
+    closeLabel = '닫기',
+    confirmIcon,
     tone = 'primary',
     busy = false,
     confirmDisabled = false,
@@ -28,6 +34,9 @@
     confirmLabel?: string;
     cancelLabel?: string;
     showCancel?: boolean;
+    showClose?: boolean;
+    closeLabel?: string;
+    confirmIcon?: IconName;
     tone?: 'primary' | 'danger';
     busy?: boolean;
     confirmDisabled?: boolean;
@@ -87,14 +96,33 @@
       bind:this={dialogElement}
     >
       {#if chip}
-        <span class="chip">{chip}</span>
+        <div class="chip-row">
+          <span class="chip">{chip}</span>
+        </div>
       {/if}
-      <h2 id="dialog-title">{title}</h2>
-      {#if description}
-        <p id="dialog-description" class="description">{description}</p>
-      {/if}
-      {#if children}
-        <div class="content">{@render children()}</div>
+      <div class="head">
+        <h2 id="dialog-title">{title}</h2>
+        {#if showClose}
+          <button
+            type="button"
+            class="close"
+            aria-label={closeLabel}
+            onclick={oncancel}
+            disabled={busy}
+          >
+            <Icon name="close" />
+          </button>
+        {/if}
+      </div>
+      {#if description || children}
+        <div class="body">
+          {#if description}
+            <p id="dialog-description" class="description">{description}</p>
+          {/if}
+          {#if children}
+            <div class="content">{@render children()}</div>
+          {/if}
+        </div>
       {/if}
       <div class="actions">
         {#if showCancel}
@@ -107,6 +135,7 @@
           disabled={confirmDisabled}
           ariaLabel={confirmLabel}
         >
+          {#if confirmIcon}<Icon name={confirmIcon} />{/if}
           {confirmLabel}
         </Button>
       </div>
@@ -135,11 +164,73 @@
     padding: var(--dims-space-3);
     display: flex;
     flex-direction: column;
-    gap: var(--dims-space-2);
+    gap: 0;
   }
 
   .dialog.wide {
-    width: min(520px, 100%);
+    width: min(528px, 100%);
+    padding: 0;
+  }
+
+  .head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+  }
+
+  .head h2 {
+    font-size: var(--dims-text-lg);
+    line-height: 1.35;
+    font-weight: 700;
+  }
+
+  .wide .head {
+    align-items: center;
+    padding: 24px 24px 0 32px;
+  }
+
+  .wide .head h2 {
+    font-size: var(--dims-text-xl);
+    line-height: 1.25;
+  }
+
+  .close {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 auto;
+    border: 0;
+    border-radius: var(--dims-radius);
+    background: transparent;
+    color: var(--dims-ink-muted);
+  }
+
+  .close:hover:not(:disabled) {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
+    margin-top: var(--dims-space-2);
+  }
+
+  .wide .body {
+    padding: var(--dims-space-2) 32px 24px;
+    gap: var(--dims-space-3);
+  }
+
+  .chip-row {
+    display: flex;
+    padding-bottom: var(--dims-space-1);
+  }
+
+  .wide .chip-row {
+    padding: 24px 24px 0 32px;
   }
 
   .chip {
@@ -170,6 +261,12 @@
     margin-top: var(--dims-space-1);
   }
 
+  .wide .actions {
+    margin-top: 0;
+    padding: 20px 32px;
+    border-top: 1px solid var(--dims-line);
+  }
+
   @media (max-width: 767px) {
     .overlay {
       place-items: end center;
@@ -180,6 +277,32 @@
       width: 100%;
       max-height: 88vh;
       border-radius: var(--dims-radius) var(--dims-radius) 0 0;
+      padding: var(--dims-space-2);
+      padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
+    }
+
+    .dialog.wide {
+      padding: 0;
+    }
+
+    .chip-row {
+      padding-bottom: var(--dims-space-1);
+    }
+
+    .wide .chip-row {
+      padding: var(--dims-space-2) var(--dims-space-2) 0;
+    }
+
+    .wide .head {
+      padding: var(--dims-space-2) var(--dims-space-2) 0;
+    }
+
+    .wide .body {
+      padding: var(--dims-space-2) var(--dims-space-2) var(--dims-space-3);
+      gap: var(--dims-space-2);
+    }
+
+    .wide .actions {
       padding: var(--dims-space-2);
       padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
     }

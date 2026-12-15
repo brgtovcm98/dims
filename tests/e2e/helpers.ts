@@ -690,7 +690,7 @@ export async function prepareLogin(page: Page): Promise<void> {
 
 /** Waits for the first pull to deliver at least one deck row. */
 export async function waitForHome(page: Page): Promise<void> {
-  await expect(page.getByRole('heading', { name: '무엇을 공부할까요?' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '오늘의 학습' })).toBeVisible({
     timeout: 20_000
   });
 }

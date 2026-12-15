@@ -11,6 +11,7 @@ import { toStudySettings } from '#lib/client/db/mappers.js';
 import type { QueueTarget } from '#lib/core/queue/build.js';
 import { dayStart } from '#lib/core/time/day.js';
 import { getRuntime } from '../runtime.js';
+import { formatStudyDate } from '../format.js';
 import { app } from './app.svelte.js';
 
 export interface DeckSummary {
@@ -42,6 +43,8 @@ class HomeState {
   groups = $state<GroupSummary[]>([]);
   ungrouped = $state<DeckSummary[]>([]);
   today = $state<TodaySummary>({ reviewed: 0, studyMs: 0, again: 0, retention: null });
+  todayDateLabel = $state('');
+  todayDateLabelCompact = $state('');
   limitWarning = $state(false);
 
   private unsubscribe: (() => void) | null = null;
@@ -168,6 +171,8 @@ class HomeState {
       this.ungrouped = summaries.filter((deck) => deck.groupName === null);
 
       this.today = summarizeReviewLogs(logs, undoRows, start);
+      this.todayDateLabel = formatStudyDate(start, settings.timezone);
+      this.todayDateLabelCompact = formatStudyDate(start, settings.timezone, true);
       this.limitWarning =
         summaries.reduce((total, deck) => total + deck.reviewCount, 0) > settings.newPerDay * 10;
       this.error = '';
