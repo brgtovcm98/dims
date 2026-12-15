@@ -73,11 +73,14 @@
       form = incoming;
       baseline = incoming;
       baselineLoaded = true;
+      fieldErrors = validateSettingsForm(incoming).errors;
       return;
     }
     if (settingsFormsEqual(incoming, baseline)) return;
+    const wasDirty = !settingsFormsEqual(form, baseline);
     form = mergeSettingsForm(form, baseline, incoming);
     baseline = incoming;
+    if (!wasDirty) fieldErrors = validateSettingsForm(form).errors;
   });
 
   $effect(() => {

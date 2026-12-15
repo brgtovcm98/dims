@@ -161,6 +161,30 @@ describe('applyPullPage', () => {
     expect((await getSyncState(db)).last_backup_at).toBe(123);
   });
 
+  it('applies legacy out-of-range settings rows from a pull without throwing', async () => {
+    const before = (await db.settings.get('singleton'))!;
+    const legacy = {
+      ...before,
+      new_per_day: -5,
+      reviews_per_day: -1,
+      maximum_interval: 0,
+      leech_threshold: 0,
+      learning_steps: '',
+      relearning_steps: '   ',
+      server_seq: 52,
+      updated_at: NOW - 500
+    };
+
+    await applyPullPage(db, page({ settings: [legacy] }));
+
+    const settings = (await db.settings.get('singleton'))!;
+    expect(settings.new_per_day).toBe(-5);
+    expect(settings.reviews_per_day).toBe(-1);
+    expect(settings.maximum_interval).toBe(0);
+    expect(settings.leech_threshold).toBe(0);
+    expect(settings.learning_steps).toBe('');
+  });
+
   it('converts server wire booleans into local 0/1 rows (F 8.15)', async () => {
     await addNote();
     const before = (await db.card.where('note_id').equals('note-1').first())!;

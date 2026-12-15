@@ -8,6 +8,11 @@
 import type { SettingsRow } from '#lib/client/index.js';
 import { defaultSettingsRow } from '#lib/client/db/mappers.js';
 import { parseSteps } from '#lib/core/time/steps.js';
+import {
+  SETTINGS_INTEGER_MINIMUMS,
+  hasNonEmptySettingsSteps,
+  isSettingsIntegerValid
+} from '#lib/shared/settings.js';
 
 export type SettingsTab = 'general' | 'types' | 'devices' | 'tokens' | 'data';
 
@@ -251,28 +256,34 @@ export function validateSettingsForm(form: SettingsForm): SettingsValidation {
     errors.dayStartHour = '하루 시작 시각은 0~23시 사이여야 합니다.';
   }
 
-  if (parseInteger(form.newPerDay) === null) {
-    errors.newPerDay = '정수로 입력하세요.';
+  const newPerDay = parseInteger(form.newPerDay);
+  if (newPerDay === null || !isSettingsIntegerValid('newPerDay', newPerDay)) {
+    errors.newPerDay = `${SETTINGS_INTEGER_MINIMUMS.newPerDay} 이상의 정수로 입력하세요.`;
   }
-  if (parseInteger(form.reviewsPerDay) === null) {
-    errors.reviewsPerDay = '정수로 입력하세요.';
+  const reviewsPerDay = parseInteger(form.reviewsPerDay);
+  if (reviewsPerDay === null || !isSettingsIntegerValid('reviewsPerDay', reviewsPerDay)) {
+    errors.reviewsPerDay = `${SETTINGS_INTEGER_MINIMUMS.reviewsPerDay} 이상의 정수로 입력하세요.`;
   }
 
   for (const key of ['learningSteps', 'relearningSteps'] as const) {
+    if (!hasNonEmptySettingsSteps(form[key])) {
+      errors[key] = '단계를 하나 이상 입력하세요.';
+      continue;
+    }
     try {
-      if (parseSteps(form[key]).length === 0) {
-        errors[key] = '단계를 하나 이상 입력하세요.';
-      }
+      parseSteps(form[key]);
     } catch {
       errors[key] = "단계는 '1m 10m'처럼 m/h/d 단위(예: 10m, 1h, 1d)로 입력하세요.";
     }
   }
 
-  if (parseInteger(form.maximumInterval) === null) {
-    errors.maximumInterval = '정수로 입력하세요.';
+  const maximumInterval = parseInteger(form.maximumInterval);
+  if (maximumInterval === null || !isSettingsIntegerValid('maximumInterval', maximumInterval)) {
+    errors.maximumInterval = `${SETTINGS_INTEGER_MINIMUMS.maximumInterval} 이상의 정수로 입력하세요.`;
   }
-  if (parseInteger(form.leechThreshold) === null) {
-    errors.leechThreshold = '정수로 입력하세요.';
+  const leechThreshold = parseInteger(form.leechThreshold);
+  if (leechThreshold === null || !isSettingsIntegerValid('leechThreshold', leechThreshold)) {
+    errors.leechThreshold = `${SETTINGS_INTEGER_MINIMUMS.leechThreshold} 이상의 정수로 입력하세요.`;
   }
   if (!LEECH_ACTIONS.some((action) => action.id === form.leechAction)) {
     errors.leechAction = '거머리 동작을 선택하세요.';
@@ -311,11 +322,19 @@ export function buildSettingsPatch(
   }
 
   const newPerDay = parseInteger(form.newPerDay);
-  if (newPerDay !== null && newPerDay !== parseInteger(baseline.newPerDay)) {
+  if (
+    newPerDay !== null &&
+    isSettingsIntegerValid('newPerDay', newPerDay) &&
+    newPerDay !== parseInteger(baseline.newPerDay)
+  ) {
     patch.new_per_day = newPerDay;
   }
   const reviewsPerDay = parseInteger(form.reviewsPerDay);
-  if (reviewsPerDay !== null && reviewsPerDay !== parseInteger(baseline.reviewsPerDay)) {
+  if (
+    reviewsPerDay !== null &&
+    isSettingsIntegerValid('reviewsPerDay', reviewsPerDay) &&
+    reviewsPerDay !== parseInteger(baseline.reviewsPerDay)
+  ) {
     patch.reviews_per_day = reviewsPerDay;
   }
 
@@ -329,7 +348,11 @@ export function buildSettingsPatch(
   }
 
   const maximumInterval = parseInteger(form.maximumInterval);
-  if (maximumInterval !== null && maximumInterval !== parseInteger(baseline.maximumInterval)) {
+  if (
+    maximumInterval !== null &&
+    isSettingsIntegerValid('maximumInterval', maximumInterval) &&
+    maximumInterval !== parseInteger(baseline.maximumInterval)
+  ) {
     patch.maximum_interval = maximumInterval;
   }
 
@@ -339,7 +362,11 @@ export function buildSettingsPatch(
   if (form.burySiblings !== baseline.burySiblings) patch.bury_siblings = burySiblings;
 
   const leechThreshold = parseInteger(form.leechThreshold);
-  if (leechThreshold !== null && leechThreshold !== parseInteger(baseline.leechThreshold)) {
+  if (
+    leechThreshold !== null &&
+    isSettingsIntegerValid('leechThreshold', leechThreshold) &&
+    leechThreshold !== parseInteger(baseline.leechThreshold)
+  ) {
     patch.leech_threshold = leechThreshold;
   }
   if (form.leechAction !== baseline.leechAction) patch.leech_action = form.leechAction;

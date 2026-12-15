@@ -96,15 +96,24 @@ describe('settings validation (C 2·3절)', () => {
     expect(isValidTimezone('Not/A_Zone')).toBe(false);
   });
 
-  it('does not block values the server integer schema accepts', () => {
+  it('accepts minimum boundary and large values without an upper bound', () => {
     const form = {
       ...settingsFormFromRow(explicitRow()),
+      newPerDay: '0',
+      reviewsPerDay: '0',
+      maximumInterval: '1',
+      leechThreshold: '1'
+    };
+    expect(validateSettingsForm(form).errors).toEqual({});
+
+    const large = {
+      ...settingsFormFromRow(explicitRow()),
       newPerDay: '100000',
-      reviewsPerDay: '-1',
+      reviewsPerDay: '999999',
       maximumInterval: '36501',
       leechThreshold: '10000'
     };
-    expect(validateSettingsForm(form).errors).toEqual({});
+    expect(validateSettingsForm(large).errors).toEqual({});
 
     expect(
       validateSettingsForm({
@@ -112,6 +121,20 @@ describe('settings validation (C 2·3절)', () => {
         newPerDay: '1e3'
       }).errors.newPerDay
     ).toBeDefined();
+  });
+
+  it('rejects integers below the C 2절 minimums', () => {
+    const { errors } = validateSettingsForm({
+      ...settingsFormFromRow(explicitRow()),
+      newPerDay: '-1',
+      reviewsPerDay: '-1',
+      maximumInterval: '0',
+      leechThreshold: '0'
+    });
+    expect(errors.newPerDay).toContain('0 이상의 정수');
+    expect(errors.reviewsPerDay).toContain('0 이상의 정수');
+    expect(errors.maximumInterval).toContain('1 이상의 정수');
+    expect(errors.leechThreshold).toContain('1 이상의 정수');
   });
 
   it('rejects empty learning and relearning steps', () => {

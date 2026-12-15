@@ -524,6 +524,57 @@ describe('sync push scenarios (F 8절, server side)', () => {
     expect(row?.dayStartHour).toBe(5);
   });
 
+  it('rejects settings below C 2절 minimums or with empty steps, and accepts boundary values', async () => {
+    const db = setup();
+    const invalidPayloads: Array<Record<string, unknown>> = [
+      { new_per_day: -1 },
+      { reviews_per_day: -1 },
+      { maximum_interval: 0 },
+      { maximum_interval: -1 },
+      { leech_threshold: 0 },
+      { leech_threshold: -1 },
+      { learning_steps: '' },
+      { learning_steps: '   ' },
+      { relearning_steps: '' },
+      { relearning_steps: '  ' }
+    ];
+    const invalidOps = invalidPayloads.map((patch) => {
+      const op = settingsOp(nextSeq(), { timezone: 'UTC', dayStartHour: 4 });
+      op.payload = { ...op.payload, ...patch };
+      return op;
+    });
+    const invalidResponse = await push(db, 'device-1', invalidOps);
+    expect(invalidResponse.results.every((result) => result.status === 'rejected')).toBe(true);
+    expect(invalidResponse.results.every((result) => result.reason === 'invalid_input')).toBe(true);
+    expect(db.db.select().from(settings).get()?.newPerDay).toBe(20);
+
+    const validOp = settingsOp(nextSeq(), {
+      timezone: 'UTC',
+      dayStartHour: 4,
+      updatedAt: SYNC_NOW + 1_000
+    });
+    validOp.payload = {
+      ...validOp.payload,
+      new_per_day: 0,
+      reviews_per_day: 0,
+      maximum_interval: 1,
+      leech_threshold: 1,
+      learning_steps: '1m',
+      relearning_steps: '10m'
+    };
+    const validResponse = await push(db, 'device-1', [validOp]);
+    expect(validResponse.results[0].status).toBe('applied');
+    const row = db.db.select().from(settings).get();
+    expect(row).toMatchObject({
+      newPerDay: 0,
+      reviewsPerDay: 0,
+      maximumInterval: 1,
+      leechThreshold: 1,
+      learningSteps: '1m',
+      relearningSteps: '10m'
+    });
+  });
+
   it('stores a custom note type version atomically and rejects a changed redefinition', async () => {
     const db = setup();
     await push(db, 'device-1', [deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' })]);

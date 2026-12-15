@@ -151,11 +151,37 @@ describe('P07 settings screen (H P07)', () => {
     fireEvent.input(getByLabelText(target, '일일 신규 한도'), { target: { value: '1.5' } });
     await flush();
     fireEvent.submit(form);
-    await waitFor(() => (target.textContent ?? '').includes('정수로 입력하세요'));
+    await waitFor(() => (target.textContent ?? '').includes('0 이상의 정수로 입력하세요'));
     expect(await runtime.db.outbox.count()).toBe(1);
 
     fireEvent.click(getByRole(target, 'tab', { name: '기기·동기화' }));
     expect(tabChanges).toEqual(['devices']);
+  });
+
+  it('shows validation errors for invalid legacy settings from storage without crashing', async () => {
+    const runtime = getRuntime();
+    await runtime.db.settings.put({
+      ...defaultSettingsRow(NOW),
+      new_per_day: -5,
+      reviews_per_day: -1,
+      maximum_interval: 0,
+      leech_threshold: 0,
+      learning_steps: '',
+      relearning_steps: '   '
+    });
+    const target = mountScreen('general');
+    await waitForGeneral(target);
+    await waitFor(() => (target.textContent ?? '').includes('0 이상의 정수로 입력하세요.'));
+
+    expect((getByLabelText(target, '일일 신규 한도') as HTMLInputElement).value).toBe('-5');
+    expect(target.textContent).toContain('1 이상의 정수로 입력하세요.');
+    expect(target.textContent).toContain('단계를 하나 이상 입력하세요.');
+
+    const form = target.querySelector('form');
+    if (!form) throw new Error('form not mounted');
+    fireEvent.submit(form);
+    await flush();
+    expect(await runtime.db.outbox.count()).toBe(0);
   });
 
   it('shows local device state offline and the online notice for other devices', async () => {
