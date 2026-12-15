@@ -61,8 +61,9 @@ const FORBIDDEN_TEXT_PATTERNS: ReadonlyArray<{ pattern: RegExp; message: string 
 
 const URL_PATTERN = /url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi;
 
-const RESOURCE_FUNCTION_PATTERN =
-  /(?:^|[^\w-])(-(?:webkit|moz)-)?(image-set|image|cross-fade)\s*\(/gi;
+const RESOURCE_FUNCTION_NAMES = new Set(['image-set', 'image', 'cross-fade', 'src']);
+
+const FUNCTION_CALL_PATTERN = /([A-Za-z-][A-Za-z0-9-]*(?:[ \t\r\n\f]{2,}[A-Za-z0-9-]+)*)\s*\(/g;
 
 const FORBIDDEN_SELECTOR = /(?::host(?:-context)?|::slotted)(?![-\w])/i;
 
@@ -218,6 +219,72 @@ function selectorFinding(prelude: string, offset: number): CssSanitizeFinding {
   };
 }
 
+function resourceFunctionName(normalized: string): string | null {
+  const base = normalized.replace(/^-(?:webkit|moz)-/, '');
+  return RESOURCE_FUNCTION_NAMES.has(base) ? normalized : null;
+}
+
+function findClosingParen(text: string, open: number): number {
+  let depth = 1;
+  let quote: string | null = null;
+  for (let index = open + 1; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (quote) {
+      if (char === '\\') {
+        index += 1;
+        continue;
+      }
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (char === '(') depth += 1;
+    else if (char === ')') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return text.length;
+}
+
+function collectFunctionFindings(
+  decoded: string,
+  originalOffset: (decodedIndex: number | undefined) => number,
+  findings: CssSanitizeFinding[]
+): void {
+  FUNCTION_CALL_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = FUNCTION_CALL_PATTERN.exec(decoded)) !== null) {
+    const rawName = match[1] ?? '';
+    const normalized = rawName.replace(/\s+/g, '').toLowerCase();
+    const openParen = (match.index ?? 0) + match[0].length - 1;
+    const resource = resourceFunctionName(normalized);
+    if (resource) {
+      findings.push({
+        code: 'sanitize_css_url',
+        message: `${resource}() is removed from card CSS`,
+        offset: originalOffset(match.index)
+      });
+      FUNCTION_CALL_PATTERN.lastIndex = findClosingParen(decoded, openParen) + 1;
+      continue;
+    }
+    if (normalized === 'url') continue;
+
+    const close = findClosingParen(decoded, openParen);
+    if (decoded.slice(openParen + 1, close).includes('//')) {
+      findings.push({
+        code: 'sanitize_css_url',
+        message: `${normalized}() with an external URL is removed from card CSS`,
+        offset: originalOffset(match.index)
+      });
+      FUNCTION_CALL_PATTERN.lastIndex = close + 1;
+    }
+  }
+}
+
 function collectForbiddenTextFindings(
   source: string,
   start: number,
@@ -255,16 +322,7 @@ function collectForbiddenTextFindings(
     }
   }
 
-  RESOURCE_FUNCTION_PATTERN.lastIndex = 0;
-  let functionMatch: RegExpExecArray | null;
-  while ((functionMatch = RESOURCE_FUNCTION_PATTERN.exec(decoded)) !== null) {
-    const name = `${functionMatch[1] ?? ''}${functionMatch[2] ?? ''}`.toLowerCase();
-    findings.push({
-      code: 'sanitize_css_url',
-      message: `${name}() is removed from card CSS`,
-      offset: originalOffset(functionMatch.index)
-    });
-  }
+  collectFunctionFindings(decoded, originalOffset, findings);
 
   return findings.length > before;
 }
