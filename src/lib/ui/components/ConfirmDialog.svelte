@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ComponentProps, Snippet } from 'svelte';
-  import { tick } from 'svelte';
   import Button from './Button.svelte';
+  import { dialogFocus } from './dialog-focus.js';
   import Icon from './Icon.svelte';
 
   type IconName = ComponentProps<typeof Icon>['name'];
@@ -46,43 +46,20 @@
     children?: Snippet;
   } = $props();
 
-  let dialogElement = $state<HTMLDivElement>();
-
-  $effect(() => {
-    if (!open) return;
-    const previous = document.activeElement as HTMLElement | null;
-    void tick().then(() => {
-      const buttons = dialogElement?.querySelectorAll<HTMLButtonElement>('button');
-      buttons?.[buttons.length - 1]?.focus();
-    });
-    return () => previous?.focus?.();
-  });
-
-  function onKeydown(event: KeyboardEvent): void {
-    if (!open) return;
-    if (event.key === 'Escape' && dismissible) {
-      event.preventDefault();
-      oncancel();
+  function initialFocusTarget(dialog: HTMLElement): HTMLElement | null {
+    const actionButtons = [...dialog.querySelectorAll<HTMLButtonElement>('.actions button')];
+    if (tone === 'danger') {
+      const cancel = showCancel ? actionButtons[0] : null;
+      if (cancel && !cancel.disabled) return cancel;
+      const close = dialog.querySelector<HTMLButtonElement>('.close:not(:disabled)');
+      if (close) return close;
+      return dialog;
     }
-    if (event.key === 'Tab' && dialogElement) {
-      const focusable = dialogElement.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
+    const confirm = actionButtons[actionButtons.length - 1];
+    if (confirm && !confirm.disabled) return confirm;
+    return actionButtons.find((button) => !button.disabled) ?? dialog;
   }
 </script>
-
-<svelte:window onkeydown={onKeydown} />
 
 {#if open}
   <div class="overlay" role="presentation">
@@ -93,7 +70,12 @@
       aria-modal="true"
       aria-labelledby="dialog-title"
       aria-describedby={description ? 'dialog-description' : undefined}
-      bind:this={dialogElement}
+      use:dialogFocus={{
+        initialFocus: initialFocusTarget,
+        onEscape: () => {
+          if (dismissible) oncancel();
+        }
+      }}
     >
       {#if chip}
         <div class="chip-row">

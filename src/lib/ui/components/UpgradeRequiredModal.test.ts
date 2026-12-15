@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mount, unmount } from 'svelte';
+import { mount, tick, unmount } from 'svelte';
 import UpgradeRequiredModal from './UpgradeRequiredModal.svelte';
 
 const instances: ReturnType<typeof mount>[] = [];
@@ -9,7 +9,14 @@ const targets: HTMLElement[] = [];
 afterEach(async () => {
   for (const instance of instances.splice(0)) await unmount(instance);
   for (const target of targets.splice(0)) target.remove();
+  document.body.innerHTML = '';
 });
+
+async function flush(): Promise<void> {
+  await tick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await tick();
+}
 
 describe('C4 UpgradeRequiredModal', () => {
   it('renders the 426 modal with the preserved local data summary', () => {
@@ -39,5 +46,35 @@ describe('C4 UpgradeRequiredModal', () => {
     expect(button?.textContent?.trim()).toBe('지금 새로고침하여 업데이트');
     button?.click();
     expect(onreload).toHaveBeenCalledTimes(1);
+  });
+
+  it('traps focus on the update button and restores previous focus on unmount', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = '이전';
+    document.body.append(trigger);
+    targets.push(trigger);
+    trigger.focus();
+
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    const instance = mount(UpgradeRequiredModal, {
+      target,
+      props: { pendingChanges: 0, pendingMedia: 0, onreload: vi.fn() }
+    });
+    instances.push(instance);
+    await flush();
+
+    const button = target.querySelector<HTMLButtonElement>('button')!;
+    expect(document.activeElement).toBe(button);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    expect(document.activeElement).toBe(button);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(target.querySelector('[role="alertdialog"]')).not.toBeNull();
+
+    await unmount(instance);
+    instances.splice(instances.indexOf(instance), 1);
+    await flush();
+    expect(document.activeElement).toBe(trigger);
   });
 });

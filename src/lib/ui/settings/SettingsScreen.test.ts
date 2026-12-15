@@ -535,6 +535,56 @@ describe('P07 settings screen (H P07)', () => {
     expect(await runtime.db.settings.count()).toBe(1);
   });
 
+  it('focuses cancel in the D05 pending reset warning, traps Tab, closes on Esc and restores focus', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ devices: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      )
+    );
+    const runtime = getRuntime();
+    await runtime.db.outbox.put({
+      device_seq: 1,
+      kind: 'upsert',
+      entity: 'note',
+      entity_id: 'note-focus',
+      payload: {},
+      client_time: NOW
+    });
+    const target = mountScreen('devices');
+    await waitFor(() => (target.textContent ?? '').includes('등록된 기기가 없습니다.'));
+
+    const trigger = getByRole(target, 'button', { name: '이 기기 초기화' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    await waitFor(() => currentDialog() !== null);
+    await flush();
+
+    const cancel = dialogButton('취소');
+    const syncFirst = dialogButton('먼저 동기화');
+    const resetAnyway = dialogButton('그래도 초기화');
+    expect(document.activeElement).toBe(cancel);
+
+    resetAnyway.focus();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    expect(document.activeElement).toBe(syncFirst);
+    syncFirst.focus();
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true })
+    );
+    expect(document.activeElement).toBe(resetAnyway);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await waitFor(() => currentDialog() === null);
+    await flush();
+    expect(document.activeElement).toBe(trigger);
+    expect(await runtime.db.settings.count()).toBe(1);
+  });
+
   it('changes the theme through the segmented radio buttons', async () => {
     const target = mountScreen('general');
     await waitForGeneral(target);
