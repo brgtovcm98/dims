@@ -4,7 +4,7 @@
   import { resolve } from '$app/paths';
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
-  import CardView from '../components/CardView.svelte';
+  import Icon from '../components/Icon.svelte';
   import TextField from '../components/TextField.svelte';
   import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
@@ -22,6 +22,8 @@
     type ImportColumn,
     type ImportOptions,
     type PreviewResult,
+    type PreviewRow,
+    type PreviewRowError,
     type RunResult,
     type UploadResult
   } from './contract.js';
@@ -31,7 +33,6 @@
     buildLocalImportOptions,
     conflictCurrentVersionId,
     DELIMITER_OPTIONS,
-    delimiterLabel,
     DUPLICATE_OPTIONS,
     fieldNameMap,
     fieldRequiredSet,
@@ -52,7 +53,6 @@
     type LocalImportDeckOption,
     type LocalImportTypeOption
   } from './model.js';
-  import { renderPreviewRows, type PreviewRenderedRow } from './preview.js';
 
   type SyncRequester = () => Promise<{ state: string }>;
 
@@ -71,7 +71,7 @@
   } = $props();
 
   const STEPS: readonly { id: ImportStep; label: string }[] = [
-    { id: 'file', label: '파일' },
+    { id: 'file', label: '파일 선택' },
     { id: 'settings', label: '설정' },
     { id: 'preview', label: '미리보기' },
     { id: 'result', label: '결과' }
@@ -100,7 +100,6 @@
   let duplicate = $state<DuplicateMode>('skip');
 
   let preview = $state<PreviewResult | null>(null);
-  let renderedRows = $state<PreviewRenderedRow[]>([]);
   let result = $state<RunResult | null>(null);
 
   let localLoading = $state(true);
@@ -115,7 +114,6 @@
   let settingsNotice = $state('');
   let previewing = $state(false);
   let previewError = $state('');
-  let renderingPreview = $state(false);
   let running = $state(false);
   let runError = $state('');
   let conflictMessage = $state('');
@@ -132,6 +130,13 @@
     selectedType?.versions.find((item) => item.id === selectedVersionId)
   );
   const selectedDeck = $derived(decks.find((item) => item.id === selectedDeckId));
+  const currentVersionLabel = $derived(
+    selectedVersion ? selectedVersion.label.replace(/\s*\(현재\)\s*$/, '') : ''
+  );
+  const previewFields = $derived(definition?.fields ?? []);
+  const duplicateHint = $derived(
+    DUPLICATE_OPTIONS.find((option) => option.id === duplicate)?.hint ?? ''
+  );
   const typeSynced = $derived(Boolean(selectedType?.synced && selectedVersion?.synced));
   const commonTags = $derived(parseCommonTags(commonTagsInput));
   const mappingIssues = $derived(
@@ -161,19 +166,21 @@
       )
   );
   const canRun = $derived(
-    !renderingPreview &&
-      Boolean(
-        job &&
-        preview &&
-        definition &&
-        typeSynced &&
-        selectedDeck?.synced &&
-        mappingIssues.length === 0 &&
-        !running &&
-        !previewing
-      )
+    Boolean(
+      job &&
+      preview &&
+      definition &&
+      typeSynced &&
+      selectedDeck?.synced &&
+      mappingIssues.length === 0 &&
+      !running &&
+      !previewing
+    )
   );
   const errorRows = $derived(preview?.rows.filter((row) => row.action === 'error') ?? []);
+  const totalResultRows = $derived(
+    result ? result.summary.notes_added + result.summary.skipped + result.summary.errors : 0
+  );
 
   onMount(() => {
     runtimeDb = getRuntime().db;
@@ -296,7 +303,6 @@
     hasHeader = response.has_header;
     delimiterChoice = response.delimiter;
     preview = null;
-    renderedRows = [];
     previewError = '';
     runError = '';
     conflictMessage = '';
@@ -326,7 +332,6 @@
 
   function clearPreviewState(): void {
     preview = null;
-    renderedRows = [];
     previewError = '';
     runError = '';
     conflictMessage = '';
@@ -478,7 +483,6 @@
     settingsError = '';
     settingsNotice = '';
     preview = null;
-    renderedRows = [];
     previewError = '';
     runError = '';
     conflictMessage = '';
@@ -541,14 +545,6 @@
     clearPreviewState();
   }
 
-  function onVersionChange(event: Event): void {
-    selectedVersionId = (event.currentTarget as HTMLSelectElement).value;
-    definition =
-      selectedType?.versions.find((item) => item.id === selectedVersionId)?.definition ?? null;
-    resetMapping();
-    clearPreviewState();
-  }
-
   function onDeckChange(event: Event): void {
     selectedDeckId = (event.currentTarget as HTMLSelectElement).value;
     clearPreviewState();
@@ -603,22 +599,10 @@
     conflictMessage = '';
     settingsError = '';
     settingsNotice = '';
-    const targetDefinition = definition;
-    const targetTypeId = selectedTypeId;
-    const targetVersionId = selectedVersionId;
-    const targetDeckName = selectedDeck?.label ?? '';
-    const targetTags = [...commonTags];
     try {
       const response = await api.preview(job.id, buildOptions());
       preview = response;
       step = transitionImportStep(step, 'preview_success');
-      await renderPreview(response, {
-        definition: targetDefinition,
-        typeId: targetTypeId,
-        versionId: targetVersionId,
-        deckName: targetDeckName,
-        tags: targetTags
-      });
     } catch (cause) {
       if (isVersionConflict(cause)) {
         await handleVersionConflict(cause);
@@ -630,36 +614,8 @@
     }
   }
 
-  async function renderPreview(
-    response: PreviewResult,
-    target: {
-      definition: NoteTypeDefinition;
-      typeId: string;
-      versionId: string;
-      deckName: string;
-      tags: string[];
-    }
-  ): Promise<void> {
-    renderingPreview = true;
-    try {
-      renderedRows = await renderPreviewRows({
-        rows: response.rows,
-        typeId: target.typeId,
-        versionId: target.versionId,
-        definition: target.definition,
-        deckName: target.deckName,
-        commonTags: target.tags
-      });
-    } catch (cause) {
-      previewError = cause instanceof Error ? cause.message : '미리보기를 그리지 못했습니다.';
-    } finally {
-      renderingPreview = false;
-    }
-  }
-
   async function handleVersionConflict(cause: unknown): Promise<void> {
     preview = null;
-    renderedRows = [];
     previewError = '';
     runError = '';
     settingsNotice = '';
@@ -681,7 +637,7 @@
   }
 
   async function runImport(): Promise<void> {
-    if (running || previewing || renderingPreview) return;
+    if (running || previewing) return;
     if (!job || !preview || !canRun) return;
     running = true;
     runError = '';
@@ -709,7 +665,6 @@
   function backToSettings(): void {
     step = transitionImportStep(step, 'back_to_settings');
     preview = null;
-    renderedRows = [];
     previewError = '';
     runError = '';
     settingsError = '';
@@ -769,51 +724,119 @@
     }
   }
 
-  function actionLabel(action: PreviewRenderedRow['action']): string {
-    if (action === 'add') return '추가';
-    if (action === 'skip') return '건너뜀';
-    return '오류';
-  }
-
   function previewFieldLabel(fieldId: string | null): string {
     if (!fieldId) return '행';
     return fieldNames.get(fieldId) ?? fieldId;
   }
+
+  function previewErrorShort(error: PreviewRowError): string {
+    const field = previewFieldLabel(error.field_id);
+    if (error.reason === 'required') return `${field} 누락`;
+    if (error.reason === 'no_cards') return '생성 카드 없음';
+    return `${field} 오류`;
+  }
+
+  function previewErrorSentence(error: PreviewRowError): string {
+    const field = previewFieldLabel(error.field_id);
+    if (error.reason === 'required') return `${field}에 값이 없습니다.`;
+    if (error.reason === 'no_cards') return '생성되는 카드가 없습니다.';
+    return `${field} 값을 확인해 주세요.`;
+  }
+
+  function previewStatusLabel(row: PreviewRow): string {
+    if (row.action === 'add') return '추가';
+    if (row.action === 'skip') return '중복 · 건너뜀';
+    const reasons = row.errors.map(previewErrorShort).join(', ');
+    return reasons ? `오류 · ${reasons}` : '오류';
+  }
+
+  function previewWarningText(warning: string): string {
+    const [kind, count] = warning.split(':');
+    if (kind === 'missing_columns') return `열 ${count}개 부족`;
+    if (kind === 'extra_columns') return `열 ${count}개 무시`;
+    return '형식 경고';
+  }
+
+  function isErrorField(row: PreviewRow, fieldId: string): boolean {
+    return row.action === 'error' && row.errors.some((error) => error.field_id === fieldId);
+  }
+
+  function startOver(): void {
+    step = transitionImportStep(step, 'reset');
+    file = null;
+    job = null;
+    columns = [];
+    sampleRows = [];
+    rowCount = 0;
+    delimiterChoice = 'auto';
+    hasHeader = true;
+    mapping = [];
+    autoMapping = [];
+    preview = null;
+    result = null;
+    uploadError = '';
+    retryFile = null;
+    uploading = false;
+    refreshing = false;
+    settingsError = '';
+    settingsNotice = '';
+    previewing = false;
+    previewError = '';
+    running = false;
+    runError = '';
+    conflictMessage = '';
+    syncMessage = '';
+    syncing = false;
+    navigating = false;
+  }
 </script>
 
 <svelte:head>
-  <title>CSV/TSV 임포트 · Dims</title>
+  <title>임포트 · Dims</title>
 </svelte:head>
 
 <div class="import-screen">
   <header class="head">
-    <p class="muted eyebrow">온라인 전용</p>
-    <h1>CSV/TSV 임포트</h1>
-    <p class="muted sub">파일을 고르고, 대상을 설정한 뒤 미리보기를 확인하고 가져옵니다.</p>
+    <div class="title-row">
+      <h1>임포트</h1>
+      <span class="online-chip">온라인 전용</span>
+    </div>
+    {#if job && step !== 'file'}
+      <div class="head-file">
+        <span class="file-chip">
+          <span class="file-chip-name">{job.filename}</span>
+          <span class="file-chip-meta">· {rowCount}행 · UTF-8</span>
+        </span>
+        {#if step === 'settings'}
+          <Button variant="secondary" onclick={backToFile}>다른 파일 선택</Button>
+        {/if}
+      </div>
+    {/if}
   </header>
 
   <ol class="steps" aria-label="임포트 단계">
     {#each STEPS as item, index (item.id)}
+      {@const done = index < stepIndex}
       <li
         class:active={step === item.id}
-        class:done={index < stepIndex}
+        class:done
         aria-current={step === item.id ? 'step' : undefined}
       >
-        <span class="step-num" aria-hidden="true">{index + 1}</span>
-        <span>{item.label}</span>
+        <span class="step-marker" class:active={step === item.id} class:done>
+          {#if done}
+            <Icon name="check" size={14} />
+          {:else}
+            {index + 1}
+          {/if}
+        </span>
+        <span class="step-label">{item.label}</span>
       </li>
     {/each}
   </ol>
 
   {#if step === 'file'}
-    <section class="card file-card" aria-labelledby="import-file-title">
+    <section class="file-step" aria-labelledby="import-file-title">
       <h2 id="import-file-title">파일 선택</h2>
-      <p class="muted small">
-        CSV/TSV · 최대 {IMPORT_LIMIT_LABELS.bytes} · {IMPORT_LIMIT_LABELS.rows} 행 ·
-        {IMPORT_LIMIT_LABELS.columns}개 열 · UTF-8(BOM 허용). 인코딩이 UTF-8이 아니면 오류로
-        안내합니다.
-      </p>
-
       <div
         class="dropzone"
         class:dragging
@@ -826,7 +849,32 @@
         ondragleave={() => (dragging = false)}
         ondrop={onDrop}
       >
-        <p class="drop-title">CSV/TSV 파일을 여기에 끌어 놓으세요.</p>
+        <span class="upload-badge" aria-hidden="true">
+          <svg
+            class="upload-icon desktop-only"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M12 16V4m0 0L8 8m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+          </svg>
+          <span class="mobile-only">CSV</span>
+        </span>
+        <p class="drop-title">
+          <span class="desktop-only">CSV 또는 TSV 파일을 여기로 끌어오세요</span>
+          <span class="mobile-only">CSV / TSV 파일 선택</span>
+        </p>
+        <p class="drop-limits">
+          <span class="desktop-only">
+            UTF-8 인코딩 · 최대 {IMPORT_LIMIT_LABELS.bytes} · 최대 {IMPORT_LIMIT_LABELS.rows}행
+          </span>
+          <span class="mobile-only">
+            UTF-8 · 최대 {IMPORT_LIMIT_LABELS.bytes} · {IMPORT_LIMIT_LABELS.rows} 행까지 지원
+          </span>
+        </p>
         <input
           bind:this={fileInput}
           class="visually-hidden"
@@ -843,12 +891,9 @@
           disabled={uploading}
           onclick={() => fileInput?.click()}
         >
-          파일 선택
+          <span class="desktop-only">파일 선택</span>
+          <span class="mobile-only">파일 선택하기</span>
         </Button>
-        <p class="hint muted small">
-          {IMPORT_LIMIT_LABELS.bytes}를 넘는 파일은 선택 즉시 안내하며, {IMPORT_LIMIT_LABELS.rows}
-          행·{IMPORT_LIMIT_LABELS.columns}개 열 초과는 서버가 거절합니다.
-        </p>
       </div>
 
       {#if uploading}
@@ -867,6 +912,54 @@
           {/snippet}
         </AlertBanner>
       {/if}
+
+      <section class="format-example" aria-labelledby="import-format-title">
+        <h2 id="import-format-title">파일 형식 예시</h2>
+        <p class="muted small">첫 행에 필드 이름을 입력하면 해당 열을 자동으로 연결합니다.</p>
+        <div class="table-scroll">
+          <table class="example-table">
+            <thead>
+              <tr>
+                <th scope="col">앞면</th>
+                <th scope="col">뒷면</th>
+                <th scope="col">메모</th>
+                <th scope="col">태그</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>引き出す</td>
+                <td>꺼내다</td>
+                <td>예금을 인출하다</td>
+                <td>동사</td>
+              </tr>
+              <tr>
+                <td>確かめる</td>
+                <td>확인하다</td>
+                <td>사실을 확인하다</td>
+                <td>동사</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-card" aria-labelledby="import-guide-title">
+        <h2 id="import-guide-title">안내</h2>
+        <p>
+          CSV/TSV · UTF-8(BOM 허용) · 최대 {IMPORT_LIMIT_LABELS.bytes} · {IMPORT_LIMIT_LABELS.rows}
+          행 · {IMPORT_LIMIT_LABELS.columns}개 열까지 가져올 수 있습니다. 인코딩이 UTF-8이 아니면
+          오류로 안내합니다.
+        </p>
+        <p>
+          {IMPORT_LIMIT_LABELS.bytes}를 넘는 파일은 선택 즉시 안내하며, {IMPORT_LIMIT_LABELS.rows}
+          행·{IMPORT_LIMIT_LABELS.columns}개 열 초과는 서버가 거절합니다.
+        </p>
+        <p>
+          대용량 파일이나 열 매핑 작업은 데스크톱에서 더 편리하게 진행할 수 있습니다. 임포트는
+          인터넷에 연결되어 있을 때만 사용할 수 있습니다.
+        </p>
+      </section>
     </section>
   {:else if step === 'settings'}
     <div class="stack">
@@ -915,20 +1008,6 @@
           </AlertBanner>
         {/if}
 
-        {#if job}
-          <section class="card file-summary" aria-label="선택한 파일">
-            <div class="file-summary-main">
-              <strong>{job.filename}</strong>
-              <span class="muted small">
-                {rowCount}행 · 구분자 {delimiterLabel(job.delimiter)} · 파일 크기 {(
-                  (file?.size ?? 0) / 1024
-                ).toFixed(0)}KB
-              </span>
-            </div>
-            <Button variant="secondary" onclick={backToFile}>다른 파일 선택</Button>
-          </section>
-        {/if}
-
         {#if !hasSyncedType && !localLoading}
           <AlertBanner tone="warning" title="동기화된 노트 유형이 없습니다">
             임포트하려면 먼저 서버에 동기화된 노트 유형이 필요합니다. 로컬에서 만든 유형은 동기화한
@@ -951,129 +1030,126 @@
           </AlertBanner>
         {/if}
 
-        <section class="card" aria-labelledby="import-settings-title">
-          <h2 id="import-settings-title">설정</h2>
-          {#if unsyncedTypeNames}
-            <p class="muted small">동기화 필요 유형: {unsyncedTypeNames}</p>
-          {/if}
-
-          <div class="grid-2">
-            <label class="field">
-              <span>구분자</span>
-              <select
-                bind:value={delimiterChoice}
-                disabled={refreshing || uploading}
-                onchange={onDelimiterChange}
-              >
-                {#each DELIMITER_OPTIONS as option (option.id)}
-                  <option value={option.id}>{option.label}</option>
-                {/each}
-              </select>
-            </label>
-            <label class="check header-check">
-              <input
-                type="checkbox"
-                checked={hasHeader}
-                disabled={refreshing || uploading}
-                onchange={onHeaderChange}
-              />
-              <span>첫 행을 헤더로 사용</span>
-            </label>
-          </div>
-
-          <div class="grid-2">
-            <label class="field">
-              <span>대상 노트 유형</span>
-              <select
-                bind:value={selectedTypeId}
-                disabled={refreshing || uploading || types.length === 0}
-                onchange={onTypeChange}
-              >
-                {#if types.length === 0}
-                  <option value="">노트 유형이 없습니다</option>
-                {/if}
-                {#each types as type (type.id)}
-                  <option value={type.id} disabled={!type.synced}>
-                    {type.name}{type.synced ? '' : ' (동기화 필요)'}
-                  </option>
-                {/each}
-              </select>
-            </label>
-            <label class="field">
-              <span>대상 버전</span>
-              <select
-                bind:value={selectedVersionId}
-                disabled={refreshing || uploading || !selectedType}
-                onchange={onVersionChange}
-              >
-                {#if !selectedType || selectedType.versions.length === 0}
-                  <option value="">버전이 없습니다</option>
-                {/if}
-                {#each selectedType?.versions ?? [] as version (version.id)}
-                  <option value={version.id} disabled={!version.synced}>
-                    {version.label}{version.synced ? '' : ' (동기화 필요)'}
-                  </option>
-                {/each}
-              </select>
-            </label>
-            <label class="field">
-              <span>대상 덱</span>
-              <select
-                bind:value={selectedDeckId}
-                disabled={refreshing || uploading || decks.length === 0}
-                onchange={onDeckChange}
-              >
-                {#if !selectedDeckId}
-                  <option value="">덱을 선택하세요</option>
-                {/if}
-                {#each decks as deck (deck.id)}
-                  <option value={deck.id} disabled={!deck.synced}>
-                    {deck.label}{deck.synced ? '' : ' (동기화 필요)'}
-                  </option>
-                {/each}
-              </select>
-            </label>
-            <div class="field tags-field">
-              <TextField
-                label="공통 태그"
-                bind:value={commonTagsInput}
-                placeholder="예: 영어, jlpt-n5"
-                hint="모든 행에 붙일 태그 · 쉼표 또는 공백으로 구분"
-                onenter={() => clearPreviewState()}
-              />
+        {#if job}
+          <section class="settings-section" aria-labelledby="import-settings-title">
+            <div class="section-head">
+              <h2 id="import-settings-title">가져오기 설정</h2>
+              {#if unsyncedTypeNames}
+                <p class="muted small">동기화 필요 유형: {unsyncedTypeNames}</p>
+              {/if}
             </div>
-          </div>
 
-          {#if !hasSyncedDeck && !localLoading}
-            <AlertBanner tone="warning" title="동기화된 덱이 없습니다">
-              덱을 만들고 동기화한 뒤 임포트할 수 있습니다.
-            </AlertBanner>
-          {/if}
-
-          <fieldset class="duplicate-group">
-            <legend>중복 동작</legend>
-            <div class="duplicate-options">
-              {#each DUPLICATE_OPTIONS as option (option.id)}
-                <label class="choice">
-                  <input
-                    type="radio"
-                    name="import-duplicate"
-                    value={option.id}
-                    checked={duplicate === option.id}
-                    onchange={() => onDuplicateChange(option.id)}
-                  />
-                  <span class="choice-body">
-                    <strong>{option.label}</strong>
-                    <span class="muted small">{option.hint}</span>
-                  </span>
-                </label>
-              {/each}
+            <div class="settings-row">
+              <label class="field">
+                <span>덱</span>
+                <select
+                  bind:value={selectedDeckId}
+                  disabled={refreshing || uploading || decks.length === 0}
+                  onchange={onDeckChange}
+                >
+                  {#if !selectedDeckId}
+                    <option value="">덱을 선택하세요</option>
+                  {/if}
+                  {#each decks as deck (deck.id)}
+                    <option value={deck.id} disabled={!deck.synced}>
+                      {deck.label}{deck.synced ? '' : ' (동기화 필요)'}
+                    </option>
+                  {/each}
+                </select>
+              </label>
+              <div class="field">
+                <div class="field-head">
+                  <label for="import-type-select">노트 유형</label>
+                  {#if currentVersionLabel}
+                    <span class="version-note">현재 버전 {currentVersionLabel}</span>
+                  {/if}
+                </div>
+                <select
+                  id="import-type-select"
+                  bind:value={selectedTypeId}
+                  disabled={refreshing || uploading || types.length === 0}
+                  onchange={onTypeChange}
+                >
+                  {#if types.length === 0}
+                    <option value="">노트 유형이 없습니다</option>
+                  {/if}
+                  {#each types as type (type.id)}
+                    <option value={type.id} disabled={!type.synced}>
+                      {type.name}{type.synced ? '' : ' (동기화 필요)'}
+                    </option>
+                  {/each}
+                </select>
+              </div>
+              <label class="field">
+                <span>구분자</span>
+                <select
+                  bind:value={delimiterChoice}
+                  disabled={refreshing || uploading}
+                  onchange={onDelimiterChange}
+                >
+                  {#each DELIMITER_OPTIONS as option (option.id)}
+                    <option value={option.id}>{option.label}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="field">
+                <span>중복 처리</span>
+                <select
+                  value={duplicate}
+                  disabled={refreshing || uploading}
+                  onchange={(event) =>
+                    onDuplicateChange(
+                      (event.currentTarget as HTMLSelectElement).value as DuplicateMode
+                    )}
+                >
+                  {#each DUPLICATE_OPTIONS as option (option.id)}
+                    <option value={option.id}>{option.label}</option>
+                  {/each}
+                </select>
+              </label>
             </div>
-          </fieldset>
-        </section>
+            {#if duplicateHint}
+              <p class="muted small duplicate-hint">{duplicateHint}</p>
+            {/if}
 
-        <section class="card" aria-labelledby="import-mapping-title">
-          <h2 id="import-mapping-title">열 매핑</h2>
+            <div class="tags-header-row">
+              <div class="tags-field">
+                <TextField
+                  label="공통 태그"
+                  bind:value={commonTagsInput}
+                  placeholder="예: 영어, jlpt-n5"
+                  hint="모든 행에 붙일 태그 · 쉼표 또는 공백으로 구분"
+                  onenter={() => clearPreviewState()}
+                />
+              </div>
+              <label class="check header-check">
+                <input
+                  type="checkbox"
+                  checked={hasHeader}
+                  disabled={refreshing || uploading}
+                  onchange={onHeaderChange}
+                />
+                <span>첫 행을 헤더로 사용</span>
+              </label>
+            </div>
+
+            {#if !hasSyncedDeck && !localLoading}
+              <AlertBanner tone="warning" title="동기화된 덱이 없습니다">
+                덱을 만들고 동기화한 뒤 임포트할 수 있습니다.
+              </AlertBanner>
+            {/if}
+          </section>
+        {/if}
+
+        <section class="mapping-section" aria-labelledby="import-mapping-title">
+          <div class="section-head">
+            <h2 id="import-mapping-title">열 매핑</h2>
+            {#if columns.length > 0 && mappingIssues.length === 0}
+              <span class="muted small">
+                헤더 이름을 기준으로 {columns.length}개 열을 연결했습니다.
+              </span>
+            {/if}
+          </div>
           <p class="muted small">
             헤더 이름이 필드 이름과 일치하면 자동 매핑됩니다. 같은 필드를 두 번 연결하거나 필수
             필드를 빠뜨리면 진행할 수 없습니다.
@@ -1094,43 +1170,60 @@
               </AlertBanner>
             {/if}
 
-            <div class="mapping-list">
-              {#each columns as column, index (column.index ?? index)}
-                {@const current = mappingAt(index)}
-                <div class="mapping-row">
-                  <div class="mapping-info">
-                    <div class="mapping-title">
-                      <span class="mapping-col">열 {index + 1}</span>
-                      <strong>{column.header ?? '(헤더 없음)'}</strong>
-                    </div>
-                    {#if sampleRows[0]?.[column.index] !== undefined}
-                      <span class="muted small sample">{sampleRows[0][column.index]}</span>
-                    {/if}
-                    {#if current.kind !== 'ignore' && mappingEquals(current, autoMapping[index])}
-                      <span class="auto-badge">자동 매핑</span>
-                    {/if}
-                  </div>
-                  <label class="field mapping-select">
-                    <span class="visually-hidden">열 {index + 1} 매핑</span>
-                    <select
-                      disabled={refreshing || !definition}
-                      onchange={(event) =>
-                        onMappingChange(index, (event.currentTarget as HTMLSelectElement).value)}
-                    >
-                      <option value="ignore" selected={current.kind === 'ignore'}>무시</option>
-                      <option value="tags" selected={current.kind === 'tags'}>태그</option>
-                      {#each definition?.fields ?? [] as field (field.id)}
-                        <option
-                          value={`field:${field.id}`}
-                          selected={current.kind === 'field' && current.field_id === field.id}
-                        >
-                          {field.name}{requiredIds.has(field.id) ? ' (필수)' : ''}
-                        </option>
-                      {/each}
-                    </select>
-                  </label>
-                </div>
-              {/each}
+            <div class="table-scroll mapping-scroll">
+              <table class="mapping-table">
+                <thead>
+                  <tr>
+                    <th scope="col">파일 열</th>
+                    <th scope="col">첫 행 예시</th>
+                    <th scope="col">노트 필드</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each columns as column, index (column.index ?? index)}
+                    {@const current = mappingAt(index)}
+                    <tr class="mapping-row">
+                      <td data-label="파일 열" class="mapping-column">
+                        <strong>{column.header ?? '(헤더 없음)'}</strong>
+                        <span class="muted small mapping-col">열 {index + 1}</span>
+                      </td>
+                      <td data-label="첫 행 예시" class="mapping-sample">
+                        {sampleRows[0]?.[column.index] ?? '—'}
+                      </td>
+                      <td data-label="노트 필드" class="mapping-target">
+                        <span class="mapping-arrow" aria-hidden="true">→</span>
+                        <div class="mapping-select-wrap">
+                          <select
+                            aria-label={`열 ${index + 1} 매핑`}
+                            disabled={refreshing || !definition}
+                            onchange={(event) =>
+                              onMappingChange(
+                                index,
+                                (event.currentTarget as HTMLSelectElement).value
+                              )}
+                          >
+                            <option value="ignore" selected={current.kind === 'ignore'}>
+                              무시
+                            </option>
+                            <option value="tags" selected={current.kind === 'tags'}>태그</option>
+                            {#each definition?.fields ?? [] as field (field.id)}
+                              <option
+                                value={`field:${field.id}`}
+                                selected={current.kind === 'field' && current.field_id === field.id}
+                              >
+                                {field.name}{requiredIds.has(field.id) ? ' (필수)' : ''}
+                              </option>
+                            {/each}
+                          </select>
+                          {#if current.kind !== 'ignore' && mappingEquals(current, autoMapping[index])}
+                            <span class="auto-badge">자동 매핑</span>
+                          {/if}
+                        </div>
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
             </div>
           {/if}
         </section>
@@ -1139,7 +1232,7 @@
           <p class="muted small" role="status">구분자와 헤더 설정을 다시 적용하는 중…</p>
         {/if}
 
-        <div class="actions">
+        <div class="step-footer">
           <Button variant="secondary" onclick={backToFile}>이전</Button>
           <Button
             variant="primary"
@@ -1155,114 +1248,100 @@
   {:else if step === 'preview'}
     {#if preview}
       <div class="stack">
-        <div class="preview-head">
-          <div>
-            <h2>미리보기</h2>
-            <p class="muted small">
-              {preview.row_count}행 중 처음 {preview.rows.length}행을 표시합니다.
-            </p>
-          </div>
-          <Button variant="secondary" onclick={backToSettings}>설정으로 돌아가기</Button>
-        </div>
-
-        <section class="totals" aria-label="예상 결과">
+        <section class="totals summary-band" aria-label="예상 결과">
           <div class="total">
-            <span class="muted small">추가 노트</span>
-            <strong>{preview.totals.notes_to_add}</strong>
+            <span class="total-label muted small">전체 행</span>
+            <strong>{preview.row_count}<span class="unit">행</span></strong>
           </div>
           <div class="total">
-            <span class="muted small">생성 카드</span>
-            <strong>{preview.totals.cards_to_create}</strong>
+            <span class="total-label muted small">추가 예정</span>
+            <strong class="success">
+              {preview.totals.notes_to_add}<span class="unit">개</span>
+            </strong>
+            <span class="total-sub muted small">카드 {preview.totals.cards_to_create}장</span>
           </div>
           <div class="total">
-            <span class="muted small">건너뜀</span>
-            <strong>{preview.totals.skipped}</strong>
+            <span class="total-label muted small">중복 건너뜀</span>
+            <strong>{preview.totals.skipped}<span class="unit">행</span></strong>
           </div>
-          <div class="total">
-            <span class="muted small">오류</span>
-            <strong>{preview.totals.errors}</strong>
+          <div class="total" class:has-error={preview.totals.errors > 0}>
+            <span class="total-label muted small">오류</span>
+            <strong class:danger={preview.totals.errors > 0}>
+              {preview.totals.errors}<span class="unit">행</span>
+            </strong>
           </div>
         </section>
         {#if preview.totals.warnings > 0}
-          <p class="muted small">경고 {preview.totals.warnings}건</p>
+          <p class="muted small warning-summary">경고 {preview.totals.warnings}건</p>
         {/if}
 
-        {#if errorRows.length > 0}
-          <section class="card error-rows-card" aria-labelledby="import-error-rows-title">
-            <h3 id="import-error-rows-title">오류 행 ({errorRows.length})</h3>
-            <ul class="error-rows">
-              {#each errorRows as row (row.row_number)}
-                <li>
-                  <strong>{row.row_number}행</strong>
-                  {#each row.errors as error, errorIndex (`${row.row_number}:${errorIndex}`)}
-                    <span>{previewFieldLabel(error.field_id)}: {error.reason}</span>
-                  {/each}
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
+        <div class="section-head">
+          <h2 id="import-preview-title">노트 미리보기</h2>
+          <span class="muted small">
+            {selectedDeck?.label ?? ''} · {selectedType?.name ?? ''}{#if currentVersionLabel}
+              · {currentVersionLabel}{/if}
+          </span>
+        </div>
 
-        <section class="card" aria-labelledby="import-rendered-title">
-          <h3 id="import-rendered-title">처음 {preview.rows.length}행 렌더링</h3>
-          {#if renderingPreview}
-            <p class="muted" role="status">미리보기를 그리는 중…</p>
-          {/if}
-          <div class="preview-list">
-            {#each renderedRows as row (row.rowNumber)}
-              {#if row.action !== 'error'}
-                <article class="preview-row">
-                  <header class="preview-row-head">
-                    <strong>{row.rowNumber}행</strong>
-                    <span class="status-pill {row.action}">{actionLabel(row.action)}</span>
-                    {#if row.tags.length > 0}
-                      <span class="muted small">{row.tags.join(', ')}</span>
+        <div class="table-scroll preview-table-wrap">
+          <table class="preview-table" aria-labelledby="import-preview-title">
+            <thead>
+              <tr>
+                <th scope="col">파일 행</th>
+                {#each previewFields as field (field.id)}
+                  <th scope="col">{field.name}</th>
+                {/each}
+                <th scope="col">태그</th>
+                <th scope="col">상태</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each preview.rows as row (row.row_number)}
+                <tr class="preview-row" class:error-row={row.action === 'error'}>
+                  <td class="row-number">{row.row_number}</td>
+                  {#each previewFields as field (field.id)}
+                    {@const value = row.fields[field.id] ?? ''}
+                    {#if value.trim().length === 0}
+                      <td class:field-error={isErrorField(row, field.id)}>
+                        {#if isErrorField(row, field.id)}
+                          <span class="empty-value">비어 있음</span>
+                        {:else}
+                          <span class="muted">—</span>
+                        {/if}
+                      </td>
+                    {:else}
+                      <td class:field-error={isErrorField(row, field.id)}>
+                        <span class="field-value">{value}</span>
+                      </td>
                     {/if}
-                  </header>
-                  {#if row.warnings.length > 0}
-                    <ul class="warning-list">
-                      {#each row.warnings as warning, warningIndex (`w:${warningIndex}`)}
-                        <li>{warning}</li>
-                      {/each}
-                    </ul>
-                  {/if}
-                  {#each row.cards as card (card.key)}
-                    <div class="rendered-card">
-                      <div class="muted small rendered-label">{card.label}</div>
-                      <div class="card-faces">
-                        <div class="face">
-                          <span class="face-label">앞면</span>
-                          <CardView
-                            html={card.front}
-                            mode={card.mode}
-                            face="front"
-                            css={card.css}
-                            db={runtimeDb}
-                            online={app.online}
-                          />
-                        </div>
-                        <div class="face">
-                          <span class="face-label">뒷면</span>
-                          <CardView
-                            html={card.back}
-                            mode={card.mode}
-                            face="back"
-                            css={card.css}
-                            db={runtimeDb}
-                            online={app.online}
-                          />
-                        </div>
-                      </div>
-                    </div>
                   {/each}
-                  {#if row.cards.length === 0}
-                    <p class="muted small">생성되는 카드가 없습니다.</p>
-                  {/if}
-                </article>
-              {/if}
-            {/each}
-          </div>
-        </section>
+                  <td class="tags-cell">
+                    {#if row.tags.length > 0}
+                      {row.tags.join(', ')}
+                    {:else}
+                      <span class="muted">—</span>
+                    {/if}
+                  </td>
+                  <td class="status-cell">
+                    <span class="status-with-dot {row.action}">
+                      <span class="status-dot" aria-hidden="true"></span>
+                      <span class="status-pill {row.action}">{previewStatusLabel(row)}</span>
+                    </span>
+                    {#if row.warnings.length > 0}
+                      <span class="row-warning muted small">
+                        {row.warnings.map(previewWarningText).join(' · ')}
+                      </span>
+                    {/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+
+        <p class="summary-note muted small">
+          중복 및 오류 행을 제외하고 노트 {preview.totals.notes_to_add}개를 추가합니다.
+        </p>
 
         {#if runError}
           <AlertBanner tone="alert" title="임포트를 실행하지 못했습니다">
@@ -1270,77 +1349,113 @@
           </AlertBanner>
         {/if}
 
-        <div class="actions sticky-actions">
-          <Button variant="secondary" disabled={running} onclick={backToSettings}>
-            설정으로 돌아가기
-          </Button>
+        <div class="step-footer">
+          <Button variant="secondary" disabled={running} onclick={backToSettings}>이전</Button>
           <Button
             variant="primary"
             loading={running}
             disabled={!canRun || running}
             onclick={() => void runImport()}
           >
-            실행
+            임포트 실행
           </Button>
         </div>
       </div>
     {:else}
       <div class="stack">
         <p class="muted">미리보기가 없습니다.</p>
-        <div class="actions">
-          <Button variant="secondary" onclick={backToSettings}>설정으로 돌아가기</Button>
+        <div class="step-footer">
+          <Button variant="secondary" onclick={backToSettings}>이전</Button>
         </div>
       </div>
     {/if}
   {:else if step === 'result'}
-    <div class="stack">
+    <div class="stack result-stack">
       {#if result}
-        <section class="card result-card" aria-labelledby="import-result-title">
-          <h2 id="import-result-title">임포트 결과</h2>
-          <p role="status">임포트를 완료했습니다.</p>
-          <dl class="result-rows">
-            <div class="result-row">
-              <dt>추가한 노트</dt>
-              <dd>{result.summary.notes_added}</dd>
-            </div>
-            <div class="result-row">
-              <dt>생성한 카드</dt>
-              <dd>{result.summary.cards_created}</dd>
-            </div>
-            <div class="result-row">
-              <dt>건너뜀</dt>
-              <dd>{result.summary.skipped}</dd>
-            </div>
-            <div class="result-row">
-              <dt>오류</dt>
-              <dd>{result.summary.errors}</dd>
-            </div>
-          </dl>
-          {#if result.error_count > 0}
-            <div>
+        <section class="result-hero" aria-labelledby="import-result-title">
+          <span class="result-check" aria-hidden="true">
+            <Icon name="check" size={28} />
+          </span>
+          <h2 id="import-result-title">노트 {result.summary.notes_added}개를 추가했습니다</h2>
+          <p class="muted result-target">
+            {selectedDeck?.label ?? ''} · {selectedType?.name ?? ''}{#if currentVersionLabel}
+              · {currentVersionLabel}{/if}
+          </p>
+          <p class="visually-hidden" role="status">임포트를 완료했습니다.</p>
+        </section>
+
+        <section class="totals summary-band" aria-label="임포트 요약">
+          <div class="total">
+            <span class="total-label muted small">전체 행</span>
+            <strong>{totalResultRows}<span class="unit">행</span></strong>
+          </div>
+          <div class="total">
+            <span class="total-label muted small">추가 완료</span>
+            <strong class="success">
+              {result.summary.notes_added}<span class="unit">개</span>
+            </strong>
+            <span class="total-sub muted small">카드 {result.summary.cards_created}장</span>
+          </div>
+          <div class="total">
+            <span class="total-label muted small">중복 건너뜀</span>
+            <strong>{result.summary.skipped}<span class="unit">행</span></strong>
+          </div>
+          <div class="total" class:has-error={result.summary.errors > 0}>
+            <span class="total-label muted small">오류</span>
+            <strong class:danger={result.summary.errors > 0}>
+              {result.summary.errors}<span class="unit">행</span>
+            </strong>
+          </div>
+        </section>
+
+        {#if result.error_count > 0}
+          <section class="card error-result-card" aria-labelledby="import-error-result-title">
+            <div class="section-head">
+              <h3 id="import-error-result-title">오류 {result.error_count}행</h3>
               <!-- eslint-disable svelte/no-navigation-without-resolve -- import API CSV endpoint -->
               <a
                 class="download-link"
                 href={api.errorsCsvUrl(result.id)}
                 download={`import-errors-${result.id}.csv`}
               >
-                오류 행 CSV 다운로드 ({result.error_count}건)
+                오류 행 CSV 다운로드
               </a>
               <!-- eslint-enable svelte/no-navigation-without-resolve -->
             </div>
-          {:else}
-            <p class="muted small">오류 행이 없습니다.</p>
-          {/if}
-          <div class="actions">
-            <Button variant="primary" loading={navigating} onclick={() => void openNotesList()}>
-              노트 목록으로
-            </Button>
-          </div>
-        </section>
+            {#if errorRows.length > 0}
+              <ul class="result-error-list">
+                {#each errorRows as row (row.row_number)}
+                  <li>
+                    <strong>파일 {row.row_number}행</strong>
+                    <div class="result-error-reasons">
+                      {#each row.errors as error, errorIndex (`${row.row_number}:${errorIndex}`)}
+                        <span>{previewErrorSentence(error)}</span>
+                      {/each}
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+              {#if result.error_count > errorRows.length}
+                <p class="muted small">나머지 오류는 오류 행 CSV에서 확인하세요.</p>
+              {/if}
+            {:else}
+              <p class="muted small">오류 행은 오류 행 CSV에서 확인하세요.</p>
+            {/if}
+            <p class="muted small">오류 행 CSV를 수정한 뒤 해당 파일만 다시 가져오세요.</p>
+          </section>
+        {/if}
+
+        <div class="result-actions">
+          <Button variant="secondary" onclick={startOver}>다른 파일 가져오기</Button>
+          <Button variant="primary" loading={navigating} onclick={() => void openNotesList()}>
+            노트 목록으로
+          </Button>
+        </div>
       {:else}
         <AlertBanner tone="alert" title="결과가 없습니다">임포트를 다시 실행해 주세요.</AlertBanner>
-        <div class="actions">
-          <Button variant="secondary" onclick={() => void openNotesList()}>노트 목록으로</Button>
+        <div class="result-actions">
+          <Button variant="secondary" onclick={startOver}>다른 파일 가져오기</Button>
+          <Button variant="primary" onclick={() => void openNotesList()}>노트 목록으로</Button>
         </div>
       {/if}
     </div>
@@ -1351,7 +1466,7 @@
   .import-screen {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--dims-space-2);
+    gap: var(--dims-space-3);
     width: 100%;
     max-width: 1120px;
     min-width: 0;
@@ -1362,72 +1477,125 @@
 
   .head {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-2);
     min-width: 0;
   }
 
-  .eyebrow {
-    font-size: var(--dims-text-xs);
-    font-weight: 650;
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--dims-space-1);
   }
 
-  .sub {
+  .online-chip {
+    display: none;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 10px;
+    border: 1px solid var(--dims-border);
+    border-radius: 999px;
+    background: var(--dims-paper);
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  .head-file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--dims-space-1);
+    min-width: 0;
+  }
+
+  .file-chip {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+    color: var(--dims-ink-muted);
     font-size: var(--dims-text-sm);
+    min-width: 0;
+  }
+
+  .file-chip-name {
+    color: var(--dims-ink);
+    font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
   .steps {
     list-style: none;
     margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--dims-space-1);
+    padding: 18px 28px;
+    display: flex;
+    align-items: center;
+    gap: 0;
     min-width: 0;
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
   }
 
   .steps li {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
+    gap: 10px;
     min-width: 0;
-    min-height: var(--dims-button-h);
-    padding: 4px 8px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-sm);
     font-weight: 600;
-    text-align: center;
+  }
+
+  .steps li:not(:last-child) {
+    flex: 1 1 auto;
   }
 
   .steps li.active {
-    border-color: var(--dims-ink);
-    background: var(--dims-soft);
     color: var(--dims-ink);
   }
 
   .steps li.done {
-    color: var(--dims-review);
-    border-color: color-mix(in srgb, var(--dims-review) 35%, var(--dims-border));
+    color: var(--dims-ink);
   }
 
-  .step-num {
+  .steps li:not(:last-child)::after {
+    content: '';
+    flex: 1 1 40px;
+    min-width: 16px;
+    height: 1px;
+    margin: 0 var(--dims-space-2);
+    background: var(--dims-border);
+  }
+
+  .step-marker {
     display: inline-grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
-    border-radius: 999px;
-    background: var(--dims-soft);
-    font-size: var(--dims-text-xs);
+    width: 28px;
+    height: 28px;
     flex: 0 0 auto;
+    border-radius: 999px;
+    background: var(--dims-active);
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 700;
   }
 
-  .steps li.active .step-num {
+  .step-marker.active {
     background: var(--dims-ink);
     color: var(--dims-on-primary);
+  }
+
+  .step-marker.done {
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+  }
+
+  .step-label {
+    white-space: nowrap;
   }
 
   .stack {
@@ -1437,20 +1605,15 @@
     min-width: 0;
   }
 
-  .card {
+  .small {
+    font-size: var(--dims-text-xs);
+  }
+
+  .file-step {
     display: flex;
     flex-direction: column;
     gap: var(--dims-space-2);
     min-width: 0;
-    max-width: 100%;
-    padding: var(--dims-space-2);
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-  }
-
-  .small {
-    font-size: var(--dims-text-xs);
   }
 
   .dropzone {
@@ -1461,7 +1624,7 @@
     padding: var(--dims-space-4) var(--dims-space-2);
     border: 1px dashed var(--dims-border-strong);
     border-radius: var(--dims-radius);
-    background: var(--dims-soft);
+    background: var(--dims-paper);
     text-align: center;
     min-width: 0;
   }
@@ -1471,8 +1634,34 @@
     background: var(--dims-active);
   }
 
+  .upload-badge {
+    display: inline-grid;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .upload-icon {
+    width: 28px;
+    height: 28px;
+  }
+
   .drop-title {
-    font-weight: 650;
+    font-size: var(--dims-text-lg);
+    font-weight: 700;
+    color: var(--dims-ink);
+  }
+
+  .drop-limits {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+  }
+
+  .mobile-only {
+    display: none;
   }
 
   .hint {
@@ -1487,28 +1676,97 @@
     font-size: var(--dims-text-sm);
   }
 
-  .file-summary {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-  }
-
-  .file-summary-main {
+  .format-example {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--dims-space-1);
     min-width: 0;
   }
 
-  .file-summary-main strong {
-    overflow-wrap: anywhere;
+  .guide-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: var(--dims-space-2);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-body);
+    font-size: var(--dims-text-sm);
+    min-width: 0;
   }
 
-  .grid-2 {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .guide-card h2 {
+    font-size: var(--dims-text-sm);
+  }
+
+  .table-scroll {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--dims-text-sm);
+  }
+
+  th,
+  td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--dims-line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    background: var(--dims-soft);
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .example-table tbody td {
+    color: var(--dims-body);
+  }
+
+  .example-table tbody td:first-child {
+    color: var(--dims-ink);
+    font-weight: 600;
+  }
+
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+    min-width: 0;
+    padding-bottom: var(--dims-space-1);
+    border-bottom: 1px solid var(--dims-line);
+  }
+
+  .settings-section,
+  .mapping-section {
+    display: flex;
+    flex-direction: column;
     gap: var(--dims-space-2);
+    min-width: 0;
+  }
+
+  .settings-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--dims-space-1);
     min-width: 0;
   }
 
@@ -1521,10 +1779,27 @@
     max-width: 100%;
   }
 
-  .field > span {
+  .field > span,
+  .field-head {
     font-size: var(--dims-text-xs);
     font-weight: 600;
     color: var(--dims-ink-muted);
+  }
+
+  .field-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .version-note {
+    font-size: var(--dims-text-xs);
+    font-weight: 500;
+    color: var(--dims-ink-muted);
+    white-space: nowrap;
   }
 
   .field select,
@@ -1541,13 +1816,28 @@
     font-size: var(--dims-text-md);
   }
 
+  .duplicate-hint {
+    margin-top: -6px;
+  }
+
+  .tags-header-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--dims-space-2);
+    align-items: start;
+    min-width: 0;
+  }
+
   .check {
     display: flex;
     align-items: center;
     gap: var(--dims-space-1);
     min-height: var(--dims-field-h);
-    padding-top: 18px;
     font-size: var(--dims-text-sm);
+  }
+
+  .header-check {
+    padding-top: 18px;
   }
 
   .check input {
@@ -1561,123 +1851,77 @@
     max-width: 100%;
   }
 
-  .duplicate-group {
-    border: 0;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-1);
-    min-width: 0;
+  .mapping-table {
+    min-width: 560px;
+    table-layout: fixed;
   }
 
-  .duplicate-group legend {
-    padding: 0;
-    font-size: var(--dims-text-sm);
-    font-weight: 650;
+  .mapping-table th:nth-child(1),
+  .mapping-table td:nth-child(1) {
+    width: 26%;
   }
 
-  .duplicate-options {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--dims-space-1);
-    min-width: 0;
+  .mapping-table th:nth-child(2),
+  .mapping-table td:nth-child(2) {
+    width: 34%;
   }
 
-  .choice {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    min-width: 0;
-    padding: 10px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    cursor: pointer;
+  .mapping-table th:nth-child(3),
+  .mapping-table td:nth-child(3) {
+    width: 40%;
   }
 
-  .choice:has(input:checked) {
-    border-color: var(--dims-ink);
-    background: var(--dims-soft);
-  }
-
-  .choice input {
-    margin-top: 3px;
-    flex: 0 0 auto;
-  }
-
-  .choice-body {
+  .mapping-column {
     display: flex;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
-  }
-
-  .mapping-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-1);
-    min-width: 0;
-  }
-
-  .mapping-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--dims-space-2);
-    align-items: center;
-    min-width: 0;
-    padding: 10px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-soft);
-  }
-
-  .mapping-info {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    align-items: flex-start;
-    min-width: 0;
-  }
-
-  .mapping-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-
-  .mapping-title strong {
     overflow-wrap: anywhere;
   }
 
   .mapping-col {
     font-size: var(--dims-text-xs);
-    color: var(--dims-ink-muted);
   }
 
-  .sample {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .mapping-sample {
+    color: var(--dims-ink-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .mapping-target {
+    align-items: center;
+    gap: var(--dims-space-1);
+  }
+
+  .mapping-arrow {
+    color: var(--dims-ink-muted);
+    flex: 0 0 auto;
+  }
+
+  .mapping-select-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .mapping-select-wrap select {
+    min-height: var(--dims-field-compact-h);
+    font-size: var(--dims-text-sm);
   }
 
   .auto-badge {
+    align-self: flex-start;
     display: inline-flex;
     align-items: center;
-    min-height: 22px;
+    min-height: 20px;
     padding: 0 8px;
     border-radius: 999px;
     background: var(--dims-surface-success);
     color: var(--dims-review);
     font-size: var(--dims-text-xs);
     font-weight: 600;
-  }
-
-  .mapping-select {
-    min-width: 0;
   }
 
   .error-list {
@@ -1685,35 +1929,24 @@
     padding-left: 18px;
   }
 
-  .actions {
+  .step-footer {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--dims-space-1);
-    min-width: 0;
-  }
-
-  .sticky-actions {
-    position: sticky;
-    bottom: 0;
-    padding: var(--dims-space-1) 0;
-    background: var(--dims-canvas);
-  }
-
-  .preview-head {
-    display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--dims-space-2);
-    flex-wrap: wrap;
+    gap: var(--dims-space-1);
+    padding-top: var(--dims-space-1);
+    min-width: 0;
   }
 
   .totals {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--dims-space-1);
+    gap: 0;
     min-width: 0;
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
+    padding: var(--dims-space-2) 0;
   }
 
   .total {
@@ -1721,153 +1954,206 @@
     flex-direction: column;
     gap: 4px;
     min-width: 0;
-    padding: var(--dims-space-2);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
+    padding: 0 var(--dims-space-2);
+    border-left: 1px solid var(--dims-line);
+  }
+
+  .total:first-child {
+    border-left: 0;
+  }
+
+  .total-label {
+    font-size: var(--dims-text-xs);
   }
 
   .total strong {
     font-size: var(--dims-text-xl);
     line-height: 1.1;
     font-variant-numeric: tabular-nums;
+    color: var(--dims-ink);
   }
 
-  .error-rows {
-    margin: 0;
-    padding-left: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+  .total strong .unit {
+    margin-left: 4px;
     font-size: var(--dims-text-sm);
+    font-weight: 600;
+    color: var(--dims-ink-muted);
   }
 
-  .error-rows li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+  .total strong.success {
+    color: var(--dims-review);
   }
 
-  .preview-list {
+  .total strong.danger {
+    color: var(--dims-danger);
+  }
+
+  .total strong.success .unit,
+  .total strong.danger .unit {
+    color: inherit;
+  }
+
+  .total-sub {
+    font-size: var(--dims-text-xs);
+  }
+
+  .warning-summary {
+    margin-top: -8px;
+  }
+
+  .preview-table {
+    min-width: 640px;
+  }
+
+  .preview-table th:first-child,
+  .preview-table td:first-child {
+    width: 72px;
+    white-space: nowrap;
+  }
+
+  .preview-table th:last-child,
+  .preview-table td:last-child {
+    min-width: 150px;
+  }
+
+  .preview-row.error-row td {
+    background: var(--dims-surface-alert);
+  }
+
+  .preview-row.error-row .row-number {
+    color: var(--dims-danger);
+  }
+
+  .field-value {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .empty-value,
+  .preview-row .field-error {
+    color: var(--dims-danger);
+    font-weight: 600;
+  }
+
+  .row-number {
+    color: var(--dims-ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tags-cell {
+    color: var(--dims-ink-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .status-cell {
     display: flex;
     flex-direction: column;
-    gap: var(--dims-space-2);
+    gap: 4px;
     min-width: 0;
   }
 
-  .preview-row {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-1);
-    min-width: 0;
-    padding: var(--dims-space-2);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-soft);
-  }
-
-  .preview-row-head {
-    display: flex;
+  .status-with-dot {
+    display: inline-flex;
     align-items: center;
-    gap: var(--dims-space-1);
-    flex-wrap: wrap;
+    gap: 6px;
     min-width: 0;
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--dims-border-strong);
+    flex: 0 0 auto;
+  }
+
+  .status-with-dot.add .status-dot {
+    background: var(--dims-review);
+  }
+
+  .status-with-dot.error .status-dot {
+    background: var(--dims-danger);
   }
 
   .status-pill {
     display: inline-flex;
     align-items: center;
     min-height: 22px;
-    padding: 0 8px;
-    border-radius: 999px;
-    background: var(--dims-active);
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
     font-weight: 600;
   }
 
   .status-pill.add {
-    background: var(--dims-surface-success);
     color: var(--dims-review);
   }
 
+  .status-pill.skip {
+    color: var(--dims-ink-muted);
+  }
+
   .status-pill.error {
-    background: var(--dims-surface-alert);
     color: var(--dims-danger);
   }
 
-  .warning-list {
-    margin: 0;
-    padding-left: 18px;
+  .row-warning {
     color: var(--dims-learning);
     font-size: var(--dims-text-xs);
   }
 
-  .rendered-card {
+  .summary-note {
+    margin-top: -6px;
+  }
+
+  .card {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .rendered-label {
-    font-weight: 600;
-  }
-
-  .card-faces {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--dims-space-1);
-    min-width: 0;
-  }
-
-  .face {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    gap: var(--dims-space-2);
     min-width: 0;
     max-width: 100%;
-    padding: var(--dims-space-1);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
+    padding: var(--dims-space-2);
     background: var(--dims-paper);
-    overflow-wrap: anywhere;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
   }
 
-  .face-label {
-    font-size: var(--dims-text-xs);
-    color: var(--dims-ink-muted);
-    font-weight: 600;
+  .result-stack {
+    gap: var(--dims-space-3);
   }
 
-  .result-rows {
-    margin: 0;
+  .result-hero {
     display: flex;
     flex-direction: column;
-    min-width: 0;
+    align-items: center;
+    gap: var(--dims-space-1);
+    padding: var(--dims-space-2) 0;
+    text-align: center;
   }
 
-  .result-row {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--dims-space-2);
-    padding: 8px 0;
-    border-bottom: 1px solid var(--dims-border);
+  .result-check {
+    display: inline-grid;
+    place-items: center;
+    width: 60px;
+    height: 60px;
+    border-radius: 999px;
+    background: var(--dims-surface-success);
+    color: var(--dims-review);
+  }
+
+  .result-hero h2 {
+    font-size: var(--dims-text-xl);
+    color: var(--dims-ink);
+  }
+
+  .result-target {
     font-size: var(--dims-text-sm);
   }
 
-  .result-row:last-child {
-    border-bottom: 0;
-  }
-
-  .result-row dt {
-    color: var(--dims-ink-muted);
-  }
-
-  .result-row dd {
-    margin: 0;
-    font-weight: 650;
-    font-variant-numeric: tabular-nums;
+  .error-result-card {
+    gap: var(--dims-space-1);
   }
 
   .download-link {
@@ -1881,51 +2167,227 @@
     color: var(--dims-ink);
     font-size: var(--dims-text-sm);
     font-weight: 600;
+    white-space: nowrap;
   }
 
   .download-link:hover {
     background: var(--dims-soft);
   }
 
+  .result-error-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-1);
+  }
+
+  .result-error-list li {
+    display: grid;
+    grid-template-columns: minmax(88px, 140px) minmax(0, 1fr);
+    gap: var(--dims-space-2);
+    align-items: start;
+    padding: var(--dims-space-1) 0;
+  }
+
+  .result-error-list strong {
+    color: var(--dims-ink);
+  }
+
+  .result-error-reasons {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--dims-body);
+  }
+
+  .result-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--dims-space-1);
+  }
+
   .options-skeleton {
     min-height: 320px;
+  }
+
+  .skeleton {
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
   }
 
   @media (max-width: 767px) {
     .import-screen {
       padding: var(--dims-space-2);
       padding-bottom: calc(84px + env(safe-area-inset-bottom));
+      gap: var(--dims-space-2);
     }
 
-    .steps li {
-      flex-direction: column;
+    .online-chip {
+      display: inline-flex;
+    }
+
+    .head {
+      align-items: center;
+    }
+
+    .head-file {
+      width: 100%;
+      justify-content: flex-start;
+    }
+
+    .steps {
+      padding: 5px;
       gap: 2px;
+      border: 1px solid var(--dims-line);
+      background: var(--dims-paper);
+    }
+
+    .steps li,
+    .steps li:not(:last-child) {
+      flex: 1 1 0;
+      justify-content: center;
+      gap: 4px;
+      padding: 4px 2px;
+      border-radius: 999px;
       font-size: var(--dims-text-xs);
-      padding: 4px;
+      white-space: nowrap;
     }
 
-    .grid-2,
-    .duplicate-options,
-    .mapping-row,
-    .card-faces {
+    .steps li.active {
+      background: var(--dims-soft);
+    }
+
+    .steps li:not(:last-child)::after {
+      display: none;
+    }
+
+    .step-marker {
+      width: 18px;
+      height: 18px;
+      font-size: 10px;
+    }
+
+    .step-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .desktop-only {
+      display: none;
+    }
+
+    .mobile-only {
+      display: inline;
+    }
+
+    .dropzone {
+      padding: var(--dims-space-3) var(--dims-space-2);
+    }
+
+    .upload-badge {
+      width: 44px;
+      height: 44px;
+      font-size: var(--dims-text-xs);
+      font-weight: 700;
+    }
+
+    .drop-title {
+      font-size: var(--dims-text-md);
+    }
+
+    .drop-limits {
+      font-size: var(--dims-text-xs);
+    }
+
+    .format-example {
+      display: none;
+    }
+
+    .settings-row,
+    .tags-header-row {
       grid-template-columns: minmax(0, 1fr);
+      gap: var(--dims-space-1);
     }
 
-    .check {
+    .header-check {
       padding-top: 0;
+    }
+
+    .mapping-scroll {
+      border: 0;
+      background: transparent;
+      overflow: visible;
+    }
+
+    .mapping-table {
+      min-width: 0;
+      table-layout: auto;
+    }
+
+    .mapping-table thead {
+      display: none;
+    }
+
+    .mapping-table,
+    .mapping-table tbody,
+    .mapping-table tr,
+    .mapping-table td {
+      display: block;
+      width: 100%;
+    }
+
+    .mapping-table tr.mapping-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: var(--dims-space-1);
+      padding: 10px;
+      border: 1px solid var(--dims-border);
+      border-radius: var(--dims-radius);
+      background: var(--dims-soft);
+    }
+
+    .mapping-table td {
+      border: 0;
+      padding: 0;
+    }
+
+    .mapping-target {
+      display: flex;
+    }
+
+    .mapping-arrow {
+      display: none;
     }
 
     .totals {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: var(--dims-space-2);
     }
 
-    .actions > :global(button),
-    .actions > :global(a) {
-      flex: 1 1 auto;
+    .total:nth-child(odd) {
+      border-left: 0;
     }
 
-    .sticky-actions {
-      bottom: calc(84px + env(safe-area-inset-bottom));
+    .step-footer {
+      flex-wrap: nowrap;
+    }
+
+    .step-footer :global(.btn),
+    .result-actions :global(.btn) {
+      flex: 1 1 0;
+    }
+
+    .result-error-list li {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+
+    .section-head {
+      align-items: flex-start;
     }
   }
 </style>
