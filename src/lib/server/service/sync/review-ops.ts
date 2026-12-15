@@ -9,6 +9,7 @@
  */
 import { and, desc, eq } from 'drizzle-orm';
 import { uuidv7 } from '../../../core/ids/uuidv7.js';
+import { replayCard } from '../../../core/scheduler/replay.js';
 import { reviewCard } from '../../../core/scheduler/review.js';
 import {
   isEarlierThanReset,
@@ -16,7 +17,12 @@ import {
   MAX_UNDO_STREAK
 } from '../../../core/study/undo.js';
 import { createResetLog, resetCardState } from '../../../core/study/reset.js';
-import type { ReviewLogSeed, StudyCard, StudySettings } from '../../../core/study/types.js';
+import type {
+  ReviewLogRecord,
+  ReviewLogSeed,
+  StudyCard,
+  StudySettings
+} from '../../../core/study/types.js';
 import { nextDayStart } from '../../../core/time/day.js';
 import type { ReviewLogRow, SettingsRow } from '../../db/schema.js';
 import { card, reviewLog, reviewUndo, settings } from '../../db/schema.js';
@@ -142,6 +148,68 @@ function snapshotMatches(cardValue: StudyCard, payload: ReviewPayload): boolean 
     cardValue.reps === payload.reps_before &&
     cardValue.lapses === payload.lapses_before
   );
+}
+
+function logSnapshotMatches(cardValue: StudyCard, log: ReviewLogRecord): boolean {
+  return (
+    cardValue.state === log.stateBefore &&
+    cardValue.dueAt === log.dueBefore &&
+    cardValue.lastReviewAt === log.lastReviewBefore &&
+    cardValue.stability === log.stabilityBefore &&
+    cardValue.stabilityFast === log.stabilityFastBefore &&
+    cardValue.difficulty === log.difficultyBefore &&
+    cardValue.step === log.stepBefore &&
+    cardValue.reps === log.repsBefore &&
+    cardValue.lapses === log.lapsesBefore
+  );
+}
+
+function initialCardFor(cardValue: StudyCard): StudyCard {
+  return {
+    ...cardValue,
+    state: 0,
+    dueAt: cardValue.createdAt,
+    lastReviewAt: null,
+    stability: null,
+    stabilityFast: null,
+    difficulty: null,
+    step: 0,
+    reps: 0,
+    lapses: 0,
+    buriedUntil: null
+  };
+}
+
+function logComesBefore(
+  left: Pick<ReviewLogRecord, 'reviewTime' | 'id'>,
+  right: Pick<ReviewLogRecord, 'reviewTime' | 'id'>
+): boolean {
+  if (left.reviewTime !== right.reviewTime) return left.reviewTime < right.reviewTime;
+  return left.id.localeCompare(right.id) < 0;
+}
+
+/**
+ * Replays the valid server timeline strictly before `target` (C 9절). Used to
+ * normalize snapshots written by the replay path and to verify an undo
+ * snapshot before restoring it.
+ */
+function replayBeforeLog(
+  cardValue: StudyCard,
+  logs: readonly ReviewLogRecord[],
+  target: Pick<ReviewLogRecord, 'reviewTime' | 'id'>,
+  undone: ReadonlySet<string>,
+  settings: StudySettings
+): StudyCard {
+  const precedingLogs = logs.filter(
+    (entry) => !undone.has(entry.id) && logComesBefore(entry, target)
+  );
+  return replayCard({
+    initialCard: initialCardFor(cardValue),
+    storedCard: cardValue,
+    logs: precedingLogs,
+    undoIds: undone,
+    settings
+  });
 }
 
 /**
@@ -312,28 +380,45 @@ export function handleReview(
     resultCard = applied.card;
   } else {
     // Two devices reviewed the same card offline, or the review is older:
-    // keep the append-only log and replay every valid review (C 9절).
+    // keep the append-only log and replay every valid review (C 9절). The
+    // stored snapshot must describe the server timeline before this log, not
+    // the device's stale local card, or a later undo would roll back another
+    // device's review.
+    const logId = payload.id ?? uuidv7(ctx.now);
+    const allLogs = tx
+      .select()
+      .from(reviewLog)
+      .where(eq(reviewLog.cardId, payload.card_id))
+      .all()
+      .map(toReviewLogRecord);
+    const timelineBefore = replayBeforeLog(
+      before,
+      allLogs,
+      { reviewTime: payload.review_time, id: logId },
+      undone,
+      studySettings
+    );
     createdLog = {
       cardId: payload.card_id,
       kind: 'review',
       rating: payload.rating,
       reviewTime: payload.review_time,
-      stateBefore: payload.state_before,
-      dueBefore: payload.due_before,
-      lastReviewBefore: payload.last_review_before,
-      stabilityBefore: payload.stability_before,
-      stabilityFastBefore: payload.stability_fast_before,
-      difficultyBefore: payload.difficulty_before,
-      stepBefore: payload.step_before,
-      repsBefore: payload.reps_before,
-      lapsesBefore: payload.lapses_before,
+      stateBefore: timelineBefore.state,
+      dueBefore: timelineBefore.dueAt,
+      lastReviewBefore: timelineBefore.lastReviewAt,
+      stabilityBefore: timelineBefore.stability,
+      stabilityFastBefore: timelineBefore.stabilityFast,
+      difficultyBefore: timelineBefore.difficulty,
+      stepBefore: timelineBefore.step,
+      repsBefore: timelineBefore.reps,
+      lapsesBefore: timelineBefore.lapses,
       durationMs: payload.duration_ms,
       modelVersion: studySettings.model,
       weightsVersion: studySettings.weightsVersion,
       buriedCardIds
     };
 
-    insertLog(tx, ctx, deviceSeq, createdLog, payload.id);
+    insertLog(tx, ctx, deviceSeq, createdLog, logId);
     replayCardInTransaction(tx, payload.card_id, ctx.now, {
       persist: true,
       deviceId: ctx.deviceId
@@ -511,13 +596,24 @@ export function handleUndo(
   );
 
   if (isLatest) {
-    updateCardFromResult(tx, ctx, restoreCardFromLog(toStudyCard(cardRow), target, ctx.now));
-  } else {
-    replayCardInTransaction(tx, payload.card_id, ctx.now, {
-      persist: true,
-      deviceId: ctx.deviceId
-    });
+    const currentCard = toStudyCard(cardRow);
+    const expectedBefore = replayBeforeLog(
+      currentCard,
+      logs,
+      { reviewTime: target.reviewTime, id: target.id },
+      undone,
+      settingsOf(tx).study
+    );
+    if (logSnapshotMatches(expectedBefore, target)) {
+      updateCardFromResult(tx, ctx, restoreCardFromLog(currentCard, target, ctx.now));
+      return { status: 'applied' };
+    }
   }
+
+  replayCardInTransaction(tx, payload.card_id, ctx.now, {
+    persist: true,
+    deviceId: ctx.deviceId
+  });
 
   return { status: 'applied' };
 }
