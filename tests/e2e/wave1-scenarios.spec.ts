@@ -45,7 +45,7 @@ test('scenario 1: login, create a deck and note, study one cycle with all rating
   await waitForHome(page);
 
   await page.getByRole('button', { name: '덱 만들기', exact: true }).first().click();
-  await page.getByRole('textbox', { name: '덱 이름 *', exact: true }).fill(deckName);
+  await page.getByRole('textbox', { name: '덱 이름*', exact: true }).fill(deckName);
   await page.getByLabel('그룹 선택').fill(groupName);
   await page.getByRole('dialog').getByRole('button', { name: '덱 만들기', exact: true }).click();
   await waitForDeck(page, deckName);
