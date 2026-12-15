@@ -26,6 +26,7 @@ import {
   serverSyncState
 } from '../../src/lib/server/db/schema.js';
 import { nextServerSeq } from '../../src/lib/server/db/seq.js';
+import { addFromMcp, markPendingDelete } from '../../src/lib/server/service/notes/index.js';
 import { SYNC_PROTOCOL } from '../../src/lib/shared/limits.js';
 import type { NoteTypeDefinition } from '../../src/lib/shared/types.js';
 
@@ -436,6 +437,45 @@ export async function seedNote(input: SeedNoteInput): Promise<{
   return { noteId, cardIds: cards.map((item) => item.id) };
 }
 
+/** Creates a `draft` note through the MCP service path (source=mcp). */
+export async function seedMcpDraftNote(input: {
+  deckId: string;
+  front: string;
+  back: string;
+}): Promise<string> {
+  return withDb(async (db) => {
+    const result = await addFromMcp(
+      { db, now: Date.now(), actor: 'mcp', tokenId: null },
+      {
+        notes: [
+          {
+            deck_id: input.deckId,
+            notetype: 'basic',
+            fields: { front: input.front, back: input.back }
+          }
+        ],
+        activate: false
+      }
+    );
+    if (result.errors.length > 0 || result.added.length === 0) {
+      throw new Error(`seedMcpDraftNote failed: ${JSON.stringify(result.errors)}`);
+    }
+    return result.added[0]!.note_id;
+  });
+}
+
+/** Moves an existing server note to `pending_delete` through the MCP service path. */
+export async function seedMcpPendingDelete(noteId: string): Promise<void> {
+  await withDb((db) => {
+    const result = markPendingDelete({ db, now: Date.now(), actor: 'mcp', tokenId: null }, [
+      noteId
+    ]);
+    if (!result.updated.includes(noteId) && !(result.unchanged ?? []).includes(noteId)) {
+      throw new Error(`seedMcpPendingDelete failed for ${noteId}`);
+    }
+  });
+}
+
 export interface OpenDeviceOptions {
   path?: string;
   name?: string;
@@ -665,7 +705,7 @@ export async function waitForDeck(page: Page, name: string): Promise<void> {
  * (reported as an app bug). Remounting reads the committed IndexedDB rows.
  */
 export async function remountHome(page: Page): Promise<void> {
-  await page.getByRole('link', { name: '노트', exact: true }).click();
+  await page.getByRole('link', { name: /^노트 \d+건$/ }).click();
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
   await page.getByRole('link', { name: '홈', exact: true }).click();
   await waitForHome(page);
@@ -697,7 +737,11 @@ export async function syncNow(page: Page): Promise<void> {
 export async function waitForSynced(page: Page): Promise<void> {
   const status = page.locator('button.status').first();
   await expect(status).toBeVisible();
-  await expect.poll(async () => status.innerText(), { timeout: 20_000 }).not.toContain('미전송');
+  await expect.poll(async () => status.innerText(), { timeout: 20_000 }).toMatch(/동기화 완료/);
+  await expect.poll(async () => status.innerText(), { timeout: 20_000 }).not.toMatch(/동기화 중/);
+  await expect
+    .poll(async () => status.innerText(), { timeout: 20_000 })
+    .not.toMatch(/미전송 [1-9]/);
 }
 
 export function statusText(page: Page): Promise<string> {
@@ -732,7 +776,9 @@ export async function syncNowAndWait(page: Page): Promise<void> {
     .poll(
       async () => {
         const text = await statusText(page);
-        return text.includes('동기화됨') && !text.includes('미전송') && !text.includes('동기화 중');
+        return (
+          text.includes('동기화 완료') && !text.includes('동기화 중') && !/미전송 [1-9]/.test(text)
+        );
       },
       { timeout: 30_000 }
     )

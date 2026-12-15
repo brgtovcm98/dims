@@ -36,6 +36,7 @@
     type ThemePreference
   } from './model.js';
   import { SettingsState } from './state.svelte.js';
+  import McpTokensSection from './McpTokensSection.svelte';
 
   let { tab, ontabchange }: { tab: SettingsTab; ontabchange: (tab: SettingsTab) => void } =
     $props();
@@ -699,15 +700,7 @@
         </section>
       </div>
     {:else if tab === 'tokens'}
-      <section class="card placeholder-card">
-        <div class="section-head">
-          <h2>MCP 토큰·활동 기록</h2>
-          <StatusPill label="M5" />
-        </div>
-        <p class="offline-note">
-          {app.online ? 'M5 단계에서 제공됩니다.' : '인터넷 연결 시 표시'}
-        </p>
-      </section>
+      <McpTokensSection />
     {:else if tab === 'data'}
       <div class="stack">
         {#if !app.online}
