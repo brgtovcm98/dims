@@ -25,7 +25,7 @@
 </script>
 
 <div class="ratings" role="group" aria-label="평가">
-  {#each ordered as rating (rating)}
+  {#each ordered as rating, index (rating)}
     <button
       type="button"
       class="rating rating-{rating}"
@@ -35,6 +35,7 @@
     >
       <span class="label">{labels[rating]}</span>
       <span class="interval">{formatInterval(byRating.get(rating) ?? 0)} 후</span>
+      <span class="badge" aria-hidden="true">{index + 1}</span>
     </button>
   {/each}
 </div>
@@ -48,6 +49,7 @@
   }
 
   .rating {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -70,6 +72,23 @@
     cursor: not-allowed;
   }
 
+  .badge {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    display: none;
+    min-width: 1rem;
+    height: 1rem;
+    padding: 0 0.25rem;
+    place-items: center;
+    border-radius: 0.25rem;
+    background: var(--dims-soft);
+    color: var(--dims-ink-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
   .label {
     font-size: var(--dims-text-sm);
     font-weight: 650;
@@ -84,14 +103,49 @@
     color: var(--dims-danger);
   }
 
-  .rating-3 .label {
+  .rating-2 .label {
+    color: var(--dims-learning);
+  }
+
+  .rating-3 .label,
+  .rating-4 .label {
     color: var(--dims-review);
+  }
+
+  @media (max-width: 767px) {
+    .rating {
+      min-height: 64px;
+      padding: 8px 4px;
+    }
   }
 
   @media (min-width: 768px) {
     .ratings {
       grid-template-columns: repeat(4, var(--dims-rating-w));
+      gap: 0.75rem;
       justify-content: center;
+    }
+
+    .badge {
+      display: inline-grid;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) {
+    .badge {
+      display: none;
+    }
+
+    .ratings {
+      grid-template-columns: repeat(2, 101px);
+      gap: 0.625rem;
+      justify-content: center;
+    }
+
+    .rating {
+      min-height: 74px;
+      width: 101px;
+      padding: 8px 4px;
     }
   }
 </style>

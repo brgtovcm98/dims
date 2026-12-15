@@ -7,6 +7,8 @@
     open,
     title,
     description,
+    chip,
+    wide = false,
     confirmLabel = '확인',
     cancelLabel = '취소',
     showCancel = true,
@@ -21,6 +23,8 @@
     open: boolean;
     title: string;
     description?: string;
+    chip?: string;
+    wide?: boolean;
     confirmLabel?: string;
     cancelLabel?: string;
     showCancel?: boolean;
@@ -75,12 +79,16 @@
   <div class="overlay" role="presentation">
     <div
       class="dialog"
+      class:wide
       role="dialog"
       aria-modal="true"
       aria-labelledby="dialog-title"
       aria-describedby={description ? 'dialog-description' : undefined}
       bind:this={dialogElement}
     >
+      {#if chip}
+        <span class="chip">{chip}</span>
+      {/if}
       <h2 id="dialog-title">{title}</h2>
       {#if description}
         <p id="dialog-description" class="description">{description}</p>
@@ -128,6 +136,20 @@
     display: flex;
     flex-direction: column;
     gap: var(--dims-space-2);
+  }
+
+  .dialog.wide {
+    width: min(520px, 100%);
+  }
+
+  .chip {
+    align-self: flex-start;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--dims-soft);
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
   }
 
   .description {

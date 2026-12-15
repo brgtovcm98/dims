@@ -24,7 +24,10 @@
     | 'eye'
     | 'eyeOff'
     | 'panel'
-    | 'cloud-check';
+    | 'cloud-check'
+    | 'folder'
+    | 'chevronRight'
+    | 'layers';
 
   let { name, size = 16, label }: { name: IconName; size?: number; label?: string } = $props();
 
@@ -55,7 +58,10 @@
       'M3 3l18 18M10.6 6.3A9.4 9.4 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-3.2 3.8M6.5 6.9C3.9 8.7 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.7 0 3.2-.4 4.5-1M9.9 9.9a3 3 0 0 0 4.2 4.2',
     panel: 'M4 5h16v14H4zM9 5v14',
     'cloud-check':
-      'M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 9.1 4.5 4.5 0 0 1 17.5 18H7ZM9.5 13.5l2 2 3.5-4'
+      'M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 9.1 4.5 4.5 0 0 1 17.5 18H7ZM9.5 13.5l2 2 3.5-4',
+    folder: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+    chevronRight: 'm9 6 6 6-6 6',
+    layers: 'M12 4 3 8l9 4 9-4-9-4ZM3 12l9 4 9-4M3 16l9 4 9-4'
   };
 </script>
 

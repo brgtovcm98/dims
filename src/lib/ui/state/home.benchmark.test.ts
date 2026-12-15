@@ -225,7 +225,7 @@ function assertHomeSummaries(options: SeedOptions): void {
   for (const group of home.groups) {
     expect(group).toMatchObject(groupCounts);
   }
-  expect(home.today).toEqual({ reviewed: 0, studyMs: 0, retention: null });
+  expect(home.today).toEqual({ reviewed: 0, studyMs: 0, again: 0, retention: null });
   expect(home.limitWarning).toBe(options.decks * deckCounts.reviewCount > NEW_PER_DAY * 10);
 }
 
