@@ -91,7 +91,11 @@ src/
 4. 인증이 필요한 경로(`/healthz`, `/login`, 정적 자산을 뺀 전부)에서 세션이 없으면 API는 `401` JSON, 페이지는 `/login?next=…`로 보낸다. `(local)` 페이지는 서버 load가 없으므로 껍데기 HTML만 돌려주고 로그인 판단은 브라우저가 한다(H 8절). 껍데기 HTML 요청은 인증 없이 돌려준다. 데이터는 모두 인증된 API로만 나가므로 껍데기에는 사용자 데이터가 없다.
 5. 응답 뒤 한 줄 JSON 로그(9절)를 남긴다.
 
-CSP는 SvelteKit `csp` 설정으로 넣고(G 6절), 나머지 보안 헤더(`X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`)는 `handle`에서 붙인다.
+CSP는 SvelteKit `csp` 설정(`mode: 'hash'`)으로 페이지 응답에 넣고(G 6절), 나머지 보안 헤더(`X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`)는 `handle`에서 붙인다.
+
+`server/http/security-headers.ts`가 기본 정책 값의 단일 원천이다. 실제 값은 `default-src 'self'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `frame-src 'none'`, `object-src 'none'`, `img-src 'self' data: blob:`, `media-src 'self' blob:`, `font-src 'self'`, `connect-src 'self'`, `worker-src 'self'`, `manifest-src 'self'`, `style-src 'self' 'unsafe-inline'`, `script-src 'self'` + `app.html` 테마 스크립트의 `sha256` 해시이다. SvelteKit `csp` 해시 모드가 페이지마다 앱·하이드레이션 인라인 스크립트의 `sha256` 해시를 `script-src`에 더한다. `script-src`에는 `'unsafe-inline'`·`'unsafe-eval'`을 쓰지 않는다. `style-src`의 `'unsafe-inline'`은 `app.html` 래퍼·`BrandMark`·`HtmlCssEditor`의 `style` 속성과 `CardView` Shadow DOM 안 정제된 CSS의 `<style>` 대체 경로 때문에 필요하다. 개발 서버(Vite)에서만 Vite HMR을 위해 `connect-src`에 `ws:`·`wss:`를 더하며 빌드(`node build`)는 항상 엄격 정책이다.
+
+모든 응답(HTML 페이지, JSON API, `/mcp`, `/healthz`, 정적 자산, 서비스 워커)에 보안 헤더를 붙인다. `handle`은 SvelteKit 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: same-origin`을 붙이고, 페이지 응답의 SvelteKit CSP 헤더는 유지하며 CSP 헤더가 없는 응답(JSON API·`/mcp`·`/healthz` 등)에 기본 정책 CSP를 붙인다. adapter-node의 정적 자산 서빙은 `hooks.server.ts`를 거치지 않으므로 `vite.config.ts`의 adapter 래퍼가 생성하는 `build/index.js` Node 진입점에서 같은 보안 헤더를 응답 전에 먼저 붙이고, Vite 개발 서버는 미들웨어로 같은 헤더를 붙인다. `app.html` 인라인 테마 스크립트의 해시는 앱 템플릿과 일치하는지 테스트로 확인한다. 위반 보고(`report-uri`)는 두지 않는다.
 
 ### 오류 응답
 `http/respond.ts`의 `fail(code, message, details?)`가 E 2절 형식 `{ error: { code, message, details } }`와 상태 코드를 함께 만든다. 서비스는 `DomainError(code, details)`를 던지고 진입점이 변환한다. `DomainError` 정의는 `service/errors.ts` 하나뿐이고 코드→상태 맵(`DOMAIN_ERROR_STATUS`)과 `status` 필드를 함께 가진다.
