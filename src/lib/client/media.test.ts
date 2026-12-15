@@ -9,7 +9,12 @@ import {
 import type { DimsDB } from './db/dexie.js';
 import type { ClientStore } from './write/context.js';
 import { attachMedia } from './media/attach.js';
-import { enforceMediaCacheLimit, markMediaUsed, prefetchMedia } from './media/cache.js';
+import {
+  cacheMediaFromNetwork,
+  enforceMediaCacheLimit,
+  markMediaUsed,
+  prefetchMedia
+} from './media/cache.js';
 import { resolveMediaBlobUrl, type ObjectUrlAdapter } from './media/resolve.js';
 import { mediaUploadErrorMessage, uploadPendingMedia } from './sync/media-upload.js';
 
@@ -175,6 +180,24 @@ describe('media cache', () => {
     expect(row?.upload_error).toContain('네트워크 오류');
     expect(row?.upload_error).not.toContain('Failed to fetch');
     expect(outcome.errors.join(' ')).toContain('네트워크 오류');
+  });
+
+  it('caches an online card media fetch once and skips already cached files', async () => {
+    const sha = 'e'.repeat(64);
+    let fetched = 0;
+    const fetcher = async () => {
+      fetched += 1;
+      return { blob: new Blob(['online-media']), mime: 'image/png' };
+    };
+
+    await expect(cacheMediaFromNetwork(db, sha, fetcher, NOW)).resolves.not.toBeNull();
+    expect(fetched).toBe(1);
+    const row = await db.media_cache.get(sha);
+    expect(row?.uploaded).toBe(1);
+    expect(row?.last_used_at).toBe(NOW);
+
+    await expect(cacheMediaFromNetwork(db, sha, fetcher, NOW + 1)).resolves.toBeNull();
+    expect(fetched).toBe(1);
   });
 
   it('prefetches missing queue media and keeps fetched blobs', async () => {

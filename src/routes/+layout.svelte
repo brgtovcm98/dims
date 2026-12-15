@@ -27,17 +27,14 @@
 
   const path = $derived(page.url.pathname);
   const isLogin = $derived(path === '/login');
-  const isProbe = $derived(path.startsWith('/m0'));
   const isStudy = $derived(path.startsWith('/study'));
   // H 2절: phone P09 list uses its own top bar (bottom tabs stay); edit sub-screens hide both.
   const isNoteTypes = $derived(path.startsWith('/note-types'));
   const isNoteTypeEdit = $derived(path.startsWith('/note-types/'));
-  const showNav = $derived(mounted && !isLogin && !isProbe && !isStudy);
+  const showNav = $derived(mounted && !isLogin && !isStudy);
   const isHome = $derived(path === '/');
-  const showClockSkew = $derived(mounted && !isLogin && !isProbe && app.status.clockSkewWarning);
-  const showLimitWarning = $derived(
-    mounted && !isLogin && !isProbe && isHome && homeState.limitWarning
-  );
+  const showClockSkew = $derived(mounted && !isLogin && app.status.clockSkewWarning);
+  const showLimitWarning = $derived(mounted && !isLogin && isHome && homeState.limitWarning);
   const settingsBase = $derived(resolve('/(local)/settings'));
   const showMobileHeader = $derived(showNav && phone && !isNoteTypes);
 
@@ -49,7 +46,7 @@
     mounted = true;
     updateDevice();
     app.init();
-    if (!isLogin && !isProbe) {
+    if (!isLogin) {
       void getRuntime()
         .start()
         .then((work) => {
@@ -128,7 +125,7 @@
 <Toast />
 <DeviceChangeDialog />
 
-{#if mounted && !isLogin && !isProbe && (app.status.state === 'upgrade_required' || app.upgradeNoticeOpen)}
+{#if mounted && !isLogin && (app.status.state === 'upgrade_required' || app.upgradeNoticeOpen)}
   <UpgradeRequiredModal
     pendingChanges={app.status.pending}
     pendingMedia={app.status.mediaPending}

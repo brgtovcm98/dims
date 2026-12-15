@@ -2,14 +2,16 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { openWithSession, waitForHome } from './helpers';
 
 /**
- * M0 `(local)` 경로 시험 (docs/A 5절 M0, docs/A 8절, docs/J 2절).
+ * `(local)` 오프라인 이동 시험 (docs/A 5절 M0, docs/A 8절, docs/J 2절).
  *
- * 앱 경로: /m0, /m0/next (`src/routes/(local)` 아래, ssr = false).
- * 1. 온라인에서 두 경로를 미리 방문한다.
- * 2. /m0에서 localhost `crypto.subtle` 결과가 `dims-m0`의 SHA-256과 같은지 확인한다.
- * 3. 네트워크를 끊고 링크로 두 경로를 왕복하며, 문서 재로드 없이 이동하는지 확인한다.
+ * 실제 `(local)` 화면(`/`, `/notes`)을 사용한다.
+ * 1. 로그인·로컬 사본이 준비된 화면에서 localhost `crypto.subtle` 결과가
+ *    `dims-m0`의 SHA-256과 같은지 확인한다.
+ * 2. 네트워크를 끊고 홈과 노트 목록 사이를 이동하며, 문서 재로드 없이
+ *    클라이언트 이동이 되는지 확인한다.
  *
  * 서버는 `playwright.config.ts`가 만든 임시 DATA_DIR로만 뜬다(운영 /data 미사용).
  * 검증하지 않는 것: 서비스 워커 오프라인 새로고침·앱 셸 캐시(M6),
@@ -38,30 +40,38 @@ test('server uses an isolated temporary data directory', async ({ request }) => 
   ).toBe(true);
 });
 
-test('local routes navigate client-side after the network is blocked', async ({
-  page,
-  context
-}) => {
-  await test.step('pre-visit both local routes while online', async () => {
-    const probe = await page.goto('/m0');
-    expect(probe, '/m0 did not return a document response').not.toBeNull();
-    expect(probe?.ok(), `/m0 returned HTTP ${probe?.status()}`).toBe(true);
-    await expect(page.getByTestId('m0-title')).toHaveText('Dims M0 local probe');
-
-    const next = await page.goto('/m0/next');
-    expect(next, '/m0/next did not return a document response').not.toBeNull();
-    expect(next?.ok(), `/m0/next returned HTTP ${next?.status()}`).toBe(true);
-    await expect(page.getByTestId('m0-next-title')).toHaveText('Second local route');
-  });
+test('local routes navigate client-side after the network is blocked', async ({ context }) => {
+  const page = await openWithSession(context);
+  await waitForHome(page);
 
   await test.step('localhost crypto.subtle matches the dims-m0 digest', async () => {
-    await page.goto('/m0');
-    await expect(page.getByTestId('crypto-status')).toHaveText('ok');
-    await expect(page.getByTestId('crypto-digest')).toHaveText(EXPECTED_DIMS_M0_SHA256);
+    const digest = await page.evaluate(async () => {
+      if (!globalThis.crypto?.subtle) {
+        throw new Error('crypto.subtle unavailable');
+      }
+      const bytes = new TextEncoder().encode('dims-m0');
+      const hash = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(hash))
+        .map((byte) => byte.toString(16).padStart(2, '0'))
+        .join('');
+    });
+    expect(digest).toBe(EXPECTED_DIMS_M0_SHA256);
   });
 
-  await test.step('block the network and navigate /m0 -> /m0/next', async () => {
-    await page.goto('/m0');
+  const notesLink = page.getByRole('link', { name: /^노트 \d+건$/ });
+  const homeLink = page.getByRole('link', { name: '홈', exact: true });
+
+  await test.step('pre-visit both local routes while online', async () => {
+    await notesLink.click();
+    await expect(page).toHaveURL(/\/notes$/);
+    await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
+      timeout: 20_000
+    });
+    await homeLink.click();
+    await waitForHome(page);
+  });
+
+  await test.step('block the network and navigate home -> notes', async () => {
     await page.evaluate(() => {
       (window as Window & { __dimsE2eNoReload?: string }).__dimsE2eNoReload = 'client-navigation';
     });
@@ -77,26 +87,28 @@ test('local routes navigate client-side after the network is blocked', async ({
     });
     expect(networkReachable).toBe(false);
 
-    await page.getByTestId('m0-next-link').click();
-    await expect(page).toHaveURL(/\/m0\/next$/);
-    await expect(page.getByTestId('m0-next-title')).toHaveText('Second local route');
+    await notesLink.click();
+    await expect(page).toHaveURL(/\/notes$/);
+    await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
+      timeout: 20_000
+    });
     expect(
       await page.evaluate(
         () => (window as Window & { __dimsE2eNoReload?: string }).__dimsE2eNoReload
       ),
-      'navigating to /m0/next must not reload the document while offline'
+      'navigating to /notes must not reload the document while offline'
     ).toBe('client-navigation');
   });
 
-  await test.step('navigate back to /m0 while still offline', async () => {
-    await page.getByTestId('m0-back-link').click();
-    await expect(page).toHaveURL(/\/m0$/);
-    await expect(page.getByTestId('m0-title')).toHaveText('Dims M0 local probe');
+  await test.step('navigate back home while still offline', async () => {
+    await homeLink.click();
+    await expect(page).toHaveURL(/\/$/);
+    await waitForHome(page);
     expect(
       await page.evaluate(
         () => (window as Window & { __dimsE2eNoReload?: string }).__dimsE2eNoReload
       ),
-      'navigating back to /m0 must not reload the document while offline'
+      'navigating back home must not reload the document while offline'
     ).toBe('client-navigation');
   });
 });

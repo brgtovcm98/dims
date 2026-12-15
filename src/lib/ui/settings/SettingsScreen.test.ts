@@ -880,4 +880,22 @@ describe('P07 settings screen (H P07)', () => {
     expect(await runtime.db.outbox.count()).toBe(1);
     expect(currentDialog()).not.toBeNull();
   });
+
+  it('uses user-facing data tab wording without internal milestone labels', async () => {
+    const target = mountScreen('data');
+    await waitFor(() => (target.textContent ?? '').includes('CSV/TSV 임포트'));
+    const onlineText = target.textContent ?? '';
+    expect(onlineText).toContain('백업·내보내기는 준비 중입니다.');
+    expect(onlineText).toContain('준비 중');
+    expect(onlineText).not.toMatch(/M4|M6/);
+
+    app.online = false;
+    for (const instance of instances.splice(0)) await unmount(instance);
+    const offline = mountScreen('data');
+    await waitFor(() => (offline.textContent ?? '').includes('인터넷 연결 시 표시'));
+    const offlineText = offline.textContent ?? '';
+    expect(offlineText).toContain('CSV/TSV 임포트는 인터넷 연결 시 사용할 수 있습니다.');
+    expect(offlineText).not.toMatch(/M4|M6/);
+    expect(instances.length).toBe(1);
+  });
 });

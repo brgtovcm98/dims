@@ -64,3 +64,15 @@ test('P07 D05 reset shows the pending-changes warning variant', async ({ context
   await dialog.getByRole('button', { name: '취소', exact: true }).click();
   await expect(dialog).toBeHidden();
 });
+
+test('P07 data tab avoids internal milestone names', async ({ context }) => {
+  const page = await openWithSession(context, { path: '/settings?tab=data' });
+  await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+  const data = page.getByRole('tab', { name: '데이터·백업' });
+  await expect(data).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: '백업·내보내기', exact: true })).toBeVisible();
+  await expect(page.getByText('백업·내보내기는 준비 중입니다.')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(/M4|M6/);
+});

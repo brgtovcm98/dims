@@ -47,10 +47,12 @@ export {
 } from './repo/index.js';
 export {
   MEDIA_CACHE_LIMIT_BYTES,
+  cacheMediaFromNetwork,
   enforceMediaCacheLimit,
   getMediaCacheRow,
   markMediaUsed,
-  prefetchMedia
+  prefetchMedia,
+  type FetchedMedia
 } from './media/cache.js';
 export { attachMedia, MEDIA_MAX_BYTES, MEDIA_PENDING_LIMIT_BYTES } from './media/attach.js';
 export {

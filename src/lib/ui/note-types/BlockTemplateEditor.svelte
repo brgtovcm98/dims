@@ -3,6 +3,7 @@
   import Button from '../components/Button.svelte';
   import CardView from '../components/CardView.svelte';
   import Icon from '../components/Icon.svelte';
+  import { app } from '../state/app.svelte.js';
   import type { BlockStyle, NoteTypeDefinition, NoteTypeTemplateHtml } from '#lib/shared/types.js';
   import {
     BLOCK_STYLES,
@@ -642,6 +643,7 @@
               mode={preview.mode}
               face={previewFace}
               css={preview.mode === 'html' ? definition.css : ''}
+              online={app.online}
             />
           </div>
         {:else}

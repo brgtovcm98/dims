@@ -868,7 +868,6 @@
           <section class="card placeholder-card">
             <div class="section-head">
               <h2>데이터·백업</h2>
-              <StatusPill label="M4~M6" />
             </div>
             <p class="offline-note">인터넷 연결 시 표시</p>
             <p class="muted small">CSV/TSV 임포트는 인터넷 연결 시 사용할 수 있습니다.</p>
@@ -877,7 +876,6 @@
           <section class="card">
             <div class="section-head">
               <h2>CSV/TSV 임포트</h2>
-              <StatusPill label="M4" tone="active" />
             </div>
             <p class="muted">
               CSV/TSV 파일의 노트를 노트 유형·덱·열 매핑에 맞춰 가져옵니다. 미리보기 후 실행합니다.
@@ -889,9 +887,9 @@
           <section class="card placeholder-card">
             <div class="section-head">
               <h2>백업·내보내기</h2>
-              <StatusPill label="M4~M6" />
+              <StatusPill label="준비 중" />
             </div>
-            <p class="offline-note">백업·내보내기는 M4~M6 단계에서 제공됩니다.</p>
+            <p class="offline-note">백업·내보내기는 준비 중입니다.</p>
           </section>
         {/if}
       </div>

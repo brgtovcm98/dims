@@ -263,6 +263,57 @@ describe('NoteTypeEditor fields (P09)', () => {
     expect(nav.goto).toHaveBeenCalledWith('/notes');
   });
 
+  it('confirms leaving a new note type after only the name was typed', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    instances.push(mount(NoteTypeEditor, { target, props: { typeId: null } }));
+
+    await waitFor(
+      () => target.querySelector<HTMLInputElement>('input[placeholder="예: 일본어 단어"]') !== null
+    );
+    await waitFor(() => nav.beforeNavigate !== null);
+
+    const navigate = (href: string): boolean => {
+      let cancelled = false;
+      nav.beforeNavigate!({
+        type: 'link',
+        to: { url: new URL(href) },
+        from: null,
+        willUnload: false,
+        cancel: () => {
+          cancelled = true;
+        }
+      } as unknown as BeforeNavigate);
+      return cancelled;
+    };
+
+    expect(navigate('http://localhost/note-types')).toBe(false);
+    expect(document.querySelector('.dialog')).toBeNull();
+
+    const nameInput = target.querySelector<HTMLInputElement>(
+      'input[placeholder="예: 일본어 단어"]'
+    )!;
+    await inputValue(nameInput, '일본어 단어');
+
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+
+    expect(navigate('http://localhost/note-types')).toBe(true);
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    expect(document.querySelector('.dialog')?.textContent).toContain('저장하지 않은 변경');
+    buttonByText(document.querySelector('.dialog') as HTMLElement, '취소').click();
+    await waitFor(() => document.querySelector('.dialog') === null);
+    expect(nav.goto).not.toHaveBeenCalled();
+
+    await inputValue(nameInput, '   ');
+    const cleanUnload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+    expect(navigate('http://localhost/note-types')).toBe(false);
+  });
+
   it('uses store.now() for new note type timestamps', async () => {
     const runtime = getRuntime();
     const nowSpy = vi.spyOn(runtime.store, 'now').mockReturnValue(NOW);

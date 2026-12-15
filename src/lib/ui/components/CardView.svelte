@@ -1,3 +1,57 @@
+<script module lang="ts">
+  import { sanitizeCss } from '#lib/core/render/css.js';
+  import cardCss from '../styles/card-base.css?inline';
+
+  type CachedCardSheet = { sheet: CSSStyleSheet | null; text: string };
+
+  const CARD_SHEET_CACHE_LIMIT = 32;
+  const cardSheetCache: Array<{ css: string; entry: CachedCardSheet }> = [];
+
+  function getCardSheet(cssSource: string): CachedCardSheet {
+    const cachedIndex = cardSheetCache.findIndex((item) => item.css === cssSource);
+    if (cachedIndex >= 0) {
+      const [cached] = cardSheetCache.splice(cachedIndex, 1);
+      cardSheetCache.push(cached!);
+      return cached!.entry;
+    }
+
+    const sheetText = `${sanitizeCss(cssSource)}\n${cardCss}`;
+    let sheet: CSSStyleSheet | null = null;
+    if (
+      typeof CSSStyleSheet !== 'undefined' &&
+      typeof CSSStyleSheet.prototype.replaceSync === 'function'
+    ) {
+      try {
+        const candidate = new CSSStyleSheet();
+        candidate.replaceSync(sheetText);
+        sheet = candidate;
+      } catch {
+        sheet = null;
+      }
+    }
+    const entry: CachedCardSheet = { sheet, text: sheetText };
+
+    if (cardSheetCache.length >= CARD_SHEET_CACHE_LIMIT) cardSheetCache.shift();
+    cardSheetCache.push({ css: cssSource, entry });
+    return entry;
+  }
+
+  function applyCardSheet(shadow: ShadowRoot, cssSource: string): void {
+    const entry = getCardSheet(cssSource);
+    if (entry.sheet) {
+      try {
+        shadow.adoptedStyleSheets = [entry.sheet];
+        return;
+      } catch {
+        // jsdom/older browsers may not support constructable stylesheets.
+      }
+    }
+    const style = document.createElement('style');
+    style.textContent = entry.text;
+    shadow.append(style);
+  }
+</script>
+
 <script lang="ts">
   /**
    * Card rendering stage 3~5 (D 4절, J 7절).
@@ -8,12 +62,16 @@
    */
   import { onDestroy, tick } from 'svelte';
   import { sanitizeHtml } from '#lib/core/render/sanitize.js';
-  import { sanitizeCss } from '#lib/core/render/css.js';
   import { wrapCardFace } from '#lib/core/render/faces.js';
   import type { CardFace, RenderMode } from '#lib/core/render/types.js';
-  import type { DimsDB } from '#lib/client/index.js';
-  import { getDimsDB, markMediaUsed, resolveMediaBlobUrl } from '#lib/client/index.js';
-  import cardCss from '../styles/card-base.css?inline';
+  import type { DimsDB, FetchedMedia } from '#lib/client/index.js';
+  import {
+    cacheMediaFromNetwork,
+    getDimsDB,
+    markMediaUsed,
+    resolveMediaBlobUrl
+  } from '#lib/client/index.js';
+  import { getRuntime } from '../runtime.js';
 
   let {
     html,
@@ -22,7 +80,8 @@
     css = '',
     db,
     online = true,
-    mediaResolver
+    mediaResolver,
+    fetchMedia
   }: {
     html: string;
     mode: RenderMode;
@@ -31,7 +90,19 @@
     db?: DimsDB;
     online?: boolean;
     mediaResolver?: (sha256: string) => Promise<string | null>;
+    fetchMedia?: (sha256: string) => Promise<FetchedMedia | null>;
   } = $props();
+
+  interface CardRenderSnapshot {
+    html: string;
+    mode: RenderMode;
+    face: CardFace;
+    css: string;
+    db?: DimsDB;
+    online: boolean;
+    mediaResolver?: (sha256: string) => Promise<string | null>;
+    fetchMedia?: (sha256: string) => Promise<FetchedMedia | null>;
+  }
 
   let host = $state<HTMLDivElement>();
   let blocksHtml = $state('');
@@ -43,27 +114,18 @@
     objectUrls = [];
   }
 
-  async function renderCard(token: number, source: string, cardMode: RenderMode): Promise<void> {
+  async function renderCard(token: number, snapshot: CardRenderSnapshot): Promise<void> {
     if (!host) return;
     revokeAll();
 
-    const sanitized = sanitizeHtml(wrapCardFace(face, source), cardMode);
+    const sanitized = sanitizeHtml(wrapCardFace(snapshot.face, snapshot.html), snapshot.mode);
     if (token !== renderToken) return;
 
     let root: HTMLElement | ShadowRoot;
-    if (cardMode === 'html') {
+    if (snapshot.mode === 'html') {
       const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
       shadow.innerHTML = sanitized;
-      const sheetText = `${sanitizeCss(css)}\n${cardCss}`;
-      try {
-        const sheet = new CSSStyleSheet();
-        sheet.replaceSync(sheetText);
-        shadow.adoptedStyleSheets = [sheet];
-      } catch {
-        const style = document.createElement('style');
-        style.textContent = sheetText;
-        shadow.append(style);
-      }
+      applyCardSheet(shadow, snapshot.css);
       root = shadow;
     } else {
       blocksHtml = sanitized;
@@ -72,49 +134,77 @@
     }
 
     if (token !== renderToken) return;
-    await resolveMedia(root, token);
+    await resolveMedia(root, token, snapshot);
   }
 
-  async function resolveMedia(root: HTMLElement | ShadowRoot, token: number): Promise<void> {
+  async function resolveMedia(
+    root: HTMLElement | ShadowRoot,
+    token: number,
+    snapshot: CardRenderSnapshot
+  ): Promise<void> {
     const elements = Array.from(
       root.querySelectorAll<HTMLImageElement | HTMLAudioElement>('img, audio')
     );
+    const uncachedOnline: string[] = [];
 
     for (const element of elements) {
       const src = element.getAttribute('src') ?? '';
       const match = /^\/media\/([0-9a-f]{64})$/.exec(src);
       if (!match) continue;
-      const sha = match[1];
+      const sha = match[1]!;
+      const store = snapshot.db ?? getDimsDB();
 
       let url: string | null;
       try {
         url =
-          mediaResolver !== undefined
-            ? await mediaResolver(sha)
-            : await resolveMediaBlobUrl(db ?? getDimsDB(), sha);
+          snapshot.mediaResolver !== undefined
+            ? await snapshot.mediaResolver(sha)
+            : await resolveMediaBlobUrl(store, sha);
       } catch {
         url = null;
       }
-      if (token !== renderToken) return;
+      if (token !== renderToken) {
+        if (url && snapshot.mediaResolver === undefined) URL.revokeObjectURL(url);
+        return;
+      }
 
       if (url) {
         element.setAttribute('src', url);
         objectUrls.push(url);
-        if (mediaResolver === undefined) {
-          await markMediaUsed(db ?? getDimsDB(), sha, Date.now());
+        if (snapshot.mediaResolver === undefined) {
+          await markMediaUsed(store, sha, Date.now());
         }
-      } else if (!online) {
+      } else if (!snapshot.online) {
         const placeholder = document.createElement('span');
         placeholder.className = 'media-missing';
         placeholder.textContent = '미디어 없음';
         element.replaceWith(placeholder);
+      } else if (snapshot.mediaResolver === undefined && !uncachedOnline.includes(sha)) {
+        uncachedOnline.push(sha);
       }
+    }
+
+    const fetcher = snapshot.fetchMedia ?? ((sha: string) => getRuntime().fetchMedia(sha));
+    for (const sha of uncachedOnline) {
+      void cacheMediaFromNetwork(snapshot.db ?? getDimsDB(), sha, fetcher, Date.now()).catch(
+        () => undefined
+      );
     }
   }
 
   $effect(() => {
     const token = ++renderToken;
-    void renderCard(token, html, mode);
+    const snapshot: CardRenderSnapshot = {
+      html,
+      mode,
+      face,
+      css,
+      db,
+      online,
+      mediaResolver,
+      fetchMedia
+    };
+    void renderCard(token, snapshot);
     return () => {
       renderToken += 1;
       revokeAll();

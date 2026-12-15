@@ -17,6 +17,7 @@ import {
   SyncEngine,
   type ClientStore,
   type DimsDB,
+  type FetchedMedia,
   type PendingDeviceWork,
   type SyncStatus,
   type SyncTransport
@@ -39,6 +40,7 @@ export interface ClientRuntime {
   engine: SyncEngine;
   triggers: ReturnType<typeof createSyncTriggers>;
   store: ClientStore;
+  fetchMedia(sha256: string): Promise<FetchedMedia | null>;
   /**
    * Starts startup sync unless D12 is still pending (F 6절). Returns the
    * pending device work when the caller must reopen D12 before syncing.
@@ -53,9 +55,10 @@ export interface ClientRuntime {
 export function createClientRuntime(options: ClientRuntimeOptions = {}): ClientRuntime {
   const db = options.db ?? getDimsDB();
   const bus = options.bus ?? createLocalBus();
+  const transport = options.transport ?? createHttpTransport();
   const engine = new SyncEngine({
     db,
-    transport: options.transport ?? createHttpTransport(),
+    transport,
     bus,
     ...(options.now ? { now: options.now } : {}),
     ...(options.prefetch !== undefined ? { prefetch: options.prefetch } : {}),
@@ -90,6 +93,8 @@ export function createClientRuntime(options: ClientRuntimeOptions = {}): ClientR
     engine,
     triggers,
     store,
+    fetchMedia: (sha256) =>
+      transport.fetchMedia ? transport.fetchMedia(sha256) : Promise.resolve(null),
     async start() {
       if (started) return null;
       started = true;
