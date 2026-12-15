@@ -65,6 +65,7 @@
   const isNew = $derived(typeId === null);
 
   let loading = $state(true);
+  let showSkeleton = $state(false);
   let error = $state('');
   let notice = $state('');
   let busy = $state(false);
@@ -169,12 +170,16 @@
     return JSON.parse(JSON.stringify(definition)) as NoteTypeDefinition;
   }
 
+  let skeletonTimer: number | undefined;
+
   onMount(() => {
+    skeletonTimer = window.setTimeout(() => (showSkeleton = true), 300);
     void load();
     window.addEventListener('beforeunload', onBeforeUnload);
   });
 
   onDestroy(() => {
+    if (skeletonTimer) window.clearTimeout(skeletonTimer);
     window.removeEventListener('beforeunload', onBeforeUnload);
   });
 
@@ -786,7 +791,13 @@
   </header>
 
   {#if loading}
-    <p class="muted">불러오는 중…</p>
+    {#if showSkeleton}
+      <div class="editor-loading-skeleton" aria-hidden="true">
+        <div class="skeleton skeleton-field"></div>
+        <div class="skeleton skeleton-field"></div>
+        <div class="skeleton skeleton-preview"></div>
+      </div>
+    {/if}
   {:else if !draft}
     <p class="error" role="alert">{error || '노트 유형을 찾을 수 없습니다.'}</p>
     <a class="link" href={resolve('/(local)/note-types')}>노트 유형 목록으로</a>
@@ -1182,6 +1193,22 @@
     align-items: flex-start;
     gap: var(--dims-space-2);
     min-width: 0;
+  }
+
+  .editor-loading-skeleton {
+    display: grid;
+    gap: var(--dims-space-2);
+    padding: var(--dims-space-2);
+  }
+
+  .skeleton-field {
+    height: var(--dims-field-h);
+    border-radius: var(--dims-radius);
+  }
+
+  .skeleton-preview {
+    height: 180px;
+    border-radius: var(--dims-radius-lg);
   }
 
   .back {
