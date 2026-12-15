@@ -128,7 +128,7 @@
 <Toast />
 <DeviceChangeDialog />
 
-{#if mounted && !isLogin && !isProbe && app.status.state === 'upgrade_required'}
+{#if mounted && !isLogin && !isProbe && (app.status.state === 'upgrade_required' || app.upgradeNoticeOpen)}
   <UpgradeRequiredModal
     pendingChanges={app.status.pending}
     pendingMedia={app.status.mediaPending}

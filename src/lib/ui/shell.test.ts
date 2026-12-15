@@ -6,6 +6,7 @@ import {
   formatSyncMeta,
   formatSyncTime,
   isCountedNote,
+  loginHrefWithNext,
   noteCountAriaLabel,
   readSidebarCollapsed,
   syncDisplay,
@@ -145,6 +146,24 @@ describe('C1 shell helpers (H 2절, J 2절)', () => {
     ).toMatchObject({ title: '이 기기는 폐기됨 · 다시 로그인', tone: 'danger' });
     expect(
       syncDisplay({
+        state: 'device_changed',
+        online: true,
+        pending: 1,
+        mediaPending: 0,
+        lastSyncedAt: null
+      })
+    ).toMatchObject({ title: '기기 확인 필요', tone: 'warning' });
+    expect(
+      syncDisplay({
+        state: 'upgrade_required',
+        online: true,
+        pending: 0,
+        mediaPending: 0,
+        lastSyncedAt: null
+      })
+    ).toMatchObject({ title: '앱 업데이트 필요', tone: 'danger' });
+    expect(
+      syncDisplay({
         state: 'idle',
         online: true,
         pending: 3,
@@ -153,5 +172,13 @@ describe('C1 shell helpers (H 2절, J 2절)', () => {
         timeZone: 'UTC'
       })
     ).toMatchObject({ title: '미전송 3건 · 미디어 2개', tone: 'review' });
+  });
+
+  it('builds a login link with the current location as an encoded next path', () => {
+    expect(loginHrefWithNext('/login', '/settings?tab=devices')).toBe(
+      '/login?next=%2Fsettings%3Ftab%3Ddevices'
+    );
+    expect(loginHrefWithNext('/login', '/study/deck-1')).toBe('/login?next=%2Fstudy%2Fdeck-1');
+    expect(loginHrefWithNext('/login', 'https://evil.example')).toBe('/login?next=%2F');
   });
 });

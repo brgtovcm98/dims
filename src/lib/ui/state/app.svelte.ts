@@ -42,6 +42,7 @@ class AppState {
   online = $state(true);
   toasts = $state<ToastMessage[]>([]);
   ready = $state(false);
+  upgradeNoticeOpen = $state(false);
 
   private initialized = false;
   private mediaQuery: MediaQueryList | null = null;
@@ -104,6 +105,10 @@ class AppState {
   async syncNow(): Promise<void> {
     if (!browser) return;
     await getRuntime().engine.request('manual', { counts: true });
+  }
+
+  showUpgradeNotice(): void {
+    this.upgradeNoticeOpen = true;
   }
 
   toast(message: string, actionLabel?: string, action?: () => void): void {
