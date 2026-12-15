@@ -51,7 +51,13 @@ services:
   app:
     image: srs:${APP_TAG}   # 날짜 태그, 되돌리기용
     restart: unless-stopped
-    env_file: .env
+    environment:
+      ORIGIN: ${ORIGIN}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH}
+      DATA_DIR: /data
+      PORT: 3000
+      HOST: 0.0.0.0
+      BODY_SIZE_LIMIT: 25M
     volumes:
       - ./data:/data
     healthcheck:
@@ -70,7 +76,7 @@ services:
     environment:
       - TUNNEL_TOKEN=${TUNNEL_TOKEN}
 ```
-- 호스트 포트는 공개하지 않는다(`ports` 없음). `cloudflared`는 `app`이 `healthy`가 된 뒤 시작해 compose 네트워크 안의 `app:3000`으로 전달한다.
+- 호스트 포트는 공개하지 않는다(`ports` 없음). `cloudflared`는 `app`이 `healthy`가 된 뒤 시작해 compose 네트워크 안의 `app:3000`으로 전달한다. 두 서비스 모두 필요한 환경 변수만 받으며 `TUNNEL_TOKEN`은 `cloudflared`에만 넘긴다.
 
 ### 재부팅 후 자동 복구 (Linux 홈서버)
 - 운영 호스트는 Linux 홈서버(Docker)다. 호스트 재부팅 뒤 사람 손 없이 돌아오려면 두 가지가 모두 필요하다: ① 도커 데몬이 부팅 때 시작(`sudo systemctl enable --now docker`), ② 두 컨테이너의 `restart: unless-stopped`. 사용자가 `docker compose stop`으로 직접 멈춘 경우에만 재부팅 뒤에도 멈춰 있다.
