@@ -426,7 +426,7 @@ test('P09 14: renamed/reordered fields save a confirmed new version and D11 keep
 
   await page.getByRole('button', { name: '새 버전 저장', exact: true }).click();
   const saveDialog = page.getByRole('dialog');
-  await expect(saveDialog.getByRole('heading', { name: '새 버전 저장' })).toBeVisible();
+  await expect(saveDialog.getByRole('heading', { name: '새 버전으로 저장할까요?' })).toBeVisible();
   await expect(saveDialog).toContainText('v2');
   await expect(saveDialog).toContainText('기존 노트: 1개');
   await expect(saveDialog).toContainText('바뀐 필드·템플릿');
@@ -456,7 +456,7 @@ test('P09 14: renamed/reordered fields save a confirmed new version and D11 keep
   await page.getByRole('button', { name: '새 버전 적용', exact: true }).click();
 
   const applyDialog = page.getByRole('dialog');
-  await expect(applyDialog.getByRole('heading', { name: '새 버전 적용' })).toBeVisible();
+  await expect(applyDialog.getByRole('heading', { name: '새 버전을 적용할까요?' })).toBeVisible();
   await expect(applyDialog).toContainText('값 이전');
   await expect(applyDialog).toContainText(frontValue);
   await expect(applyDialog).toContainText(backValue);
@@ -486,9 +486,9 @@ test('P09 14: renamed/reordered fields save a confirmed new version and D11 keep
   await fillField(page, newFieldId, exampleValue);
   await page.waitForTimeout(300);
   await page.getByRole('button', { name: '저장', exact: true }).click();
-  await expect(applyDialog.getByRole('heading', { name: '새 버전 적용' })).toBeVisible();
+  await expect(applyDialog.getByRole('heading', { name: '새 버전을 적용할까요?' })).toBeVisible();
   await expect(applyDialog).toContainText('생성 0장 · 유지 2장 · 제외 0장');
-  await applyDialog.getByRole('button', { name: '적용', exact: true }).click();
+  await applyDialog.getByRole('button', { name: '버전 적용', exact: true }).click();
   await expect(applyDialog).toBeHidden();
   await expect(page.getByText('새 버전을 적용했습니다.', { exact: false })).toBeVisible();
 
@@ -660,7 +660,7 @@ test('P09 15: two devices create different versions offline and their notes keep
       const previousVersion = new URL(page.url()).pathname.split('/').pop();
       await page.getByRole('button', { name: '새 버전 저장', exact: true }).click();
       const dialog = page.getByRole('dialog');
-      await expect(dialog.getByRole('heading', { name: '새 버전 저장' })).toBeVisible();
+      await expect(dialog.getByRole('heading', { name: '새 버전으로 저장할까요?' })).toBeVisible();
       await expect(dialog).toContainText('기존 노트: 1개');
       await dialog.getByRole('button', { name: '새 버전 저장', exact: true }).click();
       await expect(page.getByText('새 버전을 저장했습니다.', { exact: false })).toBeVisible();

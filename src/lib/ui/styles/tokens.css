@@ -2,27 +2,37 @@
  * Dims design tokens (A 9절, G 1·6절, J 10절, Figma "Dims · UI").
  *
  * Only this file defines colour, spacing, radius and control sizes. The values
- * below come from the Figma design system summary (light/dark) and the H
- * document's measurements; components must reference `--dims-*` variables.
+ * below are the Figma variable exports (light/dark), not ad-hoc hand-tuned
+ * values; components must reference `--dims-*` variables.
+ *
+ * 2026-12-15 design audit: aligned the tokens below with the Figma "Dims · UI"
+ * variables instead of changing CSS values by eye — canvas/soft/active values,
+ * the missing tint/line/body/border-danger tokens, and dark on-primary. Update
+ * the Figma source/export first and carry those variable values here; do not
+ * edit individual values arbitrarily.
  */
 
 :root {
   color-scheme: light;
 
-  /* Content */
+  /* Content (Figma content-ink/muted/body/warning/success/danger) */
   --dims-ink: #141414;
   --dims-ink-muted: #63636b;
+  --dims-body: #3f3f46;
   --dims-learning: #9a560b;
   --dims-review: #177253;
   --dims-danger: #c23b4b;
 
-  /* Surfaces */
-  --dims-canvas: #f9f9fa;
+  /* Surfaces (Figma surface-canvas/paper/soft/tint/active) */
+  --dims-canvas: #f7f7f7;
   --dims-paper: #ffffff;
-  --dims-soft: #f9f9fa;
-  --dims-active: #f1f1f2;
+  --dims-soft: #f4f4f5;
+  --dims-tint: #f9f9fa;
+  --dims-active: #eaeaea;
   --dims-border: #d4d4d8;
   --dims-border-strong: #a1a1aa;
+  --dims-line: #e4e4e7;
+  --dims-border-danger: #f2c6cc;
   --dims-focus: #141414;
 
   /* Semantic surfaces */
@@ -70,6 +80,7 @@
 
   --dims-ink: #f4f4f5;
   --dims-ink-muted: #a1a1aa;
+  --dims-body: #d4d4d8;
   --dims-learning: #f0a14a;
   --dims-review: #3cc293;
   --dims-danger: #f26b79;
@@ -77,15 +88,18 @@
   --dims-canvas: #0b0b0c;
   --dims-paper: #141416;
   --dims-soft: #1c1c1f;
+  --dims-tint: #18181b;
   --dims-active: #27272a;
   --dims-border: #3f3f46;
   --dims-border-strong: #71717a;
+  --dims-line: #27272a;
+  --dims-border-danger: #5c2a32;
   --dims-focus: #f4f4f5;
 
   --dims-surface-warning: #2a2013;
   --dims-surface-success: #12261f;
   --dims-surface-alert: #2a171b;
-  --dims-on-primary: #141416;
+  --dims-on-primary: #111113;
 
   --dims-shadow-popover: 0 12px 32px rgb(0 0 0 / 45%);
 }

@@ -127,6 +127,42 @@ describe('web login (E 4절, F 6절)', () => {
     expect(db.db.select().from(session).all()).toHaveLength(1);
   });
 
+  it('reports remaining_attempts 4..0 and rejects locked attempts before verifying the password', async () => {
+    const { ctx } = setup();
+    let verified = 0;
+    const authDeps = deps({
+      verifyPassword: async () => {
+        verified += 1;
+        return false;
+      }
+    });
+
+    for (const remaining of [4, 3, 2, 1, 0]) {
+      await expect(
+        login(ctx, { password: 'wrong', userAgent: TEST_USER_AGENT }, authDeps)
+      ).rejects.toMatchObject({
+        code: 'unauthorized',
+        status: 401,
+        details: {
+          reason: 'invalid_credentials',
+          remaining_attempts: remaining,
+          locked: remaining === 0
+        }
+      });
+    }
+
+    // The fifth failure arms the lock; the next attempt is rejected with 429
+    // before the password verifier runs.
+    await expect(
+      login(ctx, { password: TEST_PASSWORD, userAgent: TEST_USER_AGENT }, authDeps)
+    ).rejects.toMatchObject({
+      code: 'too_many_requests',
+      status: 429,
+      details: { retry_after_ms: expect.any(Number) }
+    });
+    expect(verified).toBe(5);
+  });
+
   it('clears accumulated failures after a successful login', async () => {
     const { ctx } = setup();
     const authDeps = deps();

@@ -521,8 +521,8 @@ test('P06 entry path: P02 empty state shows the import link', async ({ context }
   await expect(page.getByRole('heading', { name: '무엇을 공부할까요?' })).toBeVisible({
     timeout: 20_000
   });
-  await expect(page.getByText('덱이 없습니다')).toBeVisible({ timeout: 20_000 });
-  const importLink = page.getByRole('link', { name: '임포트', exact: true });
+  await expect(page.getByText('아직 만든 덱이 없습니다')).toBeVisible({ timeout: 20_000 });
+  const importLink = page.getByRole('link', { name: 'CSV 임포트', exact: true });
   await expect(importLink).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await importLink.click();

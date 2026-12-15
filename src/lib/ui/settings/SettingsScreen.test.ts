@@ -111,7 +111,7 @@ describe('P07 settings screen (H P07)', () => {
     const tabs = [...target.querySelectorAll('[role="tab"]')].map((item) =>
       item.textContent?.trim()
     );
-    expect(tabs).toEqual(['일반·학습', '노트 유형', '기기·동기화', 'MCP 토큰', '데이터·백업']);
+    expect(tabs).toEqual(['일반·학습', '노트 유형', '기기·동기화', 'MCP·활동 기록', '데이터·백업']);
 
     const often = getByRole(target, 'radio', { name: /자주/ }) as HTMLInputElement;
     expect((getByRole(target, 'radio', { name: /보통/ }) as HTMLInputElement).checked).toBe(true);

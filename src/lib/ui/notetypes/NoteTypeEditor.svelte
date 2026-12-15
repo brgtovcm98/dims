@@ -909,7 +909,7 @@
 
 <ConfirmDialog
   open={pendingSave !== null}
-  title="새 버전 저장"
+  title="새 버전으로 저장할까요?"
   confirmLabel="새 버전 저장"
   {busy}
   onconfirm={confirmSaveVersion}

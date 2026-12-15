@@ -877,9 +877,9 @@
 
 <ConfirmDialog
   open={confirmOpen}
-  title="노트 삭제"
+  title="노트를 삭제할까요?"
   message="이 노트와 카드, 태그를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다."
-  confirmLabel="삭제"
+  confirmLabel="노트 삭제"
   danger
   onconfirm={deleteNote}
   oncancel={() => (confirmOpen = false)}
@@ -887,8 +887,10 @@
 
 <Dialog
   open={applyOpen}
-  title="새 버전 적용"
-  confirmLabel={applyPlan && applyPlan.missingRequired.length > 0 ? '새 버전으로 편집' : '적용'}
+  title="새 버전을 적용할까요?"
+  confirmLabel={applyPlan && applyPlan.missingRequired.length > 0
+    ? '새 버전으로 편집'
+    : '버전 적용'}
   busy={applyingVersion || saving}
   onconfirm={confirmApplyDialog}
   oncancel={() => {
@@ -974,7 +976,7 @@
     min-width: 0;
     max-width: 100%;
     padding: 24px;
-    color: var(--dims-content-body, #24272c);
+    color: var(--dims-body);
   }
 
   .editor.panel {
@@ -1006,18 +1008,18 @@
   h3 {
     margin: 0 0 8px;
     font-size: 13px;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
   }
 
   .meta,
   .link-line {
     margin: 0;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
     font-size: 13px;
   }
 
   .dirty {
-    color: var(--dims-content-warning, #7a5b00);
+    color: var(--dims-learning);
     font-size: 12px;
   }
 
@@ -1034,7 +1036,7 @@
     min-width: 0;
     max-width: 100%;
     font-size: 13px;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
   }
 
   select,
@@ -1044,10 +1046,10 @@
     min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
-    border: 1px solid var(--dims-border-control, #c4c8ce);
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-paper, #fff);
-    color: var(--dims-content-body, #24272c);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-body);
     font: inherit;
   }
 
@@ -1077,15 +1079,15 @@
   .required {
     padding: 1px 6px;
     border-radius: 999px;
-    background: var(--dims-surface-alert, #fdecea);
-    color: var(--dims-content-danger, #a12b1f);
+    background: var(--dims-surface-alert);
+    color: var(--dims-danger);
     font-size: 11px;
   }
 
   .kind {
     margin-left: auto;
     font-size: 11px;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
   }
 
   .field-tools {
@@ -1101,10 +1103,10 @@
   .ghost {
     min-height: 40px;
     padding: 0 12px;
-    border: 1px solid var(--dims-border-control, #c4c8ce);
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-paper, #fff);
-    color: var(--dims-content-body, #24272c);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-body);
     font: inherit;
     cursor: pointer;
   }
@@ -1119,14 +1121,14 @@
 
   button.primary {
     border-color: transparent;
-    background: var(--dims-surface-action, #2f6fed);
-    color: var(--dims-content-inverse, #fff);
+    background: var(--dims-ink);
+    color: var(--dims-on-primary);
     font-weight: 600;
   }
 
   button.danger {
-    border-color: var(--dims-border-danger, #d99);
-    color: var(--dims-content-danger, #a12b1f);
+    border-color: var(--dims-border-danger);
+    color: var(--dims-danger);
   }
 
   button:disabled {
@@ -1140,10 +1142,10 @@
     align-items: center;
     min-height: 40px;
     padding: 0 12px;
-    border: 1px solid var(--dims-border-control, #c4c8ce);
-    border-radius: var(--dims-radius-8, 8px);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
     cursor: pointer;
-    color: var(--dims-content-body, #24272c);
+    color: var(--dims-body);
   }
 
   .file input {
@@ -1156,7 +1158,7 @@
   .media-preview {
     max-width: 100%;
     max-height: 160px;
-    border-radius: var(--dims-radius-8, 8px);
+    border-radius: var(--dims-radius);
   }
 
   .tags {
@@ -1166,7 +1168,7 @@
 
   .tags-label {
     font-size: 13px;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
   }
 
   .chips {
@@ -1181,7 +1183,7 @@
     gap: 4px;
     padding: 2px 8px;
     border-radius: 999px;
-    background: var(--dims-surface-tint, #eef1f5);
+    background: var(--dims-tint);
     font-size: 12px;
   }
 
@@ -1211,8 +1213,8 @@
     flex-wrap: wrap;
     gap: 8px;
     padding: 8px;
-    border: 1px solid var(--dims-border-line, #e6e8eb);
-    border-radius: var(--dims-radius-8, 8px);
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
     font-size: 13px;
   }
 
@@ -1229,7 +1231,7 @@
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
   }
 
   .preview-tabs {
@@ -1239,8 +1241,8 @@
   }
 
   .preview-tabs button.active {
-    border-color: var(--dims-border-selected, #b6cdfb);
-    background: var(--dims-surface-tint, #eef4ff);
+    border-color: var(--dims-ink);
+    background: var(--dims-tint);
     font-weight: 600;
   }
 
@@ -1253,31 +1255,31 @@
   .warning {
     margin: 0;
     padding: 8px 12px;
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-warning, #fff4d6);
-    color: var(--dims-content-warning, #7a5b00);
+    border-radius: var(--dims-radius);
+    background: var(--dims-surface-warning);
+    color: var(--dims-learning);
   }
 
   .error {
     margin: 0;
     padding: 8px 12px;
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-alert, #fdecea);
-    color: var(--dims-content-danger, #a12b1f);
+    border-radius: var(--dims-radius);
+    background: var(--dims-surface-alert);
+    color: var(--dims-danger);
   }
 
   .notice {
     margin: 0;
     padding: 8px 12px;
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-success, #e7f6ec);
-    color: var(--dims-content-success, #1d6b37);
+    border-radius: var(--dims-radius);
+    background: var(--dims-surface-success);
+    color: var(--dims-review);
   }
 
   .empty {
     padding: 16px;
     text-align: center;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
   }
 
   .apply-lead {

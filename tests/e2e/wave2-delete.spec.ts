@@ -98,9 +98,9 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
   await test.step('P05 delete note offline', async () => {
     await page.getByRole('button', { name: '삭제', exact: true }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: '노트 삭제' })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: '노트를 삭제할까요?' })).toBeVisible();
     await expect(dialog).toContainText('이 노트와 카드, 태그를 삭제합니다');
-    await dialog.getByRole('button', { name: '삭제', exact: true }).click();
+    await dialog.getByRole('button', { name: '노트 삭제', exact: true }).click();
 
     await expect(page).toHaveURL(/\/notes$/);
     await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
@@ -120,14 +120,14 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
       // pushes the controls/dialog into horizontal overflow (reported as a UI
       // bug); trigger the same button handlers directly on the phone project.
       await activate(deleteButton);
-      await expect(dialog.getByRole('heading', { name: '노트 삭제' })).toBeVisible();
+      await expect(dialog.getByRole('heading', { name: '노트를 삭제할까요?' })).toBeVisible();
       await expect(dialog).toContainText('선택한 노트 1개');
-      await activate(dialog.getByRole('button', { name: '삭제', exact: true }));
+      await activate(dialog.getByRole('button', { name: '노트 삭제', exact: true }));
     } else {
       await deleteButton.click();
-      await expect(dialog.getByRole('heading', { name: '노트 삭제' })).toBeVisible();
+      await expect(dialog.getByRole('heading', { name: '노트를 삭제할까요?' })).toBeVisible();
       await expect(dialog).toContainText('선택한 노트 1개');
-      await dialog.getByRole('button', { name: '삭제', exact: true }).click();
+      await dialog.getByRole('button', { name: '노트 삭제', exact: true }).click();
     }
 
     await expect(page.locator('tbody tr').filter({ hasText: p04Front })).toHaveCount(0);
@@ -163,12 +163,12 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
     const deckRow = page.locator('li.deck-row').filter({ hasText: deckToDeleteName });
     await expect(deckRow).toBeVisible();
     await deckRow.locator('summary').click();
-    await deckRow.getByRole('button', { name: '삭제', exact: true }).click();
+    await deckRow.getByRole('button', { name: '덱 삭제', exact: true }).click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: '덱 삭제' })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: '덱을 삭제할까요?' })).toBeVisible();
     await expect(dialog).toContainText(`${deckToDeleteName} · 노트 2개 · 카드 3장`);
-    await dialog.getByRole('button', { name: '삭제', exact: true }).click();
+    await dialog.getByRole('button', { name: '덱 삭제', exact: true }).click();
 
     await expect(page.locator('li.deck-row').filter({ hasText: deckToDeleteName })).toHaveCount(0, {
       timeout: 20_000

@@ -51,6 +51,13 @@ export class LoginLockout {
     return this.status(now);
   }
 
+  /** Failures still allowed before the lock engages (E 4절). */
+  remainingAttempts(now: number): number {
+    this.prune(now);
+    if (this.lockedUntil > now) return 0;
+    return Math.max(0, this.maxFailures - this.failures.length);
+  }
+
   recordSuccess(): void {
     this.failures = [];
     this.lockedUntil = 0;

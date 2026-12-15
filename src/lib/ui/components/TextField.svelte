@@ -6,6 +6,8 @@
 
   let {
     label,
+    labelSuffix,
+    requiredMark = false,
     type = 'text',
     value = $bindable(''),
     placeholder,
@@ -23,6 +25,8 @@
     action
   }: {
     label: string;
+    labelSuffix?: string;
+    requiredMark?: boolean;
     type?: 'text' | 'password' | 'number' | 'search' | 'email';
     value?: string;
     placeholder?: string;
@@ -44,7 +48,13 @@
 </script>
 
 <div class="field {size}" class:invalid={Boolean(error)}>
-  <label for={id}>{label}</label>
+  <label for={id}>
+    {label}{#if requiredMark}<span class="required-mark"> *</span>{/if}{#if labelSuffix}<span
+        class="label-suffix"
+      >
+        {` ${labelSuffix}`}
+      </span>{/if}
+  </label>
   <div class="control">
     <input
       {id}
@@ -88,6 +98,16 @@
   label {
     font-size: var(--dims-text-xs);
     font-weight: 600;
+    color: var(--dims-ink-muted);
+  }
+
+  .required-mark {
+    color: var(--dims-danger);
+  }
+
+  .label-suffix {
+    margin-left: 4px;
+    font-weight: 400;
     color: var(--dims-ink-muted);
   }
 

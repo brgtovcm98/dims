@@ -6,7 +6,12 @@
   import ConfirmDialog from '#lib/ui/components/ConfirmDialog.svelte';
   import { app } from '#lib/ui/state/app.svelte.js';
   import { getRuntime } from '#lib/ui/runtime.js';
-  import { createHttpLoginTransport, loginErrorMessage, type LoginOutcome } from '#lib/ui/auth.js';
+  import {
+    createHttpLoginTransport,
+    loginErrorMessage,
+    loginLockState,
+    type LoginOutcome
+  } from '#lib/ui/auth.js';
   import {
     adoptPendingForNewDevice,
     applyLoginDevice,
@@ -14,22 +19,58 @@
     getSyncState,
     type LoginDeviceResult
   } from '#lib/client/index.js';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
 
   const transport = createHttpLoginTransport();
+  const LOCK_TICK_MS = 1000;
 
   let password = $state('');
   let error = $state('');
   let submitting = $state(false);
   let phase = $state<'form' | 'syncing' | 'device'>('form');
-  let failures = $state(0);
+  let lockedUntil = $state<number | null>(null);
+  let nowMs = $state(Date.now());
+  let lockTimer: ReturnType<typeof setInterval> | null = null;
   let pendingDevice = $state<(LoginDeviceResult & { outcome: LoginOutcome }) | null>(null);
   let busyDevice = $state(false);
   let syncMessage = $state('초기 동기화를 준비하고 있습니다…');
 
+  const lockState = $derived(loginLockState(lockedUntil, nowMs));
+
   onMount(() => {
     app.init();
   });
+
+  onDestroy(clearLockTimer);
+
+  function clearLockTimer(): void {
+    if (lockTimer !== null) {
+      clearInterval(lockTimer);
+      lockTimer = null;
+    }
+  }
+
+  function startLockTimer(): void {
+    clearLockTimer();
+    lockTimer = setInterval(() => {
+      nowMs = Date.now();
+      if (lockedUntil !== null && nowMs >= lockedUntil) {
+        lockedUntil = null;
+        error = '';
+        password = '';
+        nowMs = Date.now();
+        clearLockTimer();
+      }
+    }, LOCK_TICK_MS);
+  }
+
+  function clearLock(): void {
+    lockedUntil = null;
+    nowMs = Date.now();
+    error = '';
+    password = '';
+    clearLockTimer();
+  }
 
   const nextUrl = $derived(safeNext(page.url.searchParams.get('next')));
 
@@ -46,7 +87,16 @@
   }
 
   async function submit(): Promise<void> {
-    if (submitting || !password) return;
+    if (submitting || lockState.locked) return;
+    if (!password) {
+      error = loginErrorMessage({
+        ok: false,
+        code: 'invalid_input',
+        message: '',
+        offline: false
+      });
+      return;
+    }
     submitting = true;
     error = '';
 
@@ -59,15 +109,19 @@
       });
 
       if (!outcome.ok) {
-        if (!outcome.offline) {
-          failures += 1;
+        if (outcome.lockedUntil !== undefined) {
+          lockedUntil = outcome.lockedUntil;
+          nowMs = Date.now();
+          error = '';
+          password = '';
+          startLockTimer();
+          return;
         }
-        error = loginErrorMessage(outcome);
-        if (failures >= 5 && !outcome.lockedUntil) {
-          error = '로그인 5회 실패로 잠겼습니다. 15분 뒤 다시 시도하세요.';
-        }
+        error = loginErrorMessage(outcome, Date.now());
         return;
       }
+
+      clearLock();
 
       const device = await applyLoginDevice(runtime.db, outcome.deviceId, runtime.engine);
       if (device.changed && (device.pending > 0 || device.mediaPending > 0)) {
@@ -163,12 +217,25 @@
           type="password"
           bind:value={password}
           autocomplete="current-password"
+          placeholder={lockState.placeholder}
+          disabled={lockState.inputDisabled}
           error={error || undefined}
           onenter={() => void submit()}
         />
-        <Button type="submit" variant="primary" full loading={submitting}>로그인</Button>
+        {#if lockState.locked}
+          <p class="lock-notice" role="status">{lockState.notice}</p>
+        {/if}
+        <Button
+          type="submit"
+          variant="primary"
+          full
+          loading={submitting}
+          disabled={lockState.buttonDisabled}
+        >
+          {lockState.buttonLabel}
+        </Button>
       </form>
-      <p class="hint">최초 비밀번호는 서버 환경 변수로 설정됩니다.</p>
+      <p class="hint">5회 연속 실패 시 15분 뒤 다시 시도할 수 있습니다.</p>
     {:else if phase === 'syncing'}
       <div class="syncing" aria-live="polite">
         <span class="spinner" aria-hidden="true"></span>
@@ -266,6 +333,12 @@
   .hint {
     font-size: var(--dims-text-xs);
     color: var(--dims-ink-muted);
+  }
+
+  .lock-notice {
+    margin: 0;
+    font-size: var(--dims-text-xs);
+    color: var(--dims-danger);
   }
 
   .syncing {

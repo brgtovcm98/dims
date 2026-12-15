@@ -202,9 +202,9 @@
   function askDelete() {
     const deletePanel = panelNoteId !== null && selected.has(panelNoteId);
     confirmState = {
-      title: '노트 삭제',
+      title: '노트를 삭제할까요?',
       message: `선택한 노트 ${selected.size}개를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다.`,
-      confirmLabel: '삭제',
+      confirmLabel: '노트 삭제',
       run: async () => {
         await runBulk(async (note) => {
           await deleteNoteThroughContract(store, note.id);
@@ -462,7 +462,7 @@
     min-width: 0;
     max-width: 100%;
     padding: 24px;
-    color: var(--dims-content-body, #24272c);
+    color: var(--dims-body);
   }
 
   .head {
@@ -490,10 +490,10 @@
     place-items: center;
     width: 40px;
     height: 40px;
-    border: 1px solid var(--dims-border-control, #c4c8ce);
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-paper, #fff);
-    color: var(--dims-content-body, #24272c);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-body);
     cursor: pointer;
   }
 
@@ -508,9 +508,9 @@
     z-index: 20;
     min-width: 140px;
     padding: 6px;
-    background: var(--dims-surface-paper, #fff);
-    border: 1px solid var(--dims-border-line, #d8dbe0);
-    border-radius: var(--dims-radius-8, 8px);
+    background: var(--dims-paper);
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
     box-shadow: var(--dims-shadow-popover);
     display: flex;
     flex-direction: column;
@@ -521,14 +521,14 @@
     align-items: center;
     min-height: 40px;
     padding: 0 10px;
-    border-radius: var(--dims-radius-8, 8px);
-    color: var(--dims-content-body, #24272c);
+    border-radius: var(--dims-radius);
+    color: var(--dims-body);
     font-size: 14px;
     text-decoration: none;
   }
 
   .more-pop a:hover {
-    background: var(--dims-soft, #f4f4f5);
+    background: var(--dims-soft);
   }
 
   h1 {
@@ -538,7 +538,7 @@
 
   .sub {
     margin: 4px 0 0;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
   }
 
   .primary {
@@ -546,9 +546,9 @@
     align-items: center;
     min-height: 40px;
     padding: 0 16px;
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-action, #2f6fed);
-    color: var(--dims-content-inverse, #fff);
+    border-radius: var(--dims-radius);
+    background: var(--dims-ink);
+    color: var(--dims-on-primary);
     font-weight: 600;
     text-decoration: none;
   }
@@ -556,7 +556,7 @@
   .tabs {
     display: flex;
     gap: 8px;
-    border-bottom: 1px solid var(--dims-border-line, #d8dbe0);
+    border-bottom: 1px solid var(--dims-line);
   }
 
   .tabs button {
@@ -565,29 +565,29 @@
     border: 0;
     border-bottom: 2px solid transparent;
     background: none;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
     font: inherit;
     font-weight: 600;
     cursor: pointer;
   }
 
   .tabs button.active {
-    border-bottom-color: var(--dims-content-accent, #2f6fed);
-    color: var(--dims-content-ink, #111318);
+    border-bottom-color: var(--dims-ink);
+    color: var(--dims-ink);
   }
 
   .badge {
     margin-left: 6px;
     padding: 1px 6px;
     border-radius: 999px;
-    background: var(--dims-surface-warning, #fff4d6);
-    color: var(--dims-content-warning, #7a5b00);
+    background: var(--dims-surface-warning);
+    color: var(--dims-learning);
     font-size: 12px;
   }
 
   .note-line {
     margin: 0;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
     font-size: 13px;
   }
 
@@ -606,7 +606,7 @@
     min-width: 0;
     max-width: 100%;
     font-size: 12px;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
   }
 
   .filters input,
@@ -618,10 +618,10 @@
     max-width: 100%;
     min-height: 40px;
     padding: 0 8px;
-    border: 1px solid var(--dims-border-control, #c4c8ce);
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-paper, #fff);
-    color: var(--dims-content-body, #24272c);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-body);
     font: inherit;
   }
 
@@ -645,10 +645,10 @@
   button {
     min-height: 40px;
     padding: 0 12px;
-    border: 1px solid var(--dims-border-control, #c4c8ce);
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-paper, #fff);
-    color: var(--dims-content-body, #24272c);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-body);
     font: inherit;
     cursor: pointer;
   }
@@ -659,8 +659,8 @@
   }
 
   button.danger {
-    border-color: var(--dims-border-danger, #d99);
-    color: var(--dims-content-danger, #a12b1f);
+    border-color: var(--dims-border-danger);
+    color: var(--dims-danger);
   }
 
   .ghost {
@@ -675,9 +675,9 @@
     min-width: 0;
     max-width: 100%;
     padding: 12px;
-    border: 1px solid var(--dims-border-selected, #b6cdfb);
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-tint, #eef4ff);
+    border: 1px solid var(--dims-ink);
+    border-radius: var(--dims-radius);
+    background: var(--dims-tint);
   }
 
   .bulk label {
@@ -709,30 +709,30 @@
 
   .count {
     margin: 8px 0 0;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
     font-size: 12px;
   }
 
   .error {
     margin: 0;
     padding: 8px 12px;
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-alert, #fdecea);
-    color: var(--dims-content-danger, #a12b1f);
+    border-radius: var(--dims-radius);
+    background: var(--dims-surface-alert);
+    color: var(--dims-danger);
   }
 
   .notice {
     margin: 0;
     padding: 8px 12px;
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-success, #e7f6ec);
-    color: var(--dims-content-success, #1d6b37);
+    border-radius: var(--dims-radius);
+    background: var(--dims-surface-success);
+    color: var(--dims-review);
   }
 
   .empty {
     padding: 32px 12px;
     text-align: center;
-    color: var(--dims-content-muted, #5c626b);
+    color: var(--dims-ink-muted);
   }
 
   @media (min-width: 1024px) {

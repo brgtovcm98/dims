@@ -370,7 +370,7 @@ test('P07 settings: settings tabs support ArrowLeft/ArrowRight/Home/End keyboard
   const general = page.getByRole('tab', { name: '일반·학습' });
   const types = page.getByRole('tab', { name: '노트 유형' });
   const devices = page.getByRole('tab', { name: '기기·동기화' });
-  const tokens = page.getByRole('tab', { name: 'MCP 토큰' });
+  const tokens = page.getByRole('tab', { name: 'MCP·활동 기록' });
   const data = page.getByRole('tab', { name: '데이터·백업' });
 
   await general.focus();

@@ -31,10 +31,10 @@
       class="rating rating-{rating}"
       {disabled}
       onclick={() => onrate(rating)}
-      aria-label={`${labels[rating]} ${formatInterval(byRating.get(rating) ?? 0)}`}
+      aria-label={`${labels[rating]} ${formatInterval(byRating.get(rating) ?? 0)} 후`}
     >
       <span class="label">{labels[rating]}</span>
-      <span class="interval">{formatInterval(byRating.get(rating) ?? 0)}</span>
+      <span class="interval">{formatInterval(byRating.get(rating) ?? 0)} 후</span>
     </button>
   {/each}
 </div>

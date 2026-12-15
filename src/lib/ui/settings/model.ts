@@ -20,7 +20,7 @@ export const SETTINGS_TABS: readonly { id: SettingsTab; label: string }[] = [
   { id: 'general', label: '일반·학습' },
   { id: 'types', label: '노트 유형' },
   { id: 'devices', label: '기기·동기화' },
-  { id: 'tokens', label: 'MCP 토큰' },
+  { id: 'tokens', label: 'MCP·활동 기록' },
   { id: 'data', label: '데이터·백업' }
 ];
 

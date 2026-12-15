@@ -1,36 +1,54 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import Button from '#lib/ui/components/Button.svelte';
-  import Icon from '#lib/ui/components/Icon.svelte';
+  import OnlineRequired from '#lib/ui/components/OnlineRequired.svelte';
   import { app } from '#lib/ui/state/app.svelte.js';
 
   let { error }: { error: { message?: string; status?: number } } = $props();
 
+  const notFoundBody =
+    '요청하신 주소가 없거나 이동되었습니다. 주소를 다시 확인하거나 홈으로 돌아가세요.';
+  const errorBody =
+    '예상치 못한 오류가 발생했습니다. 로컬에 저장된 학습 기록은 안전하게 유지됩니다.';
+
   const offline = $derived(!app.online);
-  const message = $derived(
-    offline
-      ? '인터넷에 연결되어 있지 않고 이 화면은 아직 저장되지 않았습니다.'
-      : (error?.message ?? '요청을 처리하지 못했습니다.')
-  );
+  const code = $derived(error?.status ?? 500);
+
+  function reloadCurrent(): void {
+    window.location.reload();
+  }
 </script>
 
 <svelte:head>
   <title>오류 · Dims</title>
 </svelte:head>
 
-<div class="wrap">
-  <div class="card">
-    <span class="icon"><Icon name={offline ? 'clock' : 'help'} size={24} /></span>
-    <h1>{offline ? '오프라인' : '문제가 발생했습니다'}</h1>
-    <p class="muted">{message}</p>
-    {#if error?.status}
-      <p class="status">HTTP {error.status}</p>
-    {/if}
-    <div class="actions">
-      <Button variant="secondary" onclick={() => history.back()}>뒤로</Button>
-      <Button variant="primary" onclick={() => (window.location.href = '/')}>홈으로</Button>
+{#if offline}
+  <OnlineRequired />
+{:else}
+  <div class="wrap">
+    <div class="card">
+      {#if code === 404}
+        <span class="chip">404 · Not Found</span>
+        <h1>페이지를 찾을 수 없습니다</h1>
+        <p class="muted">{notFoundBody}</p>
+        <div class="actions">
+          <Button variant="primary" onclick={() => (window.location.href = '/')}>홈으로</Button>
+          <Button variant="secondary" onclick={() => history.back()}>이전 페이지</Button>
+        </div>
+        <p class="path">경로: {page.url.pathname}</p>
+      {:else}
+        <span class="chip">500 · Unexpected Error</span>
+        <h1>문제가 생겼습니다</h1>
+        <p class="muted">{errorBody}</p>
+        <div class="actions">
+          <Button variant="primary" onclick={reloadCurrent}>다시 시도</Button>
+          <Button variant="secondary" onclick={() => (window.location.href = '/')}>홈으로</Button>
+        </div>
+      {/if}
     </div>
   </div>
-</div>
+{/if}
 
 <style>
   .wrap {
@@ -52,20 +70,23 @@
     border-radius: var(--dims-radius);
   }
 
-  .icon {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
     background: var(--dims-soft);
     color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
   }
 
-  .status {
+  .path {
     margin: 0;
     font-size: var(--dims-text-xs);
     color: var(--dims-ink-muted);
+    overflow-wrap: anywhere;
   }
 
   .actions {
