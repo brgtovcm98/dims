@@ -1357,6 +1357,80 @@ describe('sync push scenarios (F 8절, server side)', () => {
     expect(conflict.results[0].reason).toBe('builtin_read_only');
   });
 
+  it('rejects invalid note status/source and empty normalized tags (B 3절, L3)', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+
+    const invalidStatus = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'changed', back: 'back' },
+      status: 'deleted',
+      updatedAt: SYNC_NOW + 1_000
+    });
+    const invalidSource = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'changed', back: 'back' },
+      updatedAt: SYNC_NOW + 2_000
+    });
+    invalidSource.payload = { ...invalidSource.payload, source: 'web' };
+
+    const invalidTagUpsert: SyncOp = {
+      device_seq: nextSeq(),
+      kind: 'upsert',
+      entity: 'note_tag',
+      entity_id: 'note-1:blank',
+      client_time: SYNC_NOW + 3_000,
+      payload: {
+        note_id: 'note-1',
+        tag: '   ',
+        created_at: SYNC_NOW,
+        updated_at: SYNC_NOW + 3_000
+      }
+    };
+    const invalidTagDelete: SyncOp = {
+      device_seq: nextSeq(),
+      kind: 'delete',
+      entity: 'note_tag',
+      entity_id: 'note-1:blank',
+      client_time: SYNC_NOW + 4_000,
+      payload: {
+        note_id: 'note-1',
+        tag: '   ',
+        updated_at: SYNC_NOW + 4_000
+      }
+    };
+
+    const response = await push(db, 'device-1', [
+      invalidStatus,
+      invalidSource,
+      invalidTagUpsert,
+      invalidTagDelete
+    ]);
+    expect(response.results.map((result) => result.status)).toEqual([
+      'rejected',
+      'rejected',
+      'rejected',
+      'rejected'
+    ]);
+    expect(response.results.map((result) => result.reason)).toEqual([
+      'invalid_input',
+      'invalid_input',
+      'invalid_input',
+      'invalid_input'
+    ]);
+
+    const stored = db.db.select().from(note).where(eq(note.id, 'note-1')).get();
+    expect(stored).toMatchObject({
+      status: 'active',
+      source: 'ui',
+      fields: { front: 'front', back: 'back' }
+    });
+    expect(db.db.select().from(noteTag).all()).toHaveLength(0);
+  });
+
   it('recalculates note sort_text and checksum on the server (I 5절)', async () => {
     const db = setup();
     await push(db, 'device-1', [deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' })]);

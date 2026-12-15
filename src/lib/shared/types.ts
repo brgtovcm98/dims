@@ -1,5 +1,11 @@
 /** Shared row/definition types (A 3절, B 3절). */
 
+export const NOTE_STATUSES = ['active', 'draft', 'pending_delete'] as const;
+export type NoteStatus = (typeof NOTE_STATUSES)[number];
+
+export const NOTE_SOURCES = ['ui', 'import', 'mcp'] as const;
+export type NoteSource = (typeof NOTE_SOURCES)[number];
+
 export interface SyncColumns {
   createdAt: number;
   updatedAt: number;

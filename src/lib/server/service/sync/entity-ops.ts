@@ -14,7 +14,7 @@ import { validateNoteTypeDefinition } from '../../../core/notetype/index.js';
 import { normalizeGroupName, normalizeTag } from '../../../core/text/normalize.js';
 import { plainText } from '../../../core/text/plain.js';
 import { nextServerSeq } from '../../db/seq.js';
-import type { NoteTypeDefinition } from '../../../shared/types.js';
+import { NOTE_SOURCES, NOTE_STATUSES, type NoteTypeDefinition } from '../../../shared/types.js';
 import {
   auditLog,
   card,
@@ -420,6 +420,13 @@ export function handleNoteUpsert(
     return { status: 'rejected', reason: 'deck_missing' };
   }
 
+  if (
+    !(NOTE_STATUSES as readonly string[]).includes(payload.status) ||
+    !(NOTE_SOURCES as readonly string[]).includes(payload.source)
+  ) {
+    return { status: 'rejected', reason: 'invalid_input' };
+  }
+
   const incoming = { updatedAt: payload.updated_at, deviceId: ctx.deviceId };
   if (existing && !incomingWins(incoming, lwwOf(existing))) {
     return { status: 'applied' };
@@ -612,6 +619,9 @@ export function handleNoteTagUpsert(
   payload: NoteTagPayload
 ): OpResult {
   const tag = normalizeTag(payload.tag);
+  if (tag === '') {
+    return { status: 'rejected', reason: 'invalid_input' };
+  }
   const noteRow = tx.select().from(note).where(eq(note.id, payload.note_id)).get();
   if (!noteRow || noteRow.deletedAt !== null) {
     return { status: 'applied' };
@@ -686,6 +696,9 @@ export function handleDeleteNoteTag(
   payload: DeleteNoteTagPayload
 ): OpResult {
   const tag = normalizeTag(payload.tag);
+  if (tag === '') {
+    return { status: 'rejected', reason: 'invalid_input' };
+  }
   const existing = tx
     .select()
     .from(noteTag)
