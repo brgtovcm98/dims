@@ -342,7 +342,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 ## 11. 서비스 워커 (M6)
 
 - `src/service-worker/index.ts`는 `$app/manifest`의 빌드 산출물·정적 자산 목록과 `$app/env`의 `version`으로 캐시 이름을 정한다(F 2절, A 2절). 캐시 이름은 `dims-shell-<version>`이고 `src/service-worker/tsconfig.json`은 `$app/tsconfig/service-worker`를 확장한다. SvelteKit이 모듈 워커로 자동 등록한다.
-- 설치: `$app/manifest`의 `immutable` 빌드 산출물, `assets` 정적 자산(글꼴·아이콘·웹 매니페스트 포함), `(local)` 껍데기 HTML(`/` 응답)을 미리 캐시한다.
+- 설치: `$app/manifest`의 `immutable` 빌드 산출물, `assets` 정적 자산(글꼴·아이콘·웹 매니페스트 포함), `(local)` 껍데기 HTML(`/` 응답)을 미리 캐시한다. 중첩 `(local)` 경로(`/notes/new`, `/study/[deckId]` 등)에서도 같은 껍데기 HTML이 동작하도록 `vite.config.ts`의 `sveltekit({ paths: { relative: false } })`로 빌드 산출물 경로를 루트 기준(`/_app/...`)으로 만든다.
 - 요청 처리(GET만 처리하고 그 밖의 메서드는 그대로 둔다):
   - 탐색 요청 중 `(local)` 주소(`/`, `/study/*`, `/notes/*`, `/note-types/*`, `/settings`) → 캐시한 껍데기 HTML(네트워크 우선 없이 캐시 우선). 오프라인에서도 열린다.
   - `(online)` 주소(`/import`)·`/login` → 네트워크. 실패하면 같은 캐시 껍데기를 돌려주어 클라이언트가 `C7`을 그린다.
