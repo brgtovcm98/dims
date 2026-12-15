@@ -53,7 +53,6 @@
   import Icon from '../components/Icon.svelte';
   import CardView from '../components/CardView.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
-  import NoteDeleteConfirmDialog from './ConfirmDialog.svelte';
 
   let {
     noteId = null,
@@ -1611,12 +1610,12 @@
   {/if}
 </section>
 
-<NoteDeleteConfirmDialog
+<ConfirmDialog
   open={confirmOpen}
   title="노트를 삭제할까요?"
-  message="이 노트와 카드, 태그를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다."
+  description="이 노트와 카드, 태그를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다."
   confirmLabel="노트 삭제"
-  danger
+  tone="danger"
   onconfirm={deleteNote}
   oncancel={() => (confirmOpen = false)}
 />
