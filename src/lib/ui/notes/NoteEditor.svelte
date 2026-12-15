@@ -58,12 +58,14 @@
   let {
     noteId = null,
     mode = 'page',
+    sheet = false,
     onSaved,
     onDeleted,
     onClose
   }: {
     noteId?: string | null;
-    mode?: 'page' | 'panel';
+    mode?: 'page' | 'panel' | 'study';
+    sheet?: boolean;
     onSaved?: (id: string) => void;
     onDeleted?: () => void;
     onClose?: () => void;
@@ -123,6 +125,8 @@
   let fieldMediaUrls: string[] = [];
   let previewTimer: ReturnType<typeof setTimeout> | undefined;
   let previewSeq = 0;
+  let studyDialogEl = $state<HTMLElement>();
+  let previousFocus: HTMLElement | null = null;
 
   // D11 apply-new-version dialog state
   let applyOpen = $state(false);
@@ -134,6 +138,9 @@
 
   let suggestions = $derived(tagSuggestions(allTags, tagInput));
   let deckLabelValue = $derived(deckLabel(decks.find((deck) => deck.id === deckId)) ?? '');
+  let selectedTypeName = $derived(
+    types.find((type) => type.id === selectedTypeId)?.name ?? selectedTypeId
+  );
   let cardSummary = $derived.by(() => {
     if (cards.length === 0) return '예정 없음';
     const finite = cards
@@ -195,13 +202,73 @@
   });
 
   onMount(() => {
+    if (mode === 'study') {
+      previousFocus =
+        typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    }
     void loadAll();
   });
 
   onDestroy(() => {
+    if (mode === 'study') {
+      const previous = previousFocus;
+      previousFocus = null;
+      if (previous && typeof previous.focus === 'function') {
+        queueMicrotask(() => {
+          if (typeof document === 'undefined' || document.contains(previous)) previous.focus();
+        });
+      }
+    }
     if (previewTimer) clearTimeout(previewTimer);
     revokeFieldMediaUrls();
   });
+
+  function focusableStudyElements(): HTMLElement[] {
+    if (!studyDialogEl) return [];
+    return [
+      ...studyDialogEl.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      )
+    ].filter(
+      (element) =>
+        !(element as HTMLButtonElement).disabled &&
+        element.getAttribute('aria-hidden') !== 'true' &&
+        element.getAttribute('tabindex') !== '-1' &&
+        !element.closest('[inert]')
+    );
+  }
+
+  function handleStudyKeydown(event: KeyboardEvent): void {
+    if (mode !== 'study') return;
+    if (leaveOpen || confirmOpen || applyOpen) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      requestClose();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const list = focusableStudyElements();
+    if (list.length === 0) {
+      event.preventDefault();
+      studyDialogEl?.focus();
+      return;
+    }
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    const first = list[0];
+    const last = list[list.length - 1];
+    if (!studyDialogEl || !active || !studyDialogEl.contains(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+      return;
+    }
+    if (event.shiftKey && active === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
 
   async function loadAll() {
     loading = true;
@@ -255,6 +322,15 @@
       error = cause instanceof Error ? cause.message : '노트를 불러오지 못했습니다.';
     } finally {
       loading = false;
+      if (mode === 'study') {
+        void tick().then(() => {
+          const initial =
+            studyDialogEl?.querySelector<HTMLElement>(
+              'textarea, input:not([type="file"]), select'
+            ) ?? studyDialogEl?.querySelector<HTMLElement>('button');
+          initial?.focus();
+        });
+      }
     }
   }
 
@@ -651,6 +727,7 @@
       error = '노트 유형과 덱을 먼저 선택하세요.';
       return;
     }
+    if (mode === 'study') await refreshPreview();
 
     if (original && loadedVersionId !== original.version_id) {
       // D11: the editor was switched to the newer definition; confirm apply
@@ -713,6 +790,12 @@
         sourceRef: original?.source_ref ?? null
       });
       dirty = false;
+      if (mode === 'study') {
+        saving = false;
+        onSaved?.(id);
+        onClose?.();
+        return;
+      }
       notice = noteId ? '저장했습니다.' : '저장했습니다. 다음 노트를 입력하세요.';
       onSaved?.(id);
 
@@ -770,14 +853,79 @@
   }
 </script>
 
+{#if mode === 'study'}
+  <div class="study-backdrop" aria-hidden="true"></div>
+{/if}
+<svelte:window onkeydown={handleStudyKeydown} />
+
 <section
   class="editor"
   class:panel={mode === 'panel'}
+  class:study={mode === 'study'}
+  class:sheet={mode === 'study' && sheet}
   class:mobile-preview={mobileTab === 'preview'}
   class:panel-preview={mode === 'panel' && mobileTab === 'preview'}
+  class:study-preview={mode === 'study' && mobileTab === 'preview'}
+  role={mode === 'study' ? 'dialog' : undefined}
+  aria-modal={mode === 'study' ? 'true' : undefined}
+  aria-labelledby={mode === 'study' ? 'study-editor-title' : undefined}
+  bind:this={studyDialogEl}
 >
   <header class="editor-header">
-    {#if mode === 'panel'}
+    {#if mode === 'study'}
+      {#if sheet}
+        <div class="study-sheet-head">
+          <button type="button" class="study-head-cancel" onclick={requestClose} disabled={saving}>
+            취소
+          </button>
+          <h1 id="study-editor-title">노트 편집</h1>
+          <button
+            type="button"
+            class="btn primary study-head-save"
+            onclick={save}
+            disabled={saving}
+          >
+            {saving ? '저장 중…' : '저장'}
+          </button>
+        </div>
+      {:else}
+        <div class="study-head-row">
+          <div class="study-title-group">
+            <h1 id="study-editor-title">노트 편집</h1>
+            <span class="study-shortcut-chip">단축키 E</span>
+          </div>
+          <div class="study-tabs" role="tablist" aria-label="편집/미리보기 전환">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileTab === 'edit'}
+              class:active={mobileTab === 'edit'}
+              onclick={() => (mobileTab = 'edit')}
+            >
+              편집
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileTab === 'preview'}
+              class:active={mobileTab === 'preview'}
+              onclick={() => (mobileTab = 'preview')}
+            >
+              미리보기
+            </button>
+          </div>
+          <button
+            type="button"
+            class="icon-close"
+            aria-label="편집 닫기"
+            title="닫기"
+            onclick={requestClose}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      {/if}
+    {:else if mode === 'panel'}
       <div class="panel-head-row">
         <div class="title-group">
           <div class="title-row">
@@ -858,7 +1006,36 @@
   {:else if error && !definition}
     <AlertBanner tone="alert">{error}</AlertBanner>
   {:else}
-    {#if mode !== 'panel'}
+    {#if mode === 'study' && sheet}
+      <div class="study-mobile-tabs" role="tablist" aria-label="편집/미리보기 전환">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'edit'}
+          class:active={mobileTab === 'edit'}
+          onclick={() => (mobileTab = 'edit')}
+        >
+          편집
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'preview'}
+          class:active={mobileTab === 'preview'}
+          onclick={() => (mobileTab = 'preview')}
+        >
+          미리보기
+        </button>
+      </div>
+    {/if}
+    {#if mode === 'study' && definition}
+      <div class="study-info-row">
+        <span>유형: {selectedTypeName} (고정)</span>
+        <span>덱: {deckLabelValue}</span>
+      </div>
+    {/if}
+
+    {#if mode !== 'panel' && mode !== 'study'}
       <div class="mobile-tabs" role="tablist" aria-label="편집/미리보기 전환">
         <button
           type="button"
@@ -882,97 +1059,109 @@
     {/if}
 
     <div class="editor-body">
-      <div class="editor-pane">
-        <div class="form-grid">
-          <div class="field-select deck-field">
-            <label for="note-deck">
-              <span class="label-desktop">덱</span>
-              <span class="label-mobile">대상 덱</span>
-            </label>
-            <select id="note-deck" bind:value={deckId} onchange={() => (dirty = true)}>
-              {#each decks as deck (deck.id)}
-                <option value={deck.id}>{deckLabel(deck)}</option>
-              {/each}
-            </select>
-          </div>
-
-          <div class="field-select type-field">
-            <div class="label-row">
-              <label for="note-type">노트 유형</label>
-              <a class="type-manage" href={resolve('/(local)/note-types')}>노트 유형 관리</a>
-            </div>
-            <div class="type-select-wrap">
-              <select
-                id="note-type"
-                value={selectedTypeId}
-                onchange={onTypeChange}
-                disabled={Boolean(noteId)}
-              >
-                {#each types.filter((type) => type.archived_at === null || type.id === selectedTypeId) as type (type.id)}
-                  <option value={type.id}>{type.name}</option>
+      <div class="editor-pane" inert={mode === 'study' && mobileTab === 'preview'}>
+        {#if mode !== 'study'}
+          <div class="form-grid">
+            <div class="field-select deck-field">
+              <label for="note-deck">
+                <span class="label-desktop">덱</span>
+                <span class="label-mobile">대상 덱</span>
+              </label>
+              <select id="note-deck" bind:value={deckId} onchange={() => (dirty = true)}>
+                {#each decks as deck (deck.id)}
+                  <option value={deck.id}>{deckLabel(deck)}</option>
                 {/each}
               </select>
-              {#if noteId}
-                <span class="lock-icon" aria-hidden="true"><Icon name="lock" /></span>
-              {/if}
+            </div>
+
+            <div class="field-select type-field">
+              <div class="label-row">
+                <label for="note-type">노트 유형</label>
+                <a class="type-manage" href={resolve('/(local)/note-types')}>노트 유형 관리</a>
+              </div>
+              <div class="type-select-wrap">
+                <select
+                  id="note-type"
+                  value={selectedTypeId}
+                  onchange={onTypeChange}
+                  disabled={Boolean(noteId)}
+                >
+                  {#each types.filter((type) => type.archived_at === null || type.id === selectedTypeId) as type (type.id)}
+                    <option value={type.id}>{type.name}</option>
+                  {/each}
+                </select>
+                {#if noteId}
+                  <span class="lock-icon" aria-hidden="true"><Icon name="lock" /></span>
+                {/if}
+              </div>
             </div>
           </div>
-        </div>
+        {/if}
 
         {#if definition}
           <div class="field-box">
-            <div class="format-toolbar" role="toolbar" aria-label="서식과 첨부">
-              <button
-                type="button"
-                class="tb-btn bold"
-                aria-label="굵게"
-                title="굵게 (**텍스트**)"
-                onmousedown={(event) => event.preventDefault()}
-                onclick={() => insertMarkdownFormat('bold')}
-              >
-                B
-              </button>
-              <button
-                type="button"
-                class="tb-btn italic"
-                aria-label="기울임"
-                title="기울임 (*텍스트*)"
-                onmousedown={(event) => event.preventDefault()}
-                onclick={() => insertMarkdownFormat('italic')}
-              >
-                I
-              </button>
-              <button
-                type="button"
-                class="tb-btn code"
-                aria-label="코드"
-                title="코드 (`텍스트`)"
-                onmousedown={(event) => event.preventDefault()}
-                onclick={() => insertMarkdownFormat('code')}
-              >
-                &lt;/&gt;
-              </button>
-              <span class="tb-divider" aria-hidden="true"></span>
-              <button type="button" class="tb-btn labeled" onclick={() => openMediaPicker('image')}>
-                <Icon name="image" />
-                <span>이미지</span>
-              </button>
-              <button type="button" class="tb-btn labeled" onclick={() => openMediaPicker('audio')}>
-                <Icon name="audio" />
-                <span>오디오</span>
-              </button>
-              {#if selectedTypeId === 'cloze'}
+            {#if mode !== 'study'}
+              <div class="format-toolbar" role="toolbar" aria-label="서식과 첨부">
                 <button
                   type="button"
-                  class="cloze-btn"
+                  class="tb-btn bold"
+                  aria-label="굵게"
+                  title="굵게 (**텍스트**)"
                   onmousedown={(event) => event.preventDefault()}
-                  onclick={() => insertCloze(activeMarkdownFieldId())}
+                  onclick={() => insertMarkdownFormat('bold')}
                 >
-                  <span aria-hidden="true">[…]</span> 클로즈
+                  B
                 </button>
-              {/if}
-              <span class="tb-kind">Markdown</span>
-            </div>
+                <button
+                  type="button"
+                  class="tb-btn italic"
+                  aria-label="기울임"
+                  title="기울임 (*텍스트*)"
+                  onmousedown={(event) => event.preventDefault()}
+                  onclick={() => insertMarkdownFormat('italic')}
+                >
+                  I
+                </button>
+                <button
+                  type="button"
+                  class="tb-btn code"
+                  aria-label="코드"
+                  title="코드 (`텍스트`)"
+                  onmousedown={(event) => event.preventDefault()}
+                  onclick={() => insertMarkdownFormat('code')}
+                >
+                  &lt;/&gt;
+                </button>
+                <span class="tb-divider" aria-hidden="true"></span>
+                <button
+                  type="button"
+                  class="tb-btn labeled"
+                  onclick={() => openMediaPicker('image')}
+                >
+                  <Icon name="image" />
+                  <span>이미지</span>
+                </button>
+                <button
+                  type="button"
+                  class="tb-btn labeled"
+                  onclick={() => openMediaPicker('audio')}
+                >
+                  <Icon name="audio" />
+                  <span>오디오</span>
+                </button>
+                {#if selectedTypeId === 'cloze'}
+                  <button
+                    type="button"
+                    class="cloze-btn"
+                    onmousedown={(event) => event.preventDefault()}
+                    onclick={() => insertCloze(activeMarkdownFieldId())}
+                  >
+                    <span aria-hidden="true">[…]</span> 클로즈
+                  </button>
+                {/if}
+                <span class="tb-kind">Markdown</span>
+              </div>
+            {/if}
 
             <div class="fields">
               {#each definition.fields as field (field.id)}
@@ -1070,7 +1259,9 @@
                 id="note-tags"
                 bind:value={tagInput}
                 onkeydown={onTagKeydown}
-                placeholder="태그 입력 후 Enter (예: 영어::구동사)"
+                placeholder={mode === 'study'
+                  ? '+ 태그 추가'
+                  : '태그 입력 후 Enter (예: 영어::구동사)'}
                 list="tag-suggestions"
               />
               <datalist id="tag-suggestions">
@@ -1081,11 +1272,27 @@
             </div>
           </div>
 
-          <div class="mobile-tools">
-            <button type="button" class="mobile-media-button" onclick={() => openMediaPicker()}>
-              미디어 첨부
-            </button>
-          </div>
+          {#if mode === 'study'}
+            <div class="study-media-row">
+              <button
+                type="button"
+                class="study-media-button"
+                onclick={() => openMediaPicker()}
+                disabled={saving}
+              >
+                미디어 첨부 (≤20MB)
+              </button>
+              <span class="study-card-summary">
+                연결된 카드 {cards.length}장 · {cardSummary}
+              </span>
+            </div>
+          {:else}
+            <div class="mobile-tools">
+              <button type="button" class="mobile-media-button" onclick={() => openMediaPicker()}>
+                미디어 첨부
+              </button>
+            </div>
+          {/if}
 
           {#if !original}
             <p class="persist-note">저장 후에도 덱, 노트 유형, 태그는 유지됩니다.</p>
@@ -1126,46 +1333,52 @@
             </div>
           {/if}
 
-          <div class="left-footer">
-            {#if original}
-              <button
-                type="button"
-                class="delete-link"
-                onclick={() => (confirmOpen = true)}
-                disabled={saving || !deleteReady}
-                title={deleteReady ? undefined : '삭제 동작 연결 대기 중'}
-              >
-                <Icon name="trash" /> 노트 삭제
-              </button>
-            {/if}
-            {#if mode === 'panel' && original}
-              <span class="card-status-chip">
-                <span>연결된 카드 {cards.length}장</span>
-                <span class="state-dot {cardSummaryDot}" aria-hidden="true"></span>
-                <span>{cardSummary}</span>
-              </span>
-            {/if}
-            <div class="version-slot">
-              {#if showApplyButton}
-                <span class="version-notice">새 버전이 있습니다.</span>
+          {#if mode !== 'study'}
+            <div class="left-footer">
+              {#if original}
                 <button
                   type="button"
-                  class="btn secondary apply-btn"
-                  onclick={startVersionApply}
-                  disabled={saving}
+                  class="delete-link"
+                  onclick={() => (confirmOpen = true)}
+                  disabled={saving || !deleteReady}
+                  title={deleteReady ? undefined : '삭제 동작 연결 대기 중'}
                 >
-                  새 버전 적용
+                  <Icon name="trash" /> 노트 삭제
                 </button>
-              {:else if currentVersion && currentVersion !== loadedVersionId && !original}
-                <span class="version-notice">현재 버전 {currentVersion}</span>
               {/if}
+              {#if mode === 'panel' && original}
+                <span class="card-status-chip">
+                  <span>연결된 카드 {cards.length}장</span>
+                  <span class="state-dot {cardSummaryDot}" aria-hidden="true"></span>
+                  <span>{cardSummary}</span>
+                </span>
+              {/if}
+              <div class="version-slot">
+                {#if showApplyButton}
+                  <span class="version-notice">새 버전이 있습니다.</span>
+                  <button
+                    type="button"
+                    class="btn secondary apply-btn"
+                    onclick={startVersionApply}
+                    disabled={saving}
+                  >
+                    새 버전 적용
+                  </button>
+                {:else if currentVersion && currentVersion !== loadedVersionId && !original}
+                  <span class="version-notice">현재 버전 {currentVersion}</span>
+                {/if}
+              </div>
             </div>
-          </div>
+          {/if}
         {/if}
       </div>
 
       {#if definition}
-        <section class="preview-pane" aria-label="카드 미리보기">
+        <section
+          class="preview-pane"
+          aria-label="카드 미리보기"
+          inert={mode === 'study' && mobileTab !== 'preview'}
+        >
           <div class="preview-panel">
             <div class="panel-head">
               <span class="panel-title"><Icon name="eye" /> 카드 미리보기</span>
@@ -1221,57 +1434,59 @@
             {/if}
           </div>
 
-          <section
-            class="generated-panel"
-            class:status-panel={Boolean(original)}
-            aria-label={original ? '카드 상태' : '생성될 카드'}
-          >
-            <div class="panel-head">
-              <span class="panel-title">{original ? '카드 상태' : '생성될 카드'}</span>
-              <span class="panel-count">{previewCards.length}장</span>
-            </div>
-            {#if previewCards.length === 0}
-              <p class="empty">생성될 카드가 없습니다.</p>
-            {:else}
-              <table class="generated-table">
-                <thead class="visually-hidden">
-                  <tr>
-                    <th>카드</th>
-                    <th>방향</th>
-                    <th>상태</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each previewCards as card, index (card.key)}
-                    {@const existing = cards.find((row) => row.id === card.key)}
-                    <tr class:active={activePreview === index}>
-                      <td class="gc-name">카드 {index + 1}</td>
-                      <td class="gc-dir">{card.direction}</td>
-                      <td class="gc-state">
-                        {#if original && existing}
-                          <span
-                            class="state-dot"
-                            class:learning={existing.state === 1 || existing.state === 3}
-                            class:review={existing.state === 2}
-                          ></span>
-                          <span>{cardStateLabel(existing.state)}</span>
-                          <span class="gc-due">
-                            {formatDue(existing.due_at, Date.now(), settings?.timezone ?? 'UTC')}
-                          </span>
-                        {:else}
-                          <span class="state-dot new"></span>
-                          <span>신규</span>
-                        {/if}
-                      </td>
+          {#if mode !== 'study'}
+            <section
+              class="generated-panel"
+              class:status-panel={Boolean(original)}
+              aria-label={original ? '카드 상태' : '생성될 카드'}
+            >
+              <div class="panel-head">
+                <span class="panel-title">{original ? '카드 상태' : '생성될 카드'}</span>
+                <span class="panel-count">{previewCards.length}장</span>
+              </div>
+              {#if previewCards.length === 0}
+                <p class="empty">생성될 카드가 없습니다.</p>
+              {:else}
+                <table class="generated-table">
+                  <thead class="visually-hidden">
+                    <tr>
+                      <th>카드</th>
+                      <th>방향</th>
+                      <th>상태</th>
                     </tr>
-                  {/each}
-                </tbody>
-              </table>
-            {/if}
-            {#if isCustomType}
-              <p class="generated-note">* 필수 입력 · 값이 없는 선택 필드는 숨겨집니다.</p>
-            {/if}
-          </section>
+                  </thead>
+                  <tbody>
+                    {#each previewCards as card, index (card.key)}
+                      {@const existing = cards.find((row) => row.id === card.key)}
+                      <tr class:active={activePreview === index}>
+                        <td class="gc-name">카드 {index + 1}</td>
+                        <td class="gc-dir">{card.direction}</td>
+                        <td class="gc-state">
+                          {#if original && existing}
+                            <span
+                              class="state-dot"
+                              class:learning={existing.state === 1 || existing.state === 3}
+                              class:review={existing.state === 2}
+                            ></span>
+                            <span>{cardStateLabel(existing.state)}</span>
+                            <span class="gc-due">
+                              {formatDue(existing.due_at, Date.now(), settings?.timezone ?? 'UTC')}
+                            </span>
+                          {:else}
+                            <span class="state-dot new"></span>
+                            <span>신규</span>
+                          {/if}
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              {/if}
+              {#if isCustomType}
+                <p class="generated-note">* 필수 입력 · 값이 없는 선택 필드는 숨겨집니다.</p>
+              {/if}
+            </section>
+          {/if}
         </section>
       {/if}
     </div>
@@ -1289,6 +1504,21 @@
           {/if}
           {saving ? '저장 중…' : saveLabel}
         </button>
+      </footer>
+    {:else if mode === 'study'}
+      <footer class="study-footer">
+        <p class="study-footer-note">닫으면 현재 카드를 다시 렌더링합니다.</p>
+        {#if !sheet}
+          <div class="study-footer-actions">
+            <button type="button" class="btn secondary" onclick={requestClose} disabled={saving}>
+              취소
+            </button>
+            <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
+              {#if saving}<span class="spinner" aria-hidden="true"></span>{/if}
+              {saving ? '저장 중…' : '저장 후 돌아가기'}
+            </button>
+          </div>
+        {/if}
       </footer>
     {/if}
   {/if}
@@ -2699,5 +2929,410 @@
     .apply-stat-value {
       font-size: var(--dims-text-md);
     }
+  }
+
+  .study-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgb(11 11 12 / 48%);
+  }
+
+  .editor.study {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 61;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: min(440px, 100vw);
+    max-width: 100%;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 24px 24px 0;
+    overflow-y: auto;
+    border-left: 1px solid var(--dims-line);
+    border-radius: 0;
+    background: var(--dims-paper);
+    color: var(--dims-body);
+    box-shadow: -8px 0 24px rgb(20 20 20 / 12%);
+  }
+
+  .editor.study .editor-header {
+    padding: 0;
+    border-bottom: 0;
+    align-items: center;
+  }
+
+  .study-head-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .study-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .editor.study h1 {
+    margin: 0;
+    font-size: var(--dims-text-lg);
+    line-height: 1.3;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .study-shortcut-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--dims-soft);
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .study-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
+    flex: 0 0 auto;
+  }
+
+  .study-tabs button,
+  .study-mobile-tabs button {
+    min-height: 31px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font: inherit;
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .study-tabs button.active,
+  .study-mobile-tabs button.active {
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+  }
+
+  .study-info-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    min-height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-tint);
+    color: var(--dims-body);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  .study-info-row span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .study-info-row span:last-child {
+    text-align: right;
+  }
+
+  .editor.study .editor-body {
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1 1 auto;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .editor.study .editor-pane {
+    gap: 16px;
+  }
+
+  .editor.study .field-box {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .editor.study .fields {
+    gap: 14px;
+  }
+
+  .editor.study .field {
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .editor.study .field + .field {
+    border-top: 0;
+  }
+
+  .editor.study .field:focus-within {
+    background: transparent;
+  }
+
+  .editor.study .field.compact {
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: start;
+    min-height: 0;
+    padding: 0;
+    gap: 8px;
+  }
+
+  .editor.study .field-label {
+    color: var(--dims-ink);
+    font-size: var(--dims-text-xs);
+    font-weight: 700;
+  }
+
+  .editor.study textarea {
+    min-height: 46px;
+    padding: 10px 12px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  .editor.study .field.block textarea {
+    min-height: 46px;
+  }
+
+  .editor.study .field.compact textarea {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+
+  .editor.study .tags {
+    gap: 6px;
+  }
+
+  .editor.study .tag-box {
+    min-height: 40px;
+    padding: 4px 8px;
+    gap: 4px;
+  }
+
+  .editor.study .chip {
+    min-height: 24px;
+    font-size: var(--dims-text-xs);
+  }
+
+  .editor.study .tag-box input {
+    min-height: 28px;
+    font-size: var(--dims-text-xs);
+  }
+
+  .study-media-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .study-media-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font: inherit;
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .study-media-button:hover:not(:disabled) {
+    background: var(--dims-soft);
+  }
+
+  .study-media-button:disabled {
+    opacity: 0.5;
+  }
+
+  .study-card-summary {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    white-space: nowrap;
+  }
+
+  .editor.study .preview-panel {
+    padding: 16px;
+    background: var(--dims-tint);
+  }
+
+  .editor.study .preview-card {
+    min-height: 300px;
+    padding: 16px;
+  }
+
+  .editor.study.study-preview .editor-pane {
+    display: none;
+  }
+
+  .editor.study:not(.study-preview) .preview-pane {
+    display: none;
+  }
+
+  .editor.study .messages {
+    gap: 8px;
+  }
+
+  .study-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 0 20px;
+    border-top: 1px solid var(--dims-line);
+    background: var(--dims-paper);
+  }
+
+  .study-footer-note {
+    margin: 0;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+  }
+
+  .study-footer-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .editor.study.sheet {
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: 100%;
+    gap: 0;
+    padding: 0;
+    border-left: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .editor.study.sheet .editor-header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    border-bottom: 1px solid var(--dims-line);
+    background: var(--dims-paper);
+  }
+
+  .study-sheet-head {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .study-sheet-head h1 {
+    margin: 0;
+    font-size: var(--dims-text-md);
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .study-head-cancel {
+    justify-self: start;
+    min-height: 36px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font: inherit;
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .study-head-cancel:disabled {
+    opacity: 0.5;
+  }
+
+  .study-head-save {
+    justify-self: end;
+    min-height: 36px;
+    padding: 0 16px;
+    font-size: var(--dims-text-sm);
+  }
+
+  .study-mobile-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin: 12px 16px 0;
+    padding: 4px;
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
+  }
+
+  .study-mobile-tabs button {
+    min-height: 28px;
+  }
+
+  .editor.study.sheet .study-info-row {
+    margin: 12px 16px 0;
+  }
+
+  .editor.study.sheet .editor-body {
+    flex: 0 0 auto;
+    padding: 16px;
+  }
+
+  .editor.study.sheet .study-footer {
+    position: static;
+    padding: 0 16px calc(24px + env(safe-area-inset-bottom));
+    border-top: 0;
+    margin-top: 4px;
+  }
+
+  .editor.study.sheet .study-footer-note {
+    font-size: var(--dims-text-xs);
+  }
+
+  .editor.study.sheet .preview-pane {
+    padding: 0;
   }
 </style>

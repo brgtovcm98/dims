@@ -46,7 +46,15 @@ describe('study shortcuts', () => {
   it('ignores composition, dialogs and unrelated keys', () => {
     expect(resolveStudyKey({ key: ' ', isComposing: true }, base)).toBeNull();
     expect(resolveStudyKey({ key: ' ', altKey: true }, base)).toBeNull();
-    expect(resolveStudyKey({ key: ' ' }, { ...base, dialogOpen: true })).toBeNull();
+    for (const key of [' ', '1', 'e', '-', '=', '@']) {
+      expect(resolveStudyKey({ key }, { ...base, dialogOpen: true })).toBeNull();
+    }
+    expect(
+      resolveStudyKey(
+        { key: '1' },
+        { ...base, revealed: true, msSinceReveal: 500, dialogOpen: true }
+      )
+    ).toBeNull();
     expect(resolveStudyKey({ key: 'q' }, base)).toBeNull();
   });
 });
