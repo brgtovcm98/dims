@@ -160,17 +160,21 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
   });
 
   await test.step('P02 delete deck offline with D02 counts', async () => {
-    const deckRow = page.locator('li.deck-row').filter({ hasText: deckToDeleteName });
+    const deckRow = page.locator('tr.deck-row').filter({ hasText: deckToDeleteName });
     await expect(deckRow).toBeVisible();
     await deckRow.locator('summary').click();
     await deckRow.getByRole('button', { name: '덱 삭제', exact: true }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: '덱을 삭제할까요?' })).toBeVisible();
-    await expect(dialog).toContainText(`${deckToDeleteName} · 노트 2개 · 카드 3장`);
+    await expect(dialog).toContainText(deckToDeleteName);
+    await expect(dialog.locator('.stats')).toContainText('삭제할 노트');
+    await expect(dialog.locator('.stats')).toContainText('2개');
+    await expect(dialog.locator('.stats')).toContainText('삭제할 카드');
+    await expect(dialog.locator('.stats')).toContainText('3장');
     await dialog.getByRole('button', { name: '덱 삭제', exact: true }).click();
 
-    await expect(page.locator('li.deck-row').filter({ hasText: deckToDeleteName })).toHaveCount(0, {
+    await expect(page.locator('tr.deck-row').filter({ hasText: deckToDeleteName })).toHaveCount(0, {
       timeout: 20_000
     });
   });

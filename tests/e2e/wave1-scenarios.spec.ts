@@ -341,7 +341,7 @@ test('scenario 12: a review in one tab lowers the other tab count without reload
   await waitForHome(second);
   await waitForDeck(second, deckName);
 
-  const row = second.locator('li.deck-row').filter({ hasText: deckName });
+  const row = second.locator('tr.deck-row').filter({ hasText: deckName });
   const initial = Number((await row.locator('.count.new').innerText()).replace(/\D/g, ''));
   expect(initial).toBeGreaterThan(0);
 

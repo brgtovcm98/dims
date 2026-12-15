@@ -65,6 +65,9 @@
 
 <ConfirmDialog
   {open}
+  wide
+  showClose
+  closeLabel="닫기"
   title={deck ? '덱 수정' : '덱 만들기'}
   confirmLabel={deck ? '변경 사항 저장' : '덱 만들기'}
   busy={saving}
@@ -85,7 +88,15 @@
       <option value={groupName}></option>
     {/each}
   </datalist>
-  <TextField label="설명" labelSuffix="선택" bind:value={description} maxlength={200} />
+  <TextField
+    label="설명"
+    labelSuffix="선택"
+    bind:value={description}
+    placeholder="덱에 대한 설명을 입력하세요"
+    multiline
+    rows={3}
+    maxlength={200}
+  />
   {#if error}
     <p class="error" role="alert">{error}</p>
   {/if}

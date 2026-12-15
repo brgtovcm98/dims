@@ -28,6 +28,13 @@ export function formatPercent(value: number | null): string {
   return `${Math.round(value * 100)}%`;
 }
 
+export function formatStudyDate(timestamp: number, timeZone: string, compact = false): string {
+  const options: Intl.DateTimeFormatOptions = compact
+    ? { timeZone, month: 'long', day: 'numeric', weekday: 'long' }
+    : { timeZone, year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' };
+  return new Intl.DateTimeFormat('ko-KR', options).format(new Date(timestamp));
+}
+
 export function formatDateTime(timestamp: number | null): string {
   if (timestamp === null) return '—';
   return new Intl.DateTimeFormat('ko-KR', {

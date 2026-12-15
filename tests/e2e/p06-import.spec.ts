@@ -527,7 +527,7 @@ test('P06 entry path: P02 empty state shows the import link', async ({ context }
   });
 
   const page = await openWithSession(context, { path: '/' });
-  await expect(page.getByRole('heading', { name: '무엇을 공부할까요?' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '오늘의 학습' })).toBeVisible({
     timeout: 20_000
   });
   await expect(page.getByText('아직 만든 덱이 없습니다')).toBeVisible({ timeout: 20_000 });
