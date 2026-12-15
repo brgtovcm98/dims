@@ -428,32 +428,34 @@
         {#if preview?.error}
           <p class="preview-error">{preview.error}</p>
         {:else if preview}
-          <div class="preview-faces">
-            <div class="face">
-              <span class="face-label">앞면</span>
-              <div class="face-card">
-                <CardView
-                  html={preview.front}
-                  mode={preview.mode}
-                  face="front"
-                  css={preview.css}
-                  {online}
-                />
+          {#key `${selectedItem.id}:${preview.mode}`}
+            <div class="preview-faces">
+              <div class="face">
+                <span class="face-label">앞면</span>
+                <div class="face-card">
+                  <CardView
+                    html={preview.front}
+                    mode={preview.mode}
+                    face="front"
+                    css={preview.css}
+                    {online}
+                  />
+                </div>
+              </div>
+              <div class="face">
+                <span class="face-label">뒷면</span>
+                <div class="face-card">
+                  <CardView
+                    html={preview.back}
+                    mode={preview.mode}
+                    face="back"
+                    css={preview.css}
+                    {online}
+                  />
+                </div>
               </div>
             </div>
-            <div class="face">
-              <span class="face-label">뒷면</span>
-              <div class="face-card">
-                <CardView
-                  html={preview.back}
-                  mode={preview.mode}
-                  face="back"
-                  css={preview.css}
-                  {online}
-                />
-              </div>
-            </div>
-          </div>
+          {/key}
         {/if}
         {#if selectedItem.tags.length > 0}
           <div class="tag-row">

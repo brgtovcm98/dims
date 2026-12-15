@@ -4,6 +4,7 @@
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import { dialogFocus } from '../components/dialog-focus.js';
   import StatusPill from '../components/StatusPill.svelte';
   import TextField from '../components/TextField.svelte';
   import { MEDIA_CACHE_LIMIT_BYTES } from '#lib/client/index.js';
@@ -236,6 +237,14 @@
     } catch (cause) {
       app.toast(cause instanceof Error ? cause.message : '초기화 확인을 열지 못했습니다.');
     }
+  }
+
+  function initialResetFocus(dialog: HTMLElement): HTMLElement | null {
+    const buttons = [...dialog.querySelectorAll<HTMLButtonElement>('.reset-footer button')];
+    const cancel = buttons.find(
+      (button) => button.textContent?.trim() === '취소' && !button.disabled
+    );
+    return cancel ?? buttons.find((button) => !button.disabled) ?? dialog;
   }
 
   async function confirmLogout(): Promise<void> {
@@ -917,8 +926,11 @@
       tabindex="-1"
       aria-labelledby="reset-pending-title"
       aria-describedby="reset-pending-desc"
-      onkeydown={(event) => {
-        if (event.key === 'Escape' && !resetBusy && !resetSyncing) resetOpen = false;
+      use:dialogFocus={{
+        initialFocus: initialResetFocus,
+        onEscape: () => {
+          if (!resetBusy && !resetSyncing) resetOpen = false;
+        }
       }}
     >
       <StatusPill label="주의 · 미전송 데이터 있음" tone="danger" />

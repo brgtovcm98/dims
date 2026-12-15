@@ -235,7 +235,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 - `GroupMenu`는 그룹 ⋯ 메뉴를 여는 버튼(`aria-haspopup="menu"`, `aria-expanded`)과 `role="menu"` 목록을 그린다. 위아래 방향키·Home/End로 항목을 이동하고 Esc로 닫은 뒤 버튼으로 포커스를 돌린다. 항목은 그룹 학습(링크)과 그룹 이름 변경(D01)이다. 덱 ⋯ 메뉴는 기존 `details` 팝오버에 아이콘과 문구("덱 수정"·"덱 삭제")를 둔다.
 - 빈 상태는 `EmptyState`에 폴더 아이콘 배지를 붙여 "아직 만든 덱이 없습니다" 문구와 "덱 만들기"·"CSV 임포트" 버튼을 유지한다.
 - D01/D02는 넓은 `ConfirmDialog`(528px, 닫기 X 옵션·확인 버튼 아이콘 옵션)를 쓴다. `DeckDialog`의 설명은 여러 줄 입력이고, `DeckDeleteDialog`는 경로(그룹 / 덱)·통계 상자(삭제할 노트 개·삭제할 카드 장)·위험색 경고문을 보여 준다. 통계 값은 확인창을 열 때 로컬 사본의 활성 노트와 삭제되지 않은 카드에서 센 값이다.
-- C9 조건(밀린 복습 > 신규 한도 × 10)도 같은 계산에서 나온다.
+- C9 조건(밀린 복습 > 신규 한도 × 10)은 하루 복습 한도로 자르기 전 오늘 끝 이전이 `due_at`인 활성 복습 카드 수로 계산한다.
 
 ### 노트 목록 (P04)
 - 필터는 인덱스가 있는 조건(`deck_id`, `status`, `tag`)으로 먼저 줄이고, 나머지(텍스트, 카드 상태, 보류, 거머리)는 메모리에서 거른다.
@@ -252,7 +252,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 - 유형 버전의 `fields[]` 순서대로 입력란을 만든다. 필드 라벨은 기존 `field-<id>` id와 연결을 유지해 접근성 이름을 보존한다. 기본 유형의 Markdown 필드는 라벨 아래 여러 줄 `textarea`, 사용자 정의 유형은 라벨|값 압축 행(`textarea`)으로 표시하고 이미지·오디오 필드는 첨부 버튼과 미리보기를 둔다.
 - 서식 툴바는 활성 Markdown 필드의 선택 영역에 Markdown 기호를 감싸는 순수 함수(`editor.ts`)만 호출한다. 굵게 `**…**`, 기울임 `*…*`, 코드 `` `…` ``는 `marked`와 D 3절 정제가 허용하는 `<strong>`·`<em>`·`<code>`로 렌더되며 새 HTML 태그를 만들지 않는다. 이미지·오디오 버튼은 기존 첨부 흐름을 그대로 호출하고, `cloze` 유형은 툴바의 "[···] 클로즈" 버튼으로 선택 영역을 `{{cN::…}}`로 감싼다.
 - 미리보기는 입력이 멈춘 뒤 150ms 디바운스로 `CardView`를 다시 그린다. 템플릿이 여러 개면 이전/다음 대신 카드 전환으로 고르고, 미리보기 패널과 "생성될 카드" 표는 같은 `computeCards`/`renderFaces` 결과를 쓴다.
-- 미디어 첨부(`media/attach.ts`): 파일 선택 → 크기 확인(20MB, 미업로드 합계 200MB, B 6절) → `sha256` 계산 → `media_cache`에 Blob 저장(`uploaded = false`) → 커서 위치에 `![](/media/<sha256>)` 또는 `[sound:<sha256>]` 삽입. 이미지 EXIF 제거는 하지 않는다(AGENTS.md: 하려면 D 문서 규칙을 먼저 추가).
+- 미디어 첨부(`media/attach.ts`): 파일 선택 → 크기 확인(20MB, 미업로드 합계 200MB, B 6절) → `sha256` 계산 → `media_cache`에 Blob 저장(`uploaded = false`) → 커서 위치에 `![](/media/<sha256>)` 또는 `[sound:<sha256>]` 삽입. 이미 `uploaded = true`인 같은 `sha256`은 다시 `uploaded = false`로 되돌리지 않고 재사용하며 200MB 대기 한도에 넣지 않는다. 이미지 EXIF 제거는 하지 않는다(AGENTS.md: 하려면 D 문서 규칙을 먼저 추가).
 - 클로즈 삽입: 선택 영역을 `{{cN::…}}`로 감싼다. `N`은 텍스트에 있는 가장 큰 번호 + 1.
 - 중복 경고·필수 필드 누락·중첩 클로즈·0장 경고는 `AlertBanner`(경고/오류 톤)로 표시한다. 저장 전 `[notetype+checksum]` 인덱스로 같은 값을 본다. 저장은 막지 않는다.
 - 폰에서는 편집/미리보기 분할 탭으로 같은 상태를 전환한다(입력 DOM을 유지해 값이 보존된다). 헤더 버튼은 "저장" 하나로 줄인다.
@@ -266,7 +266,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 - 새 유형(`/note-types/new`): `buildBlankDefinition`의 기본 정의(앞면·뒷면, 기본 템플릿)를 초안으로 두고, 시작 방식 select는 지원되는 "직접 구성" 한 항목만 노출한다. 같은 필드 표/추가 대화상자를 쓰고, "첫 카드 템플릿"은 `core/render.renderFaces`로 만든 예시 앞·뒷면을 `CardView`로 그린다(미리보기 HTML도 `CardView` 정제 경로를 탄다). 저장 버튼 문구는 "유형 만들기"이며 성공 시 편집 화면으로 이동한다.
 - 저장 확인창: `core/notetype.diffVersions`와 이 유형을 쓰는 노트 수(`note` 표에서 `notetype`으로 셈)로 H P09의 내용을 채운다. `pendingSave`에 현재 버전 번호·다음 버전 번호·유형 이름을 넣어 "<유형> · vN → vN+1"과 통계 2칸(기존 노트 N개·vN 유지 / 적용 범위 새로 만드는 노트부터)을 먼저 보여 주고, 변경 요약 두 줄 뒤에 나머지 긴 상세(제외될 필드·템플릿, P05 적용 안내)를 `<details>`("자세히") 안에 둔다. 쓰는 노트가 없으면 확인창 없이 저장한다.
 - 카드 템플릿 탭(`BlockTemplateEditor`): 상단 툴바에서 템플릿 select(`aria-label="템플릿 선택"`), [+ 템플릿 추가], `details` ⋯ 메뉴(방향 이름 input·복제·위로/아래로·삭제)와 `role="group"` 블록/HTML/CSS 전환을 둔다. 블록 방식은 3열 그리드로 왼쪽 필드 목록(행마다 [앞면에 추가]·[뒷면에 추가] 버튼, 이미 배치된 면은 비활성), 가운데 앞면·뒷면 세로 배치(블록 행은 필드 이름·스타일 라벨과 ⋯ 메뉴: 위로/아래로 이동, 반대 면으로 옮기기, 글자 스타일 변경 하위 선택(제목·본문·보조), 블록 제거), 오른쪽 카드 미리보기(선택 템플릿 순번 `1 / N`, 앞/뒤 전환, `CardView`)로 구성한다. 드래그 핸들러와 HTML5 drag 이벤트는 두지 않는다. 이동 후에는 이동한 블록의 메뉴로 포커스를 돌리고 `aria-live`로 순서를 알린다. 기존 `block-templates.ts`의 순수 변이 함수와 검증·저장 규칙은 그대로 쓴다.
-- HTML/CSS 편집기(`HtmlCssEditor`): 3열 그리드로 왼쪽 필드·삽입(기존 `insertFieldReference` 커서 규칙, CSS 탭에서는 비활성)·문법 도움말, 가운데 코드 탭·줄 번호·[시작 코드로 되돌리기]·진단 패널, 오른쪽 `CardView` 앞/뒷면 미리보기로 나눈다. 진단 요약은 "문제 N · 경고 M"(N=오류 수, M=경고 수)이고 `analyzeTemplateCode`가 돌려준 메시지를 그대로 나열한다. 150ms 디바운스(분석·미리보기·줄 번호)와 `{@html}`을 쓰지 않는 `CardView` 정제 경로는 유지한다. 모바일은 편집/미리보기 분할 탭으로 같은 상태를 전환한다.
+- HTML/CSS 편집기(`HtmlCssEditor`): 3열 그리드로 왼쪽 필드·삽입(기존 `insertFieldReference` 커서 규칙, CSS 탭에서는 비활성)·문법 도움말, 가운데 코드 탭·줄 번호·[시작 코드로 되돌리기]·진단 패널, 오른쪽 `CardView` 앞/뒷면 미리보기로 나눈다. 진단 요약은 "오류 N · 경고 M"(N=오류 수, M=경고 수)이고 `analyzeTemplateCode`가 돌려준 한국어 메시지를 "앞면 HTML 1행 · 경고" 같은 `N행` 줄 표기와 함께 나열한다. 150ms 디바운스(분석·미리보기·줄 번호)와 `{@html}`을 쓰지 않는 `CardView` 정제 경로는 유지한다. 모바일은 편집/미리보기 분할 탭으로 같은 상태를 전환한다.
 - 블록 전환 확인창: `ConfirmDialog`의 `wide`·`chip`·`tone="danger"`로 제목 "블록 방식으로 전환할까요?", 통계 2칸(버릴 HTML 앞면·뒷면 줄 수, 블록으로 옮길 필드·블록 수), 삭제 범위와 CSS 유지 안내, [취소][블록 방식으로 전환]을 그린다. 새 버전 저장 확인창은 C11a 구현을 재사용한다.
 
 ### 설정 (P07)
@@ -299,6 +299,8 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 | C8 백업 경고 | `sync_state.last_backup_at`이 36시간보다 오래됨(M6) |
 | C9 신규 멈춤 | 홈 계산 결과(`homeState.limitWarning`). 레이아웃이 홈 경로에서 `AlertBanner inline`(중립 톤, 알림 아이콘)으로 C3 배너와 같은 묶음에 표시하고 우측 `학습 설정` 링크는 `/settings?tab=general`로 보낸다 |
 
+- 대화상자 공통 포커스: `components/ConfirmDialog.svelte`와 D05 경고 모달·`UpgradeRequiredModal`은 같은 공용 포커스 헬퍼를 쓴다. 열 때 초기 포커스, Tab/Shift+Tab 순환 가두기, Esc 처리(닫을 수 있는 창만), 닫거나 언마운트할 때 이전 포커스 복귀를 담당한다. `ConfirmDialog`는 `tone="danger"`일 때 취소 버튼(없으면 닫기 버튼)에 먼저 포커스를 두고, 일반 확인은 기존처럼 주 동작(확인) 버튼에 둔다. `notes/ConfirmDialog.svelte` 중복 구현은 두지 않는다.
+
 ## 10. 스타일·테마
 
 ### 토큰
@@ -323,7 +325,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 
 ### 테마 전환
 - `settings.theme`이 `system`이면 `matchMedia('(prefers-color-scheme: dark)')`를 따르고 바뀌면 즉시 반영한다. `light`·`dark`면 고정한다(B `settings`, G 1절).
-- `<html data-theme>`를 `+layout.svelte`에서 정한다. 첫 화면 깜박임을 막으려고 `app.html`의 작은 인라인 스크립트가 마지막 테마를 `localStorage`에서 읽어 먼저 적용한다. CSP `script-src 'self'`에서 이 스크립트가 SvelteKit `csp` 해시로 허용되는지 M1에서 확인한다(G 6절).
+- `<html data-theme>`를 `+layout.svelte`에서 정한다. 첫 화면 깜박임을 막으려고 `app.html`의 작은 인라인 스크립트가 마지막 테마를 `localStorage`에서 읽어 먼저 적용한다. CSP `script-src`에는 이 스크립트의 고정 `sha256` 해시를 둔다. SvelteKit `csp` 해시 모드는 앱·하이드레이션 인라인 스크립트의 해시를 페이지마다 추가하고, 테스트가 `app.html` 스크립트와 고정 해시가 일치하는지 확인한다(G 6절, I 2절).
 
 ### 글꼴
 - Figma 글자 스타일 기준: 한국어 Noto Sans KR, 일본어 카드 Noto Sans JP, 라틴 숫자·영문 Inter, 코드 JetBrains Mono.
@@ -369,5 +371,5 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 | 2 | 기기 ID가 바뀐 로그인(기기 폐기 등) 뒤의 미전송 아웃박스 | 로그인 응답의 `device_id`가 저장값과 다르면 자동으로 보내지 않고 `D12`에서 "새 기기로 보내기" 또는 "버리기". 폐기된 기기의 세션은 `403` | E 4절, F 6절, H 4절 |
 | 3 | Figma 변수 → `tokens.css` | `tokens.css` 하나에서만 정의하고 손으로 고치지 않음. 옮기는 방법은 M3 시작 때 G 1절에 적음 | G 1절 |
 | 4 | 클라이언트 동기화 단위 테스트 환경 | Vitest + IndexedDB 대체 구현. 구현 선택은 M2 시작 때 | A 8절 |
-| 5 | CSP `style-src`·`font-src` | `style-src 'self'`(SvelteKit 스타일 해시 포함), `font-src 'self'` | G 6절 |
+| 5 | CSP `style-src`·`font-src` | `style-src 'self' 'unsafe-inline'`(`app.html`·`BrandMark`·`HtmlCssEditor`의 `style` 속성과 Shadow DOM 정제 CSS `<style>` 대체 경로 때문, `script-src`는 엄격 유지), `font-src 'self'` | G 6절, I 2절 |
 | 6 | 정답 공개 직후 입력 무시 시간 | 300ms로 시작, 실제 기기 시험 후 확정 | H P03 |

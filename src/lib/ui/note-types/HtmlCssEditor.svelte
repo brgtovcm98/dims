@@ -533,17 +533,17 @@
       <section class="issues" aria-live="polite" aria-label="오류와 경고">
         <div class="issues-head">
           <h4>진단</h4>
-          <span class="issues-summary">문제 {errorCount} · 경고 {warningCount}</span>
+          <span class="issues-summary">오류 {errorCount} · 경고 {warningCount}</span>
         </div>
         {#if issues.length === 0}
-          <p class="small muted">문제가 없습니다.</p>
+          <p class="small muted">오류나 경고가 없습니다.</p>
         {:else}
           <ul>
             {#each issues as issue, index (`${issue.section}-${issue.code}-${issue.line}-${index}`)}
               <li class={issue.severity}>
                 <button type="button" class="issue-button" onclick={() => jumpToIssue(issue)}>
                   <span class="issue-location">
-                    {`${sectionLabels[issue.section]} ${issue.line}번째 줄 · ${
+                    {`${sectionLabels[issue.section]} ${issue.line}행 · ${
                       issue.severity === 'error' ? '오류' : '경고'
                     }`}
                   </span>
