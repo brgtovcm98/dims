@@ -4,7 +4,8 @@ import { getDb } from '#lib/server/db/index.js';
 import type { RequestHandler } from './$types';
 
 const handler = createDimsMcpHandler({
-  verifyToken: (request, bearerToken) => createBearerVerifier(getDb())(request, bearerToken)
+  verifyToken: (request, bearerToken) => createBearerVerifier(getDb())(request, bearerToken),
+  getDb
 });
 
 export const GET: RequestHandler = ({ request }) => handler(request);

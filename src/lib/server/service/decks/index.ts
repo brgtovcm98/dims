@@ -5,7 +5,7 @@
  * caller is online. Sync push uses `resolveDeckNameConflict` and stores the
  * returned ` (2)`, ` (3)`… name with `conflict_resolved`.
  */
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { uuidv7 } from '../../../core/ids/uuidv7.js';
 import { normalizeGroupName } from '../../../core/text/normalize.js';
 import type { DbExecutor } from '../../db/client.js';
@@ -13,6 +13,8 @@ import { deck } from '../../db/schema.js';
 import { nextServerSeq } from '../../db/seq.js';
 import type { ServiceContext } from '../context.js';
 import { DomainError } from '../errors.js';
+import { record as recordAudit } from '../audit/index.js';
+import { getQueue } from '../study/queue.js';
 
 export interface CreateDeckInput {
   id?: string;
@@ -133,7 +135,100 @@ export function create(ctx: ServiceContext, input: CreateDeckInput): DeckResult 
         description
       })
       .run();
+    if (ctx.actor === 'mcp') {
+      recordAudit(
+        tx,
+        { now: ctx.now, actor: 'mcp', tokenId: ctx.tokenId ?? null },
+        'mcp_create_deck',
+        [id],
+        'deck created'
+      );
+    }
   });
 
   return { id, groupName, name, description };
+}
+
+export interface DeckCounts {
+  new: number;
+  learning: number;
+  review: number;
+}
+
+export interface DeckWithCounts extends DeckResult {
+  counts: DeckCounts;
+}
+
+export interface GroupWithCounts {
+  name: string;
+  counts: DeckCounts;
+}
+
+export interface DecksListResult {
+  decks: DeckWithCounts[];
+  groups: GroupWithCounts[];
+  next_cursor: string | null;
+}
+
+function queueCounts(
+  ctx: ServiceContext,
+  target: { deckId: string } | { groupName: string }
+): DeckCounts {
+  const queue = getQueue(
+    { db: ctx.db, now: ctx.now, deviceId: ctx.deviceId ?? '', deviceSeq: 0 },
+    target
+  );
+  return {
+    new: queue.counts.new,
+    learning: queue.counts.learningToday + queue.counts.dayLearning,
+    review: queue.counts.reviews
+  };
+}
+
+export function listWithCounts(
+  ctx: ServiceContext,
+  query: { limit: number; cursor?: string }
+): DecksListResult {
+  const conditions = [isNull(deck.deletedAt)];
+  if (query.cursor !== undefined) conditions.push(gt(deck.id, query.cursor));
+  const rows = ctx.db
+    .select()
+    .from(deck)
+    .where(and(...conditions))
+    .orderBy(deck.id)
+    .limit(query.limit + 1)
+    .all();
+  const hasMore = rows.length > query.limit;
+  const page = hasMore ? rows.slice(0, query.limit) : rows;
+
+  const decks = page.map((row) => ({
+    id: row.id,
+    groupName: row.groupName,
+    name: row.name,
+    description: row.description,
+    counts: queueCounts(ctx, { deckId: row.id })
+  }));
+
+  const groupRows = ctx.db
+    .select({ groupName: deck.groupName })
+    .from(deck)
+    .where(isNull(deck.deletedAt))
+    .all();
+  const groupNames = [
+    ...new Set(
+      groupRows
+        .map((row) => row.groupName)
+        .filter((name): name is string => typeof name === 'string' && name.length > 0)
+    )
+  ].sort();
+  const groups = groupNames.map((name) => ({
+    name,
+    counts: queueCounts(ctx, { groupName: name })
+  }));
+
+  return {
+    decks,
+    groups,
+    next_cursor: hasMore && decks.length > 0 ? decks[decks.length - 1].id : null
+  };
 }
