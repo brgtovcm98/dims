@@ -1627,7 +1627,7 @@
     }
 
     .tabs button {
-      min-height: 35px;
+      min-height: var(--dims-field-h);
       padding-bottom: var(--dims-space-1);
       font-size: var(--dims-text-xs);
     }

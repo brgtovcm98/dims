@@ -640,6 +640,7 @@
   }
 
   .more-menu summary {
+    position: relative;
     list-style: none;
     display: grid;
     place-items: center;
@@ -648,6 +649,16 @@
     border-radius: var(--dims-radius-sm);
     color: var(--dims-ink-muted);
     cursor: pointer;
+  }
+
+  .more-menu summary::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, var(--dims-field-h));
+    height: max(100%, var(--dims-field-h));
+    transform: translate(-50%, -50%);
   }
 
   .more-menu summary::-webkit-details-marker {
