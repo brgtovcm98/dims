@@ -12,7 +12,11 @@ const mocks = vi.hoisted(() => ({
   },
   app: {
     init: vi.fn(),
-    status: { pending: 0, state: 'idle' },
+    status: {
+      pending: 0,
+      state: 'idle',
+      pullProgress: null as { notes: number; media: number } | null
+    },
     online: true
   },
   runtime: {
@@ -88,6 +92,15 @@ async function submitPassword(target: HTMLElement, value: string): Promise<void>
 beforeEach(() => {
   mocks.transport.login.mockReset();
   mocks.transport.logout.mockReset();
+  mocks.runtime.engine.request.mockReset();
+  mocks.runtime.engine.request.mockResolvedValue({
+    state: 'idle',
+    pulled: 0,
+    countMismatch: null,
+    errors: [],
+    skipped: false
+  });
+  mocks.app.status = { pending: 0, state: 'idle', pullProgress: null };
 });
 
 afterEach(async () => {
@@ -169,6 +182,9 @@ describe('P01 login screen state copy', () => {
 
     await waitFor(() => passwordInput(target).disabled);
     expect(passwordInput(target).placeholder).toBe('비밀번호 입력 잠김');
+    expect(
+      target.querySelector<HTMLButtonElement>('button[aria-label="비밀번호 보기"]')?.disabled
+    ).toBe(true);
     expect(submitButton(target).disabled).toBe(true);
     expect(submitButton(target).textContent?.trim()).toMatch(/^\d+분 뒤 다시 시도$/);
     expect(target.textContent).toContain(
@@ -180,6 +196,63 @@ describe('P01 login screen state copy', () => {
     instances.splice(instances.indexOf(instance), 1);
     expect(clearSpy).toHaveBeenCalled();
     clearSpy.mockRestore();
+  });
+
+  it('toggles password visibility while keeping the value and aria-pressed', async () => {
+    const { target } = mountLogin();
+    await flush();
+    const input = passwordInput(target);
+    input.value = 'secret-value';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+
+    const show = target.querySelector<HTMLButtonElement>('button[aria-label="비밀번호 보기"]');
+    if (!show) throw new Error('show password toggle missing');
+    expect(show.getAttribute('aria-pressed')).toBe('false');
+    expect(show.disabled).toBe(false);
+    show.click();
+    await flush();
+
+    const shown = target.querySelector<HTMLInputElement>('.field input');
+    expect(shown?.type).toBe('text');
+    expect(shown?.value).toBe('secret-value');
+    const hide = target.querySelector<HTMLButtonElement>('button[aria-label="비밀번호 숨기기"]');
+    if (!hide) throw new Error('hide password toggle missing');
+    expect(hide.getAttribute('aria-pressed')).toBe('true');
+    hide.click();
+    await flush();
+
+    const hidden = target.querySelector<HTMLInputElement>('.field input');
+    expect(hidden?.type).toBe('password');
+    expect(hidden?.value).toBe('secret-value');
+    expect(
+      target
+        .querySelector<HTMLButtonElement>('button[aria-label="비밀번호 보기"]')
+        ?.getAttribute('aria-pressed')
+    ).toBe('false');
+  });
+
+  it('shows initial sync progress with only the rows received so far', async () => {
+    mocks.app.status = {
+      pending: 0,
+      state: 'syncing',
+      pullProgress: { notes: 12, media: 3 }
+    };
+    mocks.transport.login.mockResolvedValue({
+      ok: true,
+      deviceId: 'device-1'
+    } satisfies LoginOutcome);
+    mocks.runtime.engine.request.mockImplementation(() => new Promise(() => {}));
+    const { target } = mountLogin();
+    await flush();
+    await submitPassword(target, 'dims-test-password');
+
+    await waitFor(() => (target.textContent ?? '').includes('로컬 사본을 준비하는 중…'));
+    expect(target.textContent).toContain('노트 12건 · 미디어 3개 동기화 중');
+    expect(target.textContent).toContain('완료되면 오프라인에서도 학습할 수 있습니다.');
+    const progress = target.querySelector('[role="progressbar"]');
+    expect(progress).not.toBeNull();
+    expect(progress?.getAttribute('aria-valuenow')).toBeNull();
   });
 
   it('restores the input and button after the lock release time passes', async () => {

@@ -22,6 +22,7 @@ function fakeEngine() {
         clockSkewMs: 0,
         clockSkewWarning: false,
         countMismatch: null,
+        pullProgress: null,
         errors: [],
         lastSyncedAt: null,
         ...status
