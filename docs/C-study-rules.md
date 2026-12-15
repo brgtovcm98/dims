@@ -27,14 +27,14 @@
 | 설정 | 기본값 | 근거 |
 |---|---|---|
 | desired_retention | 0.90 (보통) | FSRS 내부 값. UI에서는 복습 빈도 3단계(가끔 0.85 · 보통 0.90 · 자주 0.94)로 선택 |
-| learning_steps | `1m 10m` | FSRS에서는 하루 안에 끝나는 짧은 단계 권장 |
-| relearning_steps | `10m` | |
-| maximum_interval | 36500일 | |
+| learning_steps | `1m 10m` | FSRS에서는 하루 안에 끝나는 짧은 단계 권장. 비어 있으면 저장할 수 없다 |
+| relearning_steps | `10m` | 비어 있으면 저장할 수 없다 |
+| maximum_interval | 36500일 | 1 이상 정수(상한 없음) |
 | enable_fuzz | true | 같은 날 몰림 방지 |
-| new_per_day | 20 | 일일 신규 카드 상한 |
+| new_per_day | 20 | 일일 신규 카드 상한. 0 이상 정수(상한 없음). `reviews_per_day`도 같다 |
 | reviews_per_day | 200 | 일일 복습 카드 상한 |
 | bury_siblings | true | 형제 카드 자동 매장 (단일 on/off) |
-| leech_threshold | 8 | 실패 누적 임계값 ([Anki 거머리](https://docs.ankiweb.net/leeches.html)) |
+| leech_threshold | 8 | 1 이상 정수. 실패 누적 임계값 ([Anki 거머리](https://docs.ankiweb.net/leeches.html)) |
 | leech_action | `tag_and_suspend` | 노트에 `leech` 태그 + 카드 보류 (`tag_only` 선택 가능) |
 
 설정 화면은 복습 빈도(가끔·보통·자주)를 학습 설정의 가장 위에 두고, 학습 단계에 1일 이상을 넣으면 경고한다.
