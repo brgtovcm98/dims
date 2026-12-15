@@ -162,6 +162,37 @@ describe('review planning', () => {
     ).toThrow('undo limit');
   });
 
+  it('suspends and emits leech ops when lapses reach the threshold (test 3)', () => {
+    const plan = planReview({
+      card: card('card-a', { lapses: 7 }),
+      siblings: [],
+      rating: Rating.Again,
+      now: NOW,
+      durationMs: 1_500,
+      settings,
+      nextDayStart: NEXT_DAY
+    });
+
+    expect(plan.card.lapses).toBe(8);
+    expect(plan.card.suspended).toBe(true);
+    expect(plan.leech).toEqual({ leech: true, notify: true });
+    expect(plan.ops).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'upsert',
+          entity: 'note_tag',
+          entityId: 'note-1:leech'
+        }),
+        expect.objectContaining({
+          kind: 'upsert',
+          entity: 'card',
+          entityId: 'card-a',
+          payload: { suspended: true }
+        })
+      ])
+    );
+  });
+
   it('resets a card to New and logs the previous state', () => {
     const before = card('card-a');
     const after = resetCardState(before, NOW + 2_000);

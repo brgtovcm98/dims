@@ -11,7 +11,8 @@ import {
   serverSyncState,
   settings
 } from './schema.js';
-import { seedInitialData } from './seed.js';
+import { BUILTIN_NOTE_TYPES } from '../../core/notetype/builtins.js';
+import { BUILTIN_TYPES, seedInitialData } from './seed.js';
 import { createTestDatabase, type TestDatabase } from './testing.js';
 
 const NOW = 1_700_000_000_000;
@@ -86,6 +87,17 @@ describe('schema and initial data', () => {
     const syncState = current.db.select().from(serverSyncState).get();
     expect(syncState?.lastSeq).toBe(9);
     expect(syncState?.epoch).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('installs the same built-in definitions as core/notetype/builtins', () => {
+    const fromSeed = BUILTIN_TYPES.map(({ id, name, definition }) => ({ id, name, definition }));
+    const fromCore = BUILTIN_NOTE_TYPES.map(({ id, name, definition }) => ({
+      id,
+      name,
+      definition
+    }));
+
+    expect(fromCore).toEqual(fromSeed);
   });
 
   it('is idempotent when initial data already exists', () => {

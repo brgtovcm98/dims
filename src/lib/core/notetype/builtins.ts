@@ -3,7 +3,7 @@
  *
  * The four built-in types are read-only and their ids/definitions are part of
  * the synced data model. `src/lib/server/db/seed.ts` installs the same values
- * as `<id>@1` versions; `builtins.test.ts` keeps the two in sync.
+ * as `<id>@1` versions; `src/lib/server/db/schema.test.ts` keeps the two in sync.
  *
  * This module is pure TypeScript: no Node, SvelteKit or DB imports.
  */

@@ -1,8 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { createTestDatabase, type TestDatabase } from '../../db/testing.js';
 import { card, deck, device } from '../../db/schema.js';
-import type { SyncOp } from '../../../shared/schema/sync.js';
+import type { SyncOp, SyncOpResult } from '../../../shared/schema/sync.js';
+import { SYNC_PROTOCOL } from '../../../shared/limits.js';
+import type { NoteTypeDefinition } from '../../../shared/types.js';
 import { configureSettings } from '../study/testing.js';
+import { pushSync } from './push.js';
 import type { SyncContext } from './types.js';
 
 export const SYNC_NOW = Date.parse('2026-05-01T10:00:00.000Z');
@@ -42,6 +45,73 @@ export function insertDevice(
 
 export function ctxFor(db: TestDatabase, deviceId: string, now = SYNC_NOW): SyncContext {
   return { db: db.db, now, deviceId };
+}
+
+/**
+ * Creates a note type through the real sync push handler (F 5절). Test-only
+ * helper so fixtures exercise `handleNoteTypeUpsert` rather than a duplicate
+ * service implementation.
+ */
+export async function pushNoteType(
+  db: TestDatabase,
+  input: {
+    id: string;
+    name: string;
+    versionId: string;
+    definition: NoteTypeDefinition;
+    parentId?: string | null;
+    currentVersionId?: string | null;
+    createdAt?: number;
+    updatedAt?: number;
+    deviceId?: string;
+    now?: number;
+  }
+): Promise<SyncOpResult> {
+  const deviceId = input.deviceId ?? 'sync-test-device';
+  const existingDevice = db.db
+    .select({ id: device.id })
+    .from(device)
+    .where(eq(device.id, deviceId))
+    .get();
+  if (!existingDevice) {
+    insertDevice(db, { id: deviceId });
+  }
+
+  const createdAt = input.createdAt ?? SYNC_NOW;
+  const updatedAt = input.updatedAt ?? createdAt;
+  const response = await pushSync(ctxFor(db, deviceId, input.now ?? SYNC_NOW), {
+    protocol: SYNC_PROTOCOL,
+    device_id: deviceId,
+    ack_seq: 0,
+    ops: [
+      {
+        device_seq: nextSeq(),
+        kind: 'upsert',
+        entity: 'note_type',
+        entity_id: input.id,
+        client_time: updatedAt,
+        payload: {
+          id: input.id,
+          name: input.name,
+          current_version_id: input.currentVersionId ?? input.versionId,
+          archived_at: null,
+          created_at: createdAt,
+          updated_at: updatedAt,
+          deleted_at: null,
+          device_id: deviceId,
+          version: {
+            id: input.versionId,
+            type_id: input.id,
+            parent_id: input.parentId ?? null,
+            definition: input.definition,
+            created_at: createdAt,
+            device_id: deviceId
+          }
+        }
+      }
+    ]
+  });
+  return response.results[0]!;
 }
 
 export function deckOp(

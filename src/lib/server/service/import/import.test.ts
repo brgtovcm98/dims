@@ -17,7 +17,7 @@ import { SERVER_SYNC_STATE_ID } from '../../db/seq.js';
 import { createTestDatabase, type TestDatabase } from '../../db/testing.js';
 import type { ServiceContext } from '../context.js';
 import { create as createDeck } from '../decks/index.js';
-import { upsert as upsertNoteType } from '../notetypes/index.js';
+import { pushNoteType } from '../sync/testing.js';
 import { pullSync } from '../sync/index.js';
 import { errorCsv, preview, run, upload, type ImportContext } from './index.js';
 
@@ -79,22 +79,19 @@ const customDefinition: NoteTypeDefinition = {
   css: ''
 };
 
-function createCustomType(versionId = 'custom-1@v1', updatedAt = NOW): void {
-  upsertNoteType(ctx, {
-    noteType: {
-      id: 'custom-1',
-      name: 'Japanese',
-      currentVersionId: versionId,
-      createdAt: NOW,
-      updatedAt
-    },
-    version: {
-      id: versionId,
-      typeId: 'custom-1',
-      definition: customDefinition,
-      createdAt: updatedAt
-    }
+async function createCustomType(versionId = 'custom-1@v1', updatedAt = NOW): Promise<void> {
+  const result = await pushNoteType(current, {
+    id: 'custom-1',
+    name: 'Japanese',
+    versionId,
+    definition: customDefinition,
+    createdAt: NOW,
+    updatedAt,
+    now: ctx.now
   });
+  if (result.status !== 'applied') {
+    throw new Error(`failed to create test note type: ${JSON.stringify(result)}`);
+  }
 }
 
 async function expectDomainError(
@@ -692,7 +689,7 @@ describe('service/import upload → preview → run', () => {
 
 describe('service/import validation, limits and encoding', () => {
   it('rejects a stale selected version with 409 conflict', async () => {
-    createCustomType('custom-1@v1');
+    await createCustomType('custom-1@v1');
     const uploaded = await upload(ctx, {
       body: new Uint8Array(Buffer.from('단어,뜻\nりんご,apple\n', 'utf8')),
       filename: 'custom.csv',
@@ -708,7 +705,7 @@ describe('service/import validation, limits and encoding', () => {
       ]
     });
 
-    createCustomType('custom-1@v2', NOW + 10_000);
+    await createCustomType('custom-1@v2', NOW + 10_000);
     await expectDomainError(() => preview(ctx, uploaded.id, customOptions), {
       code: 'conflict',
       status: 409,
@@ -895,7 +892,7 @@ describe('service/import validation, limits and encoding', () => {
   });
 
   it('validates custom note type required fields and 404s for unknown jobs', async () => {
-    createCustomType();
+    await createCustomType();
     const uploaded = await upload(ctx, {
       body: new Uint8Array(Buffer.from('단어,뜻\nりんご,\nみかん,orange\n', 'utf8')),
       filename: 'custom.csv',
