@@ -15,6 +15,7 @@ import {
   SyncEngine,
   type ClientStore,
   type DimsDB,
+  type FetchedMedia,
   type SyncStatus
 } from '#lib/client/index.js';
 import { deleteNoteLocally } from '#lib/client/write/actions/delete.js';
@@ -26,6 +27,7 @@ export interface ClientRuntime {
   engine: SyncEngine;
   triggers: ReturnType<typeof createSyncTriggers>;
   store: ClientStore;
+  fetchMedia(sha256: string): Promise<FetchedMedia | null>;
   start(): void;
   stop(): void;
 }
@@ -38,7 +40,8 @@ export function getRuntime(): ClientRuntime {
 
   const db = getDimsDB();
   const bus = createLocalBus();
-  const engine = new SyncEngine({ db, transport: createHttpTransport(), bus });
+  const transport = createHttpTransport();
+  const engine = new SyncEngine({ db, transport, bus });
   const triggers = createSyncTriggers(engine);
   const write = createLocalWrite(db, {
     bus,
@@ -60,6 +63,8 @@ export function getRuntime(): ClientRuntime {
     engine,
     triggers,
     store,
+    fetchMedia: (sha256) =>
+      transport.fetchMedia ? transport.fetchMedia(sha256) : Promise.resolve(null),
     start() {
       if (started) return;
       started = true;

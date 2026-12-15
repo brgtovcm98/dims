@@ -48,6 +48,7 @@
   } from './model.js';
   import { attachEditorFile } from './media.js';
   import { getNoteScreenStore } from './store.js';
+  import { app } from '../state/app.svelte.js';
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
   import AlertBanner from '../components/AlertBanner.svelte';
   import Icon from '../components/Icon.svelte';
@@ -1503,6 +1504,7 @@
                       face="front"
                       css={previewCards[activePreview]?.css ?? ''}
                       db={store.db}
+                      online={app.online}
                     />
                   {/key}
                 </div>
@@ -1514,6 +1516,7 @@
                       face="back"
                       css={previewCards[activePreview]?.css ?? ''}
                       db={store.db}
+                      online={app.online}
                     />
                   {/key}
                 </div>

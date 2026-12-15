@@ -40,6 +40,7 @@
   import HtmlCssEditor from '../note-types/HtmlCssEditor.svelte';
   import type { HtmlCssStarter } from '../note-types/html-css-editor.js';
   import { getRuntime } from '../runtime.js';
+  import { app } from '../state/app.svelte.js';
   import {
     buildBlankDefinition,
     computeExcludedStats,
@@ -867,6 +868,7 @@
                     face="front"
                     css={firstCardPreview.css}
                     db={store.db}
+                    online={app.online}
                   />
                 {/key}
               </div>
@@ -881,6 +883,7 @@
                     face="back"
                     css={firstCardPreview.css}
                     db={store.db}
+                    online={app.online}
                   />
                 {/key}
               </div>
@@ -934,6 +937,7 @@
               <HtmlCssEditor
                 fields={draft?.fields ?? []}
                 readonly={readOnly}
+                online={app.online}
                 frontHtml={templateEditorHtml(template, 'front')}
                 backHtml={templateEditorHtml(template, 'back')}
                 css={draft?.css ?? ''}
