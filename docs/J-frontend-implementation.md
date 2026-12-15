@@ -300,6 +300,8 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 | C8 백업 경고 | `sync_state.last_backup_at`이 36시간보다 오래됨(M6) |
 | C9 신규 멈춤 | 홈 계산 결과(`homeState.limitWarning`). 레이아웃이 홈 경로에서 `AlertBanner inline`(중립 톤, 알림 아이콘)으로 C3 배너와 같은 묶음에 표시하고 우측 `학습 설정` 링크는 `/settings?tab=general`로 보낸다 |
 
+- 대화상자 공통 포커스: `components/ConfirmDialog.svelte`와 D05 경고 모달·`UpgradeRequiredModal`은 같은 공용 포커스 헬퍼를 쓴다. 열 때 초기 포커스, Tab/Shift+Tab 순환 가두기, Esc 처리(닫을 수 있는 창만), 닫거나 언마운트할 때 이전 포커스 복귀를 담당한다. `ConfirmDialog`는 `tone="danger"`일 때 취소 버튼(없으면 닫기 버튼)에 먼저 포커스를 두고, 일반 확인은 기존처럼 주 동작(확인) 버튼에 둔다. `notes/ConfirmDialog.svelte` 중복 구현은 두지 않는다.
+
 ## 10. 스타일·테마
 
 ### 토큰
