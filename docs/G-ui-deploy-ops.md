@@ -40,10 +40,10 @@
 
 ### 컨테이너
 - 기본 이미지 `node:24-slim`. ts-fsrs 6이 Node 24 이상을 요구한다([npm ts-fsrs](https://www.npmjs.com/package/ts-fsrs)).
-- 다단계 빌드: 1단계 `npm ci` + `npm run build`(better-sqlite3 사전 빌드 바이너리가 없으면 빌드 도구로 컴파일), 2단계 `build/`, 운영 의존성, 마이그레이션 파일만 복사.
+- 다단계 빌드: 1단계 `npm ci` + `npm run build`(better-sqlite3 사전 빌드 바이너리가 없으면 빌드 도구로 컴파일), 2단계 `build/`, 운영 의존성, 마이그레이션 파일(`drizzle/`), 운영 스크립트(`scripts/`)만 복사.
 - 실행: `node build`. adapter-node 환경 변수 `PORT=3000`, `HOST=0.0.0.0`, `ORIGIN=https://<공개 주소>`, `BODY_SIZE_LIMIT=25M`([adapter-node 문서](https://svelte.dev/docs/kit/adapter-node.md)). 파일당 20MB 업로드 시 multipart 헤더 여유를 확보하기 위해 25M으로 둔다. 공개 주소를 `paths.origin`으로 설정했다면 그쪽이 우선한다.
 - 미디어 다중 첨부 시 클라이언트는 한 요청에 여러 파일을 묶지 않고 파일 1개씩 순차 업로드한다(F 문서 4절).
-- 비루트 사용자로 실행, `/data`만 쓰기 가능.
+- 비루트 사용자로 실행, `/data`만 쓰기 가능. 호스트 바인드 디렉터리 `./data`는 컨테이너 사용자와 같은 uid/gid(10001) 소유로 미리 만든다.
 
 ### docker-compose.yml (개요)
 ```yaml
@@ -57,13 +57,20 @@ services:
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
   cloudflared:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
     command: tunnel run
     environment:
       - TUNNEL_TOKEN=${TUNNEL_TOKEN}
 ```
+- 호스트 포트는 공개하지 않는다(`ports` 없음). `cloudflared`는 `app`이 `healthy`가 된 뒤 시작해 compose 네트워크 안의 `app:3000`으로 전달한다.
 
 ### 재부팅 후 자동 복구 (Linux 홈서버)
 - 운영 호스트는 Linux 홈서버(Docker)다. 호스트 재부팅 뒤 사람 손 없이 돌아오려면 두 가지가 모두 필요하다: ① 도커 데몬이 부팅 때 시작(`sudo systemctl enable --now docker`), ② 두 컨테이너의 `restart: unless-stopped`. 사용자가 `docker compose stop`으로 직접 멈춘 경우에만 재부팅 뒤에도 멈춰 있다.
