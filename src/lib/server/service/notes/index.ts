@@ -18,7 +18,13 @@ import {
 import { uuidv7 } from '../../../core/ids/uuidv7.js';
 import { isBuiltinNoteTypeId } from '../../../core/notetype/builtins.js';
 import { checksum, normalizeTag } from '../../../core/text/normalize.js';
-import type { NoteTypeDefinition } from '../../../shared/types.js';
+import {
+  NOTE_SOURCES,
+  NOTE_STATUSES,
+  type NoteSource,
+  type NoteStatus,
+  type NoteTypeDefinition
+} from '../../../shared/types.js';
 import type { DbExecutor } from '../../db/client.js';
 import {
   card,
@@ -37,7 +43,7 @@ import { DomainError } from '../errors.js';
 import { record as recordAudit } from '../audit/index.js';
 import type { AddNotesInput } from '../../../shared/schema/mcp.js';
 
-export type NoteStatus = 'active' | 'draft' | 'pending_delete';
+export type { NoteSource, NoteStatus } from '../../../shared/types.js';
 
 export interface AddNoteInput {
   /** Omitted for server-generated ids (MCP); sync sends the device UUIDv7. */
@@ -48,7 +54,7 @@ export interface AddNoteInput {
   versionId?: string;
   fields: Record<string, string>;
   status?: NoteStatus;
-  source?: 'ui' | 'import' | 'mcp';
+  source?: NoteSource;
   sourceRef?: string | null;
   tags?: string[];
   createdAt?: number;
@@ -105,8 +111,8 @@ export type VersionInspection =
   | { status: 'schema_changed'; serverVersionId: string }
   | { status: 'not_found' };
 
-const NOTE_STATUSES = new Set<string>(['active', 'draft', 'pending_delete']);
-const NOTE_SOURCES = new Set<string>(['ui', 'import', 'mcp']);
+const NOTE_STATUS_SET: ReadonlySet<string> = new Set(NOTE_STATUSES);
+const NOTE_SOURCE_SET: ReadonlySet<string> = new Set(NOTE_SOURCES);
 
 interface RawExecutor {
   run(query: SQL): unknown;
@@ -459,11 +465,11 @@ async function prepareNote(
   }
 
   const status = (input.status ?? 'active') as NoteStatus;
-  if (!NOTE_STATUSES.has(status)) {
+  if (!NOTE_STATUS_SET.has(status)) {
     return fail(`unknown note status "${String(input.status)}"`, { reason: 'unknown_status' });
   }
   const source = (input.source ?? 'ui') as PreparedNote['source'];
-  if (!NOTE_SOURCES.has(source)) {
+  if (!NOTE_SOURCE_SET.has(source)) {
     return fail(`unknown note source "${String(input.source)}"`, { reason: 'unknown_source' });
   }
 
@@ -812,7 +818,7 @@ export async function update(
   }
 
   const status = patch.status ?? (stored.status as NoteStatus);
-  if (!NOTE_STATUSES.has(status)) {
+  if (!NOTE_STATUS_SET.has(status)) {
     throw new DomainError('invalid_input', `unknown note status "${String(status)}"`, {
       reason: 'unknown_status'
     });
@@ -1003,7 +1009,7 @@ export function markPendingDelete(
   const unchanged: string[] = [];
 
   ctx.db.transaction((tx) => {
-    for (const id of ids) {
+    for (const id of new Set(ids)) {
       const row = tx
         .select({ status: note.status, deletedAt: note.deletedAt })
         .from(note)
