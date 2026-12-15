@@ -58,6 +58,19 @@ function page(rows: PullPage['rows'], extra: Partial<PullPage> = {}): PullPage {
 }
 
 describe('applyPullPage', () => {
+  it('returns the deduplicated tables it actually wrote (empty page writes nothing)', async () => {
+    await addNote();
+    const card = (await db.card.where('note_id').equals('note-1').first())!;
+    const serverCard = { ...(await db.card.get(card.id))!, server_seq: 40, updated_at: NOW - 1 };
+    const changed = await applyPullPage(db, page({ card: [serverCard] }));
+    expect(changed.tables).toContain('card');
+    expect(changed.tables).toContain('sync_state');
+    expect(new Set(changed.tables).size).toBe(changed.tables.length);
+
+    const noop = await applyPullPage(db, page({}));
+    expect(noop.tables).toEqual([]);
+  });
+
   it('re-applies a pending review after the pulled card row', async () => {
     await addNote();
     const before = (await db.card.where('note_id').equals('note-1').first())!;

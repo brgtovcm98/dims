@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Rating } from 'ts-fsrs';
 import {
+  createManualTimers,
   createTestDb,
   createTestStore,
   FakeSyncServer,
@@ -9,12 +10,16 @@ import {
 } from '../__fixtures__/testing.js';
 import type { DimsDB } from '../db/dexie.js';
 import type { ClientStore } from '../write/context.js';
+import { createClientStore } from '../write/context.js';
+import { createLocalWrite } from '../write/local-write.js';
+import { createLocalBus, type LocalDbMessage } from '../bus.js';
 import { saveNoteLocally } from '../write/actions/note.js';
 import { reviewCardLocally } from '../write/actions/review.js';
 import { attachMedia } from '../media/attach.js';
 import { SyncEngine } from './engine.js';
 import { SYNC_PROTOCOL } from './protocol.js';
 import { createSerialLock } from './lock.js';
+import { createSyncTriggers } from './triggers.js';
 import { getSyncState } from './state.js';
 import { discardPendingForNewDevice } from '../session.js';
 
@@ -290,5 +295,144 @@ describe('SyncEngine', () => {
       .flatMap((push) => push.ops)
       .filter((op) => op.kind === 'review');
     expect(reviewOps).toHaveLength(1);
+  });
+
+  it('emits deduplicated pull-changed tables to the bus and skips no-op pages', async () => {
+    const bus = createLocalBus({ channelFactory: () => null });
+    const messages: LocalDbMessage[] = [];
+    const unsubscribe = bus.subscribe((message) => messages.push(message));
+    try {
+      await addNote();
+      const cardRow = (await db.card.where('note_id').equals('note-1').first())!;
+      const state = await db.sync_state.get('singleton');
+      if (!state) throw new Error('sync_state missing');
+      await db.sync_state.put({ ...state, server_epoch: 'epoch-1' });
+
+      const server = new FakeSyncServer({ now: () => NOW });
+      server.pages = [
+        {
+          epoch: 'epoch-1',
+          last_backup_at: null,
+          server_time: NOW,
+          next_since: 50,
+          has_more: false,
+          rows: {
+            card: [{ ...cardRow, server_seq: 50, updated_at: NOW - 1_000 }]
+          }
+        }
+      ];
+      const sync = new SyncEngine({
+        db,
+        transport: server,
+        lock: createSerialLock(),
+        bus,
+        now: () => NOW,
+        prefetch: false,
+        collectQueueMediaShas: async () => []
+      });
+      expect((await sync.request('manual')).state).toBe('idle');
+      const syncMessages = messages.filter((message) => message.origin === 'sync');
+      expect(syncMessages).toHaveLength(1);
+      expect(syncMessages[0]!.tables).toContain('card');
+      expect(new Set(syncMessages[0]!.tables).size).toBe(syncMessages[0]!.tables.length);
+      expect(syncMessages[0]!.tables).not.toContain('deck');
+
+      // Same cursor/epoch/backup and no rows → applyPullPage writes nothing.
+      const noop = new FakeSyncServer({ now: () => NOW });
+      noop.pages = [
+        {
+          epoch: 'epoch-1',
+          last_backup_at: null,
+          server_time: NOW,
+          next_since: 50,
+          has_more: false,
+          rows: {}
+        }
+      ];
+      const noopSync = new SyncEngine({
+        db,
+        transport: noop,
+        lock: createSerialLock(),
+        bus,
+        now: () => NOW,
+        prefetch: false,
+        collectQueueMediaShas: async () => []
+      });
+      expect((await noopSync.request('manual')).state).toBe('idle');
+      expect(messages.filter((message) => message.origin === 'sync')).toHaveLength(1);
+    } finally {
+      unsubscribe();
+      bus.close();
+    }
+  });
+
+  it('does not schedule another push after a user-write sync emits sync tables', async () => {
+    const bus = createLocalBus({ channelFactory: () => null });
+    const timers = createManualTimers();
+    const server = new FakeSyncServer({ now: () => NOW });
+    const messages: LocalDbMessage[] = [];
+    const unsubscribe = bus.subscribe((message) => messages.push(message));
+    try {
+      const sync = new SyncEngine({
+        db,
+        transport: server,
+        lock: createSerialLock(),
+        bus,
+        now: () => NOW,
+        prefetch: false,
+        collectQueueMediaShas: async () => []
+      });
+      const triggers = createSyncTriggers(sync, { timers, isOnline: () => true });
+      const write = createLocalWrite(db, {
+        bus,
+        now: () => NOW,
+        scheduleSync: () => triggers.notifyWrite()
+      });
+      const localStore = createClientStore(db, write, () => NOW);
+
+      await saveNoteLocally(localStore, {
+        id: 'note-auto',
+        deckId: 'deck-1',
+        notetype: 'basic',
+        versionId: 'basic@1',
+        fields: { front: 'Front', back: 'Back' },
+        now: NOW
+      });
+      expect(timers.pending()).toBe(1);
+      timers.advance(1_000);
+
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        if (
+          server.pushes.length > 0 &&
+          server.pulls.length > 0 &&
+          (await db.outbox.count()) === 0
+        ) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect(server.pushes).toHaveLength(1);
+      expect(await db.outbox.count()).toBe(0);
+      expect(
+        messages.some(
+          (message) =>
+            message.origin === 'local' &&
+            message.tables.includes('note') &&
+            message.tables.includes('card')
+        )
+      ).toBe(true);
+      expect(
+        messages.some((message) => message.origin === 'sync' && message.tables.includes('outbox'))
+      ).toBe(true);
+
+      // Bus sync messages must not trigger another debounced write/push.
+      timers.advance(60_000);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(server.pushes).toHaveLength(1);
+      expect(timers.pending()).toBe(0);
+    } finally {
+      unsubscribe();
+      bus.close();
+    }
   });
 });
