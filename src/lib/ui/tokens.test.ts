@@ -29,6 +29,11 @@ function walkSource(dir: string, out: string[] = []): string[] {
 
 const sourceFiles = walkSource(srcDir);
 
+// Intentional literal colours for user content or SVG may be listed here.
+// User HTML/CSS templates live in stored note-type data, not in src; app UI
+// files must use --dims-* tokens instead.
+const colorLiteralAllowlist = new Set<string>([]);
+
 describe('design tokens', () => {
   it('contains the light palette from the design system', () => {
     expect(css).toContain('--dims-ink: #141414');
@@ -104,9 +109,7 @@ function themeBlock(theme: 'light' | 'dark'): string {
 }
 
 function themeColor(theme: 'light' | 'dark', token: string): string {
-  const match = themeBlock(theme).match(
-    new RegExp(`${token}\\s*:\\s*(#[0-9a-fA-F]{6})\\s*;`)
-  );
+  const match = themeBlock(theme).match(new RegExp(`${token}\\s*:\\s*(#[0-9a-fA-F]{6})\\s*;`));
   if (!match) throw new Error(`missing ${token} in ${theme} theme`);
   return match[1]!;
 }
@@ -137,10 +140,7 @@ describe('design token contrast', () => {
 
     for (const theme of ['light', 'dark'] as const) {
       for (const [foreground, background] of pairs) {
-        const ratio = contrastRatio(
-          themeColor(theme, foreground),
-          themeColor(theme, background)
-        );
+        const ratio = contrastRatio(themeColor(theme, foreground), themeColor(theme, background));
         expect(
           ratio,
           `${theme} ${foreground} on ${background} is ${ratio.toFixed(2)}:1`
@@ -152,5 +152,34 @@ describe('design token contrast', () => {
   it('uses the Figma content-inverse values for danger button text', () => {
     expect(themeColor('light', '--dims-on-danger')).toBe('#ffffff');
     expect(themeColor('dark', '--dims-on-danger')).toBe('#111113');
+  });
+});
+
+describe('design token guards', () => {
+  it('keeps literal colours inside tokens.css only', () => {
+    const violations: string[] = [];
+    const literalPattern = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/g;
+    for (const file of sourceFiles) {
+      const relativePath = relative(srcDir, file);
+      if (colorLiteralAllowlist.has(relativePath)) continue;
+      const text = readFileSync(file, 'utf8');
+      for (const match of text.matchAll(literalPattern)) {
+        violations.push(`${relativePath}: ${match[0]}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('uses only shadow tokens for box-shadow outside tokens.css', () => {
+    const violations: string[] = [];
+    for (const file of sourceFiles) {
+      const text = readFileSync(file, 'utf8');
+      for (const match of text.matchAll(/box-shadow\s*:\s*([^;}]+)/g)) {
+        const value = match[1]!.trim();
+        if (value === 'none' || /^var\(--dims-shadow-[a-z-]+\)$/.test(value)) continue;
+        violations.push(`${relative(srcDir, file)}: box-shadow: ${value}`);
+      }
+    }
+    expect(violations).toEqual([]);
   });
 });
