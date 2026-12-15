@@ -342,8 +342,8 @@
     {#if settingsState.legacyValuesAdjusted && settingsState.row}
       <div class="legacy-notice">
         <AlertBanner tone="warning" title="일부 값이 허용 범위를 벗어남">
-          저장 전에 직접 고쳐 주세요. 다른 화면에서 설정을 바꾸면 허용 범위를 벗어난 값은 범위
-          안으로 조정되어 전송됩니다.
+          저장 전에 직접 고쳐 주세요. 이 화면에서 테마를 바꾸거나 다른 화면에서 설정을 바꿀 때에도
+          허용 범위를 벗어난 값은 범위 안으로 조정되어 전송됩니다.
         </AlertBanner>
       </div>
     {/if}

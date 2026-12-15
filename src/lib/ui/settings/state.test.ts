@@ -88,16 +88,24 @@ describe('SettingsState.resetDevice guards (F 6절)', () => {
     expect(await runtime.db.deck.get('deck-keep')).toBeDefined();
   });
 
-  it('restores the local copy when the first full pull fails after clearing', async () => {
+  it('keeps the local copy and outbox when the full pull fails', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ devices: [] }), {
+      vi.fn(async (url: RequestInfo | URL) => {
+        if (String(url) === '/api/v1/devices') {
+          return new Response(JSON.stringify({ devices: [] }), {
             status: 200,
             headers: { 'content-type': 'application/json' }
-          })
-      )
+          });
+        }
+        if (String(url).startsWith('/api/v1/sync/pull')) {
+          return new Response(
+            JSON.stringify({ error: { code: 'internal', message: 'server down' } }),
+            { status: 503, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response('{}', { status: 404 });
+      })
     );
     const runtime = getRuntime();
     await runtime.db.outbox.put({
@@ -117,16 +125,11 @@ describe('SettingsState.resetDevice guards (F 6절)', () => {
       upload_error: null,
       last_used_at: NOW
     });
-    vi.spyOn(runtime.engine, 'request').mockResolvedValue({
-      state: 'offline',
-      pulled: 0,
-      countMismatch: null,
-      errors: ['network'],
-      skipped: false
-    });
     const state = new SettingsState();
     const outcome = await state.resetDevice({ changes: 1, media: 1 });
-    expect(outcome).toMatchObject({ status: 'sync_failed', sync: { state: 'offline' } });
+    expect(outcome).toMatchObject({ status: 'sync_failed' });
+    if (outcome.status !== 'sync_failed') throw new Error('expected sync_failed');
+    expect(['error', 'offline']).toContain(outcome.sync.state);
     expect(await runtime.db.settings.count()).toBe(1);
     expect(await runtime.db.deck.get('deck-keep')).toBeDefined();
     expect(await runtime.db.outbox.count()).toBe(1);

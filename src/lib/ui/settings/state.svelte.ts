@@ -6,9 +6,6 @@
  * `upsertSettingsLocally`.
  */
 import {
-  discardPendingForNewDevice,
-  restoreLocalCopy,
-  snapshotLocalCopy,
   upsertSettingsLocally,
   type SettingsRow,
   type SyncRunResult,
@@ -222,18 +219,10 @@ export class SettingsState {
     }
 
     const runtime = getRuntime();
-    const snapshot = await snapshotLocalCopy(runtime.db);
-    await discardPendingForNewDevice(runtime.db);
-    runtime.engine.resume();
-    const result = await runtime.engine.request('startup', { counts: true });
-    if (result.state !== 'idle') {
-      await restoreLocalCopy(runtime.db, snapshot);
-      await this.reload();
-      void this.refreshStorage();
-      return { status: 'sync_failed', sync: result };
-    }
+    const result = await runtime.engine.resetLocalCopy();
     await this.reload();
     void this.refreshStorage();
+    if (result.state !== 'idle') return { status: 'sync_failed', sync: result };
     return { status: 'reset', sync: result };
   }
 
