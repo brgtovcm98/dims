@@ -97,7 +97,8 @@ services:
 - [ ] MCP 토큰은 해시 저장, 사용하지 않는 토큰 폐기
 - [ ] 카드 Markdown 렌더링의 DOMPurify 정제 확인 (D 문서 4절)
 - [ ] HTML/CSS 템플릿 정제와 Shadow DOM 격리 확인: 템플릿의 스크립트·외부 주소가 제거되고 카드 CSS가 앱 화면에 적용되지 않음 (D 문서 4절)
-- [ ] CSP 헤더 적용: `script-src 'self'`(SvelteKit `csp` 설정의 해시·nonce), `img-src`·`media-src`는 `'self' blob:`, `style-src 'self'`(SvelteKit이 넣는 스타일 해시 포함), `font-src 'self'`(글꼴은 앱과 함께 배포), `connect-src 'self'`, `object-src 'none'`, `frame-src 'none'`. `adoptedStyleSheets`로 붙인 카드 CSS가 이 정책에서 적용되는지 M1에서 확인
+- [ ] CSP 헤더 적용: `default-src 'self'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `frame-src 'none'`, `object-src 'none'`, `img-src 'self' data: blob:`, `media-src 'self' blob:`, `font-src 'self'`(글꼴은 앱과 함께 배포), `connect-src 'self'`, `worker-src 'self'`, `manifest-src 'self'`, `style-src 'self' 'unsafe-inline'`. `script-src`는 `'self'`와 SvelteKit `csp` 해시 모드(`mode: 'hash'`)로 추가되는 앱·하이드레이션 인라인 스크립트 해시, `app.html` 테마 인라인 스크립트의 고정 `sha256` 해시만 허용하고 `'unsafe-inline'`·`'unsafe-eval'`은 쓰지 않는다. `style-src`의 `'unsafe-inline'`은 `app.html` 래퍼·`BrandMark`·`HtmlCssEditor`의 `style` 속성과 `CardView` Shadow DOM 안 정제된 CSS의 `<style>` 대체 경로 때문이며, 스크립트 인라인은 허용하지 않는다. `adoptedStyleSheets`로 붙인 카드 CSS가 이 정책에서 적용되는지 M1에서 확인
+- [ ] 보안 헤더 일관성: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`을 HTML 페이지·JSON API·`/mcp`·`/healthz`·정적 자산·(추가될) 서비스 워커 응답에 모두 붙인다. SvelteKit 페이지 응답은 `csp` 설정의 해시가 붙은 헤더를 쓰고, 그 밖의 응답과 정적 자산은 같은 기본 정책을 쓴다. 개발 서버(Vite)는 HMR 때문에 `connect-src`에 `ws:`·`wss:`만 추가하고, 빌드 산출물(`node build`)은 항상 엄격 정책이다. 위반 보고(`report-uri`)는 두지 않는다
 - [ ] 백업이 다른 장소에 복사됨
 - [ ] 컨테이너 비루트 실행
 - [ ] 의존성 감사(`npm audit`) 월 1회
