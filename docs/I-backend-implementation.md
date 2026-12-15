@@ -34,7 +34,7 @@ src/
     server/
       db/                    schema.ts, client.ts(연결·PRAGMA), migrate.ts, migrations/(Drizzle Kit 생성물)
       repo/                  core/repo.ts 인터페이스의 SQLite 구현
-      service/               auth, sync, notes, notetypes, decks, study, media, import, devices, tokens, audit, ops, export, search
+      service/               auth, sync, notes, notetypes, decks, study, media, import, devices, tokens, audit, ops, export, search, review
       mcp/                   tools/*.ts(도구 1개당 파일), handler.ts
       auth/                  password.ts, session.ts, bearer.ts, lockout.ts
       jobs/                  backup.ts, purge.ts, scheduler.ts(앱 안 타이머)
@@ -70,9 +70,13 @@ src/
 | `/api/v1/imports/[id]/errors.csv` | GET | `importer.errorCsv(id)` | 세션 |
 | `/api/v1/devices` | GET | `devices.list()` | 세션 |
 | `/api/v1/devices/[id]/revoke` | POST | `devices.revoke(id, actorDeviceId)` | 세션 |
-| `/api/v1/tokens` | GET, POST | `tokens.list()`, `tokens.issue(name, scopes, expiresAt)` | 세션 |
-| `/api/v1/tokens/[id]/revoke` | POST | `tokens.revoke(id)` | 세션 |
-| `/api/v1/audit` | GET | `audit.list(cursor)` | 세션 |
+| `/api/v1/review/notes/[id]/approve` | POST | `review.approveDraft(ctx, id)` | 세션 |
+| `/api/v1/review/notes/[id]/reject` | POST | `review.rejectDraft(ctx, id)` | 세션 |
+| `/api/v1/review/notes/[id]/confirm-delete` | POST | `review.confirmPendingDelete(ctx, id)` | 세션 |
+| `/api/v1/review/notes/[id]/cancel-delete` | POST | `review.cancelPendingDelete(ctx, id)` | 세션 |
+| `/api/v1/mcp-tokens` | GET, POST | `tokens.list()`, `tokens.issue(ctx, { name, scopes, expiresAt? })` | 세션 |
+| `/api/v1/mcp-tokens/[id]/revoke` | POST | `tokens.revoke(ctx, id)` | 세션 |
+| `/api/v1/audit` | GET | `audit.list(ctx, query)` | 세션 |
 | `/api/v1/ops/status` | GET | `ops.status()` | 세션 |
 | `/api/v1/export` | GET | `exporter.stream()` | 세션 |
 | `/mcp` | GET, POST | `mcp/tools/*` → 각 서비스 | Bearer |
@@ -248,11 +252,24 @@ kind별 처리기:
 4. `device.last_server_seq`를 갱신한다.
 
 ### notes · notetypes · decks
-- 웹 UI는 이 서비스를 직접 부르지 않는다(쓰기 경로는 동기화 하나, A 3절). 호출자는 `sync` 처리기, MCP, 임포트뿐이다. 그래서 규칙 검증(필수 값, 버전 일치, 카드 0장 거부)은 이 서비스에 한 번만 둔다.
-- `notes.add(ctx, inputs[])`: 입력 전체를 먼저 검증하고 전부 통과할 때만 저장한다(E 3절). 결과는 입력 인덱스별 오류 또는 생성된 노트·카드 ID.
-- `notes.update(ctx, id, patch)`: 저장된 노트 버전으로 변경 필드만 병합한 뒤 전체 검증.
-- `notes.markPendingDelete(ctx, ids)`: MCP `delete_notes`. `status = pending_delete`, `updated_at = now`.
-- `decks.create(ctx, input)`: 이름 충돌은 MCP에서는 오류로 돌려준다(동기화가 아니므로 ` (2)`를 붙이지 않는다).
+- 웹 UI는 이 서비스를 직접 부르지 않는다(쓰기 경로는 동기화 하나, A 3절). 호출자는 `sync` 처리기, MCP, 임포트, AI 검토 API뿐이다. 그래서 규칙 검증(필수 값, 버전 일치, 카드 0장 거부)은 이 서비스에 한 번만 둔다.
+- `notes.add(ctx, inputs[])`: 입력 전체를 먼저 검증하고 전부 통과할 때만 저장한다(E 3절). 결과는 입력 인덱스별 오류 또는 생성된 노트·카드 ID. `ctx.actor = 'mcp'`이면 같은 트랜잭션에서 `audit_log(mcp_add_notes)`를 남긴다.
+- `notes.addFromMcp(ctx, { notes, activate })`: E 3절 MCP `add_notes` 규칙. `settings.mcp_notes_as_draft`와 `activate`로 `draft`·`active`를 정하고, 현재 버전 불일치(`schema_changed` + `current_version_id`), 잘못된 미디어 참조, 필수 값·알 수 없는 필드·카드 0장을 입력 인덱스별 오류로 모은다. 하나라도 오류면 아무것도 쓰지 않는다.
+- `notes.update(ctx, id, patch)`: 저장된 노트 버전으로 변경 필드만 병합한 뒤 전체 검증. `ctx.actor = 'mcp'`이면 같은 트랜잭션에서 `audit_log(mcp_update_note)`.
+- `notes.getDetail(ctx, id)`: MCP `get_note`. 노트·태그·카드 상태를 한 번에 읽는다.
+- `notes.markPendingDelete(ctx, ids)`: MCP `delete_notes`. `status = pending_delete`, `updated_at = now`, 이미 `pending_delete`인 ID는 바꾸지 않고 `unchanged`로 돌려준다. 바뀐 행이 있을 때만 같은 트랜잭션에서 `audit_log(mcp_delete_notes)`.
+- `search.searchNotes(ctx, query)`: E 2절 검색 규칙. `note_fts`의 `LIKE`와 구조화 필터(`deck_id`, `group_name`, `tag`, `notetype`, `status`, `state`, `suspended`, `leech`)를 조합하고 노트 ID 오름차순 `cursor` 페이지를 돌려준다. `note_fts`는 노트 쓰기 트랜잭션에서 함께 갱신한다.
+- `notetypes.list(ctx)`·`notetypes.get(ctx, id, versionId?)`: MCP 조회용. 보관되지 않은 유형 목록과 선택 버전 정의(HTML 코드·CSS 포함)를 돌려준다.
+- `decks.create(ctx, input)`: 이름 충돌은 MCP에서는 오류로 돌려준다(동기화가 아니므로 ` (2)`를 붙이지 않는다). `ctx.actor = 'mcp'`이면 같은 트랜잭션에서 `audit_log(mcp_create_deck)`.
+- `decks.listWithCounts(ctx, { limit?, cursor? })`: MCP `list_decks`. 각 덱·그룹의 오늘 카드 수를 `core/queue`로 계산한다.
+- `study.stats(ctx)`: MCP `get_stats`(오늘 요약·최근 30일 기억률·덱/그룹별 수·거머리 목록). `study.setCardsSuspended(ctx, { cardIds, suspended })`: MCP `suspend_cards`. 상태가 달라지는 카드만 갱신하고 `ctx.actor = 'mcp'`이면 `audit_log(mcp_suspend_cards)`.
+
+### review — AI 검토
+- `review.approveDraft(ctx, id)`: `draft`만 `active`로 바꾸고 `updated_at`·`server_seq`를 올린다.
+- `review.rejectDraft(ctx, id)`: `draft` 노트를 `core/cascade` 연쇄와 함께 소프트 삭제한다.
+- `review.confirmPendingDelete(ctx, id)`: `pending_delete` 노트를 연쇄와 함께 소프트 삭제하고 같은 트랜잭션에서 `audit_log(note_delete_confirmed, actor='ui')`를 남긴다.
+- `review.cancelPendingDelete(ctx, id)`: `pending_delete`만 `active`로 되돌린다.
+- 상태가 맞지 않으면 `409 conflict`(`details.reason = not_draft | not_pending_delete`), 없거나 삭제된 노트는 `404 not_found`다.
 
 ### study
 - `study.buildQueue(ctx, target)`: 오늘 큐. 대상(덱 또는 그룹)의 활성 카드를 모아 `core/queue`로 순서·한도를 정한다(C 4절). 한도 차감은 대상과 무관하게 오늘의 유효한 복습 로그(`review_undo`에 없는 것)를 센다.
@@ -275,19 +292,22 @@ kind별 처리기:
 
 ### devices · tokens · audit · ops · export
 - `devices.revoke`: `revoked_at` 설정과 `audit_log`. 그 기기의 세션은 지우지 않는다. 남겨 둔 세션으로 온 요청은 `hooks`가 `403`으로 거부하고(2절), 세션 정리 작업(8절)이 만료 뒤 지운다.
-- `tokens.issue`: 무작위 256비트 → base64url 원문을 한 번만 응답 → `token_hash = sha256(원문)` 저장 → `audit_log`. 원문을 로그에 남기지 않는다.
-- `audit.record(tx, action, targetIds, summary)`: 같은 트랜잭션에서 기록. 기록 대상은 B `audit_log` 설명의 범위만.
+- `tokens.issue(ctx, { name, scopes, expiresAt? })`: 이름 앞뒤 공백 제거 1~100자, `scopes`는 `read`/`write`의 중복 없는 비어 있지 않은 배열, `expiresAt`은 있으면 미래 시각만 허용. 무작위 256비트 → base64url 원문을 발급 응답에만 한 번 → `token_hash = sha256(원문)` 저장 → 같은 트랜잭션 `audit_log(token_issue)`. 원문·해시를 로그·감사에 남기지 않는다.
+- `tokens.list(ctx)`: `token_hash`를 빼고 `{ id, name, scopes, created_at, expires_at, last_used_at, revoked_at }` 최신순. `tokens.revoke(ctx, id)`: 이미 폐기됐으면 기존 `revoked_at`을 유지하고 감사는 처음 폐기 때만 남긴다. 없으면 `not_found`.
+- `audit.record(tx, ctx, action, targetIds, summary)`: 같은 트랜잭션에서 기록. 기록 대상·동작 이름은 E 5절 목록만. `audit.list(ctx, query)`: `actor`, `action`, `token_id`, `from`, `to` 필터와 `(created_at DESC, id DESC)` 복합 커서(`<created_at>:<id>`), `limit` 1~100(기본 50). 응답은 `{ items, next_cursor }`.
+- `auth/bearer.ts`: `sha256(token)`으로 `api_token`을 찾아 폐기·만료를 거절하고, 성공 시 `last_used_at`을 60초 간격으로만 갱신한다. 반환한 `AuthInfo`의 `clientId`는 토큰 id, `scopes`는 저장 범위다. `/mcp` 경로만 이 검증을 쓰고 다른 API는 세션 쿠키만 본다.
 - `ops.status()`: 마지막 백업 시각·크기, DB·미디어·백업 디렉터리 크기. 디렉터리 크기는 요청마다 세지 않고 백업 작업이 끝날 때 계산해 메모리에 둔다.
 - `exporter.stream()`: 읽기 트랜잭션 하나에서 표별 행을 JSON으로 흘려 보낸다. 세션·토큰 표는 넣지 않는다.
 
 ## 6. MCP
 
-- `routes/mcp/+server.ts`에서 `mcp-handler`의 `createMcpHandler`로 도구를 등록하고 `withMcpAuth`로 Bearer를 검증해 GET·POST로 내보낸다(E 3절). 등록 함수의 정확한 모양과 SvelteKit `RequestEvent` 연결은 M0 시험(A 5절)에서 확인한다.
-- Bearer 검증: `sha256(token)`으로 `api_token` 조회 → 폐기·만료면 `401` → `last_used_at` 갱신(분 단위로 묶어 쓰기를 줄임) → `{ tokenId, scopes }`를 도구에 넘긴다.
-- 도구 하나당 파일 하나(`server/mcp/tools/add_notes.ts` 등). 각 도구는 `scope`(`read` | `write`)를 선언하고, 공통 래퍼가 범위를 검사해 `403`을 낸다(E 4절).
-- 입력 스키마는 `shared/schema/mcp.ts`의 zod를 쓴다. 출력은 요약 텍스트와 `structuredContent`를 함께 준다. 목록 도구는 `cursor`(마지막 ID)로 다음 페이지를 안내한다(E 3절).
-- `ctx.actor = 'mcp'`, `ctx.tokenId`로 서비스를 부르고, 쓰기·삭제 제안은 `audit_log`에 남긴다.
-- `ping` 도구는 M0 시험용으로 두고 M5에서 지운다.
+- `routes/mcp/+server.ts`에서 `mcp-handler`의 `createMcpHandler`로 도구를 등록하고 `withMcpAuth`로 Bearer를 검증해 GET·POST로 내보낸다(E 3절). `mcp-handler` 2.5.0의 `registerTool`은 `inputSchema`에 `zod` 스키마를 받고 핸들러 두 번째 인자 `ctx.http.authInfo`로 인증 정보를 준다.
+- Bearer 검증(`auth/bearer.ts`, `mcp/auth.ts`가 재노출): `sha256(token)`으로 `api_token` 조회 → 폐기·만료면 `401` → 성공 시 `last_used_at` 갱신(60초 간격으로 묶음) → `clientId = tokenId`, `scopes`를 `withMcpAuth`가 요청에 붙인다. 쿠키는 `/mcp`에서 보지 않는다.
+- 도구 하나당 파일 하나(`server/mcp/tools/*.ts`): `list_note_types`, `get_note_type`, `list_decks`, `search_notes`, `get_note`, `get_stats`, `add_notes`, `update_note`, `create_deck`, `delete_notes`, `suspend_cards`. `ping`은 M5에서 제거한다.
+- 각 도구는 `scope`(`read` | `write`)를 선언하고 공통 래퍼가 범위를 검사한다. `write` 토큰은 읽기 도구도 호출한다. `read` 토큰의 쓰기 도구 호출은 MCP 핸들러 바깥의 인증 래퍼가 요청 본문의 `tools/call` 도구 이름을 보고 HTTP `403` JSON 오류(E 2절 형식, `details.tool`, `details.required_scope`)로 끝낸다.
+- 입력 스키마는 `shared/schema/mcp.ts`의 zod를 쓴다. 출력은 요약 텍스트(`content[0].text`)와 `structuredContent`를 함께 주고, 도구 오류는 `isError: true` + `structuredContent.error`다. 목록·검색 도구는 `cursor`(마지막 ID)로 다음 페이지를 안내한다(E 3절).
+- 도구 진입점은 `ctx.actor = 'mcp'`, `ctx.tokenId = ctx.http?.authInfo?.clientId`, `ctx.now = Date.now()`로 서비스 함수만 호출한다. 규칙·검증·감사 기록은 서비스 계층에 둔다. `add_notes`의 `source_ref`에는 요청의 JSON-RPC id를 문자열로 남긴다.
+- `mcp-handler`의 `withMcpAuth`는 검증된 `AuthInfo`를 `req.auth`에 붙인 뒤 내부 핸들러를 호출하므로, 그 안쪽에서 요청 본문을 복사해 `tools/call`의 도구 범위를 먼저 검사한다.
 
 ## 7. 인증
 
@@ -357,3 +377,4 @@ A 8절 전략을 파일 위치로 나눈다. 실행 명령은 M0에서 `package.
 | 5 | 로그인 잠금 상태 보관 | 프로세스 메모리, 재시작 시 초기화 | E 4절 |
 | 6 | 재로그인 시 기기 유지 | 로그인 요청에 기존 `device_id`를 보내 이어 씀. 폐기된 기기면 새 기기 | E 4절, F 6절 |
 | 7 | 허용 미디어 형식 | 5절 media 목록. 파일 앞부분 바이트로 확인, SVG 제외 | D 4절 |
+| 8 | M5 MCP API·도구 계약 | 웹 API는 `/api/v1/mcp-tokens`, `/api/v1/audit`, `/api/v1/review/notes/:id/{approve,reject,confirm-delete,cancel-delete}`. AI 검토만 서버 직접 쓰기 예외로 추가하고 결과는 `server_seq`로 풀에 전달. 토큰은 `scopes` 배열(`write`가 `read` 포함), 마지막 사용 시각은 60초 단위 갱신, 도구 범위 위반은 HTTP 403 JSON, 목록·검색 커서는 마지막 ID. 감사 동작 이름은 E 5절 목록으로 고정 | A, E, I |
