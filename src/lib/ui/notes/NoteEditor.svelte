@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto, type BeforeNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { saveNoteLocally } from '../../client/write/actions/note.js';
   import {
@@ -52,8 +52,8 @@
   import AlertBanner from '../components/AlertBanner.svelte';
   import Icon from '../components/Icon.svelte';
   import CardView from '../components/CardView.svelte';
-  import Dialog from '../components/ConfirmDialog.svelte';
-  import ConfirmDialog from './ConfirmDialog.svelte';
+  import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import NoteDeleteConfirmDialog from './ConfirmDialog.svelte';
 
   let {
     noteId = null,
@@ -61,7 +61,8 @@
     sheet = false,
     onSaved,
     onDeleted,
-    onClose
+    onClose,
+    onDirtyChange
   }: {
     noteId?: string | null;
     mode?: 'page' | 'panel' | 'study';
@@ -69,6 +70,7 @@
     onSaved?: (id: string) => void;
     onDeleted?: () => void;
     onClose?: () => void;
+    onDirtyChange?: (dirty: boolean) => void;
   } = $props();
 
   interface PreviewCard {
@@ -116,6 +118,12 @@
   let mediaPreview = $state<Record<string, string>>({});
   let confirmOpen = $state(false);
   let leaveOpen = $state(false);
+  let pendingLeave = $state<{
+    href: string;
+    type: BeforeNavigate['type'];
+    delta?: number;
+  } | null>(null);
+  let allowLeave = false;
   let mobileTab = $state<'edit' | 'preview'>('edit');
   let activeFieldId = $state('');
   let attachTargetFieldId = $state('');
@@ -201,7 +209,12 @@
     return parts.join(' ');
   });
 
+  $effect(() => {
+    onDirtyChange?.(dirty);
+  });
+
   onMount(() => {
+    window.addEventListener('beforeunload', onBeforeUnload);
     if (mode === 'study') {
       previousFocus =
         typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
@@ -210,6 +223,7 @@
   });
 
   onDestroy(() => {
+    window.removeEventListener('beforeunload', onBeforeUnload);
     if (mode === 'study') {
       const previous = previousFocus;
       previousFocus = null;
@@ -221,6 +235,29 @@
     }
     if (previewTimer) clearTimeout(previewTimer);
     revokeFieldMediaUrls();
+  });
+
+  function onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (dirty) event.preventDefault();
+  }
+
+  // H P05: guard internal navigation (links, browser back/forward) while dirty;
+  // full document unload stays on beforeunload above.
+  beforeNavigate((navigation) => {
+    if (allowLeave) {
+      allowLeave = false;
+      return;
+    }
+    if (!dirty) return;
+    if (navigation.willUnload || navigation.type === 'leave') return;
+    navigation.cancel();
+    const target = navigation.to?.url;
+    pendingLeave = {
+      href: target ? `${target.pathname}${target.search}${target.hash}` : '',
+      type: navigation.type,
+      ...(navigation.type === 'popstate' ? { delta: navigation.delta } : {})
+    };
+    leaveOpen = true;
   });
 
   function focusableStudyElements(): HTMLElement[] {
@@ -825,6 +862,7 @@
     error = '';
     try {
       await deleteNoteThroughContract(store, original.id);
+      dirty = false;
       onDeleted?.();
       if (!onDeleted) await goto(resolve('/(local)/notes'));
     } catch (cause) {
@@ -841,6 +879,7 @@
 
   function requestClose() {
     if (dirty) {
+      pendingLeave = null;
       leaveOpen = true;
       return;
     }
@@ -848,8 +887,52 @@
   }
 
   function confirmLeave() {
+    const pending = pendingLeave;
+    pendingLeave = null;
     leaveOpen = false;
-    close();
+    allowLeave = true;
+    if (!pending) {
+      close();
+      return;
+    }
+    if (pending.type === 'popstate' && pending.delta !== undefined) {
+      window.history.go(pending.delta);
+      return;
+    }
+    if (pending.href) {
+      // Dynamic target captured from beforeNavigate or the fullscreen link.
+      // eslint-disable-next-line svelte/no-navigation-without-resolve
+      void goto(pending.href).catch(() => {
+        allowLeave = false;
+      });
+      return;
+    }
+    allowLeave = false;
+  }
+
+  function cancelLeave() {
+    pendingLeave = null;
+    leaveOpen = false;
+  }
+
+  function onFullscreenClick(event: MouseEvent) {
+    if (!noteId || !dirty) return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    pendingLeave = {
+      href: resolve('/(local)/notes/[id]', { id: noteId }),
+      type: 'goto'
+    };
+    leaveOpen = true;
   }
 </script>
 
@@ -957,7 +1040,11 @@
         </div>
         <div class="panel-head-actions">
           {#if noteId}
-            <a class="fullscreen-link" href={resolve('/(local)/notes/[id]', { id: noteId })}>
+            <a
+              class="fullscreen-link"
+              href={resolve('/(local)/notes/[id]', { id: noteId })}
+              onclick={onFullscreenClick}
+            >
               <Icon name="external" />
               전체 화면
             </a>
@@ -1524,7 +1611,7 @@
   {/if}
 </section>
 
-<ConfirmDialog
+<NoteDeleteConfirmDialog
   open={confirmOpen}
   title="노트를 삭제할까요?"
   message="이 노트와 카드, 태그를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다."
@@ -1534,17 +1621,17 @@
   oncancel={() => (confirmOpen = false)}
 />
 
-<Dialog
+<ConfirmDialog
   open={leaveOpen}
   title="저장하지 않은 변경"
   description="저장하지 않은 변경 사항이 있습니다. 나가면 변경 내용이 사라집니다."
   confirmLabel="나가기"
   cancelLabel="취소"
   onconfirm={confirmLeave}
-  oncancel={() => (leaveOpen = false)}
+  oncancel={cancelLeave}
 />
 
-<Dialog
+<ConfirmDialog
   open={applyOpen}
   title="새 버전을 적용할까요?"
   confirmLabel={applyPlan && applyPlan.missingRequired.length > 0
@@ -1636,7 +1723,7 @@
       </div>
     </details>
   {/if}
-</Dialog>
+</ConfirmDialog>
 
 <style>
   .editor {

@@ -37,6 +37,12 @@
 | leech_threshold | 8 | 1 이상 안전 정수. 실패 누적 임계값 ([Anki 거머리](https://docs.ankiweb.net/leeches.html)) |
 | leech_action | `tag_and_suspend` | 노트에 `leech` 태그 + 카드 보류 (`tag_only` 선택 가능) |
 
+- `timezone`은 IANA 시간대 이름이며 `Intl.DateTimeFormat`이 인식해야 한다(C 3절).
+- `desired_retention`은 0보다 크고 1보다 작은 값이다.
+- `learning_steps`·`relearning_steps`는 공백으로 구분한 `m`·`h`·`d` 단위 단계 목록(`parseSteps` 형식)이고 하나 이상이어야 한다. 비어 있거나 해석할 수 없는 단계는 저장할 수 없다.
+- `leech_action`은 `tag_and_suspend` 또는 `tag_only`, `model`은 `FSRS-7`만 쓴다. `weights`는 비어 있거나 FSRS-7 가중치 34개의 유한한 숫자 배열이고, `weights_version`은 1 이상의 안전한 정수다.
+- 동기화 `upsert settings`로 받은 값도 이 규칙을 서버 zod 스키마에서 검증하고 위반한 op는 `invalid_input`으로 거부한다.
+
 설정 화면은 복습 빈도(가끔·보통·자주)를 학습 설정의 가장 위에 두고, 학습 단계에 1일 이상을 넣으면 경고한다.
 
 ### 평가 버튼
@@ -116,6 +122,7 @@ Again(1), Hard(2), Good(3), Easy(4). 화면에 각 버튼의 다음 간격을 �
 - 오늘 요약: 학습 수, 소요 시간, 신규·복습·재학습 수.
 - 덱/그룹별: 신규·학습 중·복습 예정 수.
 - 실제 기억률: 지난 30일 `Review` 상태 평가 중 `Again`이 아닌 비율. 홈 화면에는 목표치를 노출하지 않고 실제 기억률만 표시한다.
+- MCP `get_stats`의 오늘 요약과 지난 30일 기억률은 하루 경계로 `[오늘 시작, 다음 날 시작)` 범위만 집계한다. 미래 날짜의 `review_time` 로그는 넣지 않는다.
 - 히트맵, 30일 예측 막대그래프, 시뮬레이터, 파라미터 최적화(`@open-spaced-repetition/binding`)는 후순위.
 
 ## 11. 테스트 케이스 (M1 완료 기준)

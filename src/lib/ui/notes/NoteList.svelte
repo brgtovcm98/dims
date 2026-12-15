@@ -29,7 +29,8 @@
   import { getNoteScreenStore } from './store.js';
   import BulkActionBar from './BulkActionBar.svelte';
   import BulkActionDialog from './BulkActionDialog.svelte';
-  import ConfirmDialog from './ConfirmDialog.svelte';
+  import NoteConfirmDialog from './ConfirmDialog.svelte';
+  import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import NoteCardList from './NoteCardList.svelte';
   import NoteEditor from './NoteEditor.svelte';
   import NoteFilterBar from './NoteFilters.svelte';
@@ -58,6 +59,8 @@
   let filters = $state<NoteFilters>({ ...EMPTY_FILTERS });
   const selected = new SvelteSet<string>();
   let panelNoteId = $state<string | null>(null);
+  let panelDirty = $state(false);
+  let pendingPanelId = $state<string | null>(null);
   let bulkDialog = $state<'deck' | 'tags' | null>(null);
   let busy = $state(false);
 
@@ -143,19 +146,47 @@
     else selected.add(id);
   }
 
+  function openPanel(id: string) {
+    if (panelNoteId === id) return;
+    if (panelNoteId !== null && panelDirty) {
+      pendingPanelId = id;
+      return;
+    }
+    panelDirty = false;
+    panelNoteId = id;
+  }
+
   function openRow(id: string, event: MouseEvent) {
     if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches) {
       event.preventDefault();
-      panelNoteId = id;
+      openPanel(id);
     }
   }
 
   function editRow(id: string) {
     if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches) {
-      panelNoteId = id;
+      openPanel(id);
     } else {
       void goto(resolve('/(local)/notes/[id]', { id }));
     }
+  }
+
+  function closePanel() {
+    pendingPanelId = null;
+    panelDirty = false;
+    panelNoteId = null;
+  }
+
+  function confirmPanelSwitch() {
+    const id = pendingPanelId;
+    pendingPanelId = null;
+    if (!id) return;
+    panelDirty = false;
+    panelNoteId = id;
+  }
+
+  function cancelPanelSwitch() {
+    pendingPanelId = null;
   }
 
   async function noteTags(noteId: string): Promise<string[]> {
@@ -291,7 +322,7 @@
         await runBulkOn(ids, async (note) => {
           await deleteNoteThroughContract(store, note.id);
         });
-        if (deletePanel) panelNoteId = null;
+        if (deletePanel) closePanel();
         notice = '노트를 삭제했습니다';
       }
     };
@@ -412,10 +443,11 @@
           <NoteEditor
             noteId={panelNoteId}
             mode="panel"
+            onDirtyChange={(dirty) => (panelDirty = dirty)}
             onSaved={() => load(false)}
-            onClose={() => (panelNoteId = null)}
+            onClose={closePanel}
             onDeleted={() => {
-              panelNoteId = null;
+              closePanel();
               void load(false);
             }}
           />
@@ -439,7 +471,7 @@
   {/if}
 </div>
 
-<ConfirmDialog
+<NoteConfirmDialog
   open={confirmState !== null}
   title={confirmState?.title ?? ''}
   message={confirmState?.message ?? ''}
@@ -447,6 +479,16 @@
   danger
   onconfirm={runConfirm}
   oncancel={() => (confirmState = null)}
+/>
+
+<ConfirmDialog
+  open={pendingPanelId !== null}
+  title="저장하지 않은 변경"
+  description="저장하지 않은 변경 사항이 있습니다. 나가면 변경 내용이 사라집니다."
+  confirmLabel="나가기"
+  cancelLabel="취소"
+  onconfirm={confirmPanelSwitch}
+  oncancel={cancelPanelSwitch}
 />
 
 <BulkActionDialog

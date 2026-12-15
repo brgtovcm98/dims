@@ -7,8 +7,15 @@
  * `server_seq` and never trusts the client's card schedule columns.
  */
 import { z } from 'zod';
+import { normalizeTag } from '../../core/text/normalize.js';
 import { SYNC_PUSH_MAX_OPS } from '../limits.js';
-import { SETTINGS_INTEGER_MINIMUMS, hasNonEmptySettingsSteps } from '../settings.js';
+import {
+  SETTINGS_INTEGER_MINIMUMS,
+  isValidSettingsSteps,
+  isValidSettingsWeights,
+  isValidTimezone
+} from '../settings.js';
+import { NOTE_SOURCES, NOTE_STATUSES } from '../types.js';
 
 const integer = z.number().int();
 const settingsInteger = integer.refine(Number.isSafeInteger, {
@@ -17,6 +24,10 @@ const settingsInteger = integer.refine(Number.isSafeInteger, {
 const nullableInteger = integer.nullable();
 const timestamp = integer.min(0);
 const nullableTimestamp = nullableInteger;
+const syncTag = z
+  .string()
+  .min(1)
+  .refine((value) => normalizeTag(value).length > 0, { message: 'tag must not be empty' });
 
 export const syncOpKindSchema = z.enum(['review', 'reset', 'undo', 'upsert', 'delete']);
 export const syncEntitySchema = z.enum([
@@ -64,19 +75,24 @@ export type PullQuery = z.infer<typeof pullQuerySchema>;
 
 export const settingsPayloadSchema = z.object({
   id: z.string().default('singleton'),
-  timezone: z.string().min(1),
+  timezone: z
+    .string()
+    .min(1)
+    .refine((value) => value === value.trim() && isValidTimezone(value), {
+      message: 'unknown timezone'
+    }),
   day_start_hour: integer.min(0).max(23),
-  theme: z.string().optional().default('system'),
+  theme: z.enum(['system', 'light', 'dark']).optional().default('system'),
   mcp_notes_as_draft: z.boolean().optional().default(true),
-  desired_retention: z.number().optional().default(0.9),
+  desired_retention: z.number().gt(0).lt(1).optional().default(0.9),
   learning_steps: z
     .string()
-    .refine(hasNonEmptySettingsSteps, { message: 'learning_steps must not be empty' })
+    .refine(isValidSettingsSteps, { message: 'invalid learning_steps' })
     .optional()
     .default('1m 10m'),
   relearning_steps: z
     .string()
-    .refine(hasNonEmptySettingsSteps, { message: 'relearning_steps must not be empty' })
+    .refine(isValidSettingsSteps, { message: 'invalid relearning_steps' })
     .optional()
     .default('10m'),
   maximum_interval: settingsInteger
@@ -94,10 +110,14 @@ export const settingsPayloadSchema = z.object({
     .min(SETTINGS_INTEGER_MINIMUMS.leechThreshold)
     .optional()
     .default(8),
-  leech_action: z.string().optional().default('tag_and_suspend'),
-  model: z.string().optional().default('FSRS-7'),
-  weights: z.array(z.number()).optional().default([]),
-  weights_version: integer.optional().default(1),
+  leech_action: z.enum(['tag_and_suspend', 'tag_only']).optional().default('tag_and_suspend'),
+  model: z.literal('FSRS-7').optional().default('FSRS-7'),
+  weights: z
+    .array(z.number().refine((value) => Number.isFinite(value), { message: 'expected finite' }))
+    .refine(isValidSettingsWeights, { message: 'invalid weights' })
+    .optional()
+    .default([]),
+  weights_version: settingsInteger.min(1).optional().default(1),
   created_at: timestamp,
   updated_at: timestamp,
   deleted_at: nullableTimestamp.optional(),
@@ -146,8 +166,8 @@ export const notePayloadSchema = z.object({
   fields: z.record(z.string(), z.string()),
   sort_text: z.string().optional(),
   checksum: integer.optional(),
-  status: z.string().optional().default('active'),
-  source: z.string().optional().default('ui'),
+  status: z.enum(NOTE_STATUSES).optional().default('active'),
+  source: z.enum(NOTE_SOURCES).optional().default('ui'),
   source_ref: z.string().nullable().optional(),
   created_at: timestamp,
   updated_at: timestamp,
@@ -157,7 +177,7 @@ export const notePayloadSchema = z.object({
 
 export const noteTagPayloadSchema = z.object({
   note_id: z.string().min(1),
-  tag: z.string().min(1),
+  tag: syncTag,
   created_at: timestamp,
   updated_at: timestamp,
   deleted_at: nullableTimestamp.optional(),
@@ -231,7 +251,7 @@ export const deleteNotePayloadSchema = z.object({
 
 export const deleteNoteTagPayloadSchema = z.object({
   note_id: z.string().min(1),
-  tag: z.string().min(1),
+  tag: syncTag,
   updated_at: timestamp.optional(),
   deleted_at: nullableTimestamp.optional(),
   device_id: z.string().nullable().optional()

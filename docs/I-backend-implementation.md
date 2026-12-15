@@ -160,6 +160,7 @@ DOM 없이 문자열만 다룬다. 정제와 DOM 작업은 브라우저 `CardVie
 - `scanCloze(text) → { tokens, nested }`: `{{cN::정답::힌트}}` 토큰 규칙의 원천이다. `core/cardgen`(카드 `card_ord` 판정)과 `core/render`(치환)가 같은 해석을 쓴다. 정답·힌트에 홑중괄호는 허용하고, `{{c<숫자>`로 중첩되면 그 열린 쪽을 토큰으로 보지 않고 `nested`로 알린다(D 2절).
 - `hasFieldValue(value)`: D 1절의 값 판정(공백·서식만 제외, 유효 미디어 참조는 값으로 인정). 카드 생성과 렌더 조합이 같은 판정을 쓴다.
 - `plainText(markdown)`: 마크다운·클로즈 구문 제거. `sort_text`, 검색 색인, 중복 검사에 같은 함수를 쓴다(E 2절 "브라우저와 서버가 같은 노트를 찾도록").
+- `decodeHtmlEntities(text)`: 이름 엔티티와 양의 유니코드 스칼라 값(서로게이트 제외, `U+10FFFF` 이하)인 숫자 엔티티만 치환한다. 범위 밖 숫자 엔티티·서로게이트·`&#0;`은 예외 없이 원문을 유지한다.
 - `checksum(sortText)`: 정규화(NFC, 앞뒤 공백 제거, 연속 공백 하나로, 소문자) 후 SHA-256 앞 8바이트를 부호 있는 정수로. SQLite `integer`와 IndexedDB `number`에 같이 들어가도록 53비트로 자른다.
 - `normalizeTag(tag)`: 소문자, 앞뒤 공백 제거, 공백을 `_`로, `::` 앞뒤 공백 제거.
 - `normalizeGroupName(name)`: 앞뒤 공백 제거, 빈 문자열이면 `null`(B `deck`).
@@ -233,13 +234,13 @@ kind별 처리기:
 | `review` | `review_log` 추가. 카드의 마지막 유효 복습보다 `review_time`이 늦고 `*_before`가 서버 카드와 같으면 op의 결과 상태를 다시 계산해 적용(스케줄은 클라이언트 값을 믿지 않고 `core/scheduler.review`로 서버가 계산). 아니면 `replay`. `buried_card_ids`의 형제 매장 적용. 카드가 삭제됐으면 로그만 남김(F 5절) |
 | `reset` | `review_log(kind='reset')` 추가, 카드 초기화 |
 | `undo` | `review_undo` 추가. 되돌린 복습이 서버 기준 마지막 유효 복습이면 `*_before`로 복원, 아니면 `replay`. 형제 매장 해제(C 8절) |
-| `upsert settings` | 행 LWW(`updated_at`) |
-| `upsert deck` | 행 LWW. 같은 그룹 이름 충돌이면 ` (2)`, ` (3)`… 붙여 저장하고 `conflict_resolved` + `renamed_to` + `audit_log`(F 5절) |
+| `upsert settings` | 행 LWW(`updated_at`). C 2절 값 규칙(timezone·steps·desired_retention·leech_action·model·weights·weights_version) 위반은 `invalid_input`으로 거부 |
+| `upsert deck` | 행 LWW. 같은 그룹 이름 충돌이면 ` (2)`, ` (3)`… 붙여 저장하고 `conflict_resolved` + `renamed_to` + `audit_log`(F 5절). `deleted_at`이 실려 LWW에서 이기면 `delete deck`과 같은 연쇄(B 4절)와 `note_fts` 정리 |
 | `upsert note_type` | payload의 `note_type_version` 전체를 같은 트랜잭션에서 검증·저장. 같은 버전 ID에 다른 내용이면 거부. 현재 포인터는 LWW, 시각이 같으면 버전 ID 사전순 최댓값(F 5절) |
-| `upsert note` | 버전 불일치 검사를 LWW보다 먼저(F 5절). 불일치면 `rejected: schema_changed` + `schema_rejection` 보관. 통과하면 행 LWW → `cardgen`으로 카드 목록 확정(덱 이동 시 `card.deck_id` 갱신) → `note_fts` 갱신 → `card_ids` 응답 |
-| `upsert note_tag` | `(note_id, tag)` 행 LWW |
+| `upsert note` | 버전 불일치와 `notetype` 변경(D 1절) 검사를 LWW보다 먼저(F 5절). 버전 불일치면 `rejected: schema_changed` + `schema_rejection` 보관, `notetype`이 다르면 `invalid_input` 거부. `status`·`source`는 허용 enum만 받고 다른 값은 `invalid_input`. `deleted_at`이 실려 LWW에서 이기면 `delete note`와 같은 연쇄(B 4절)와 `note_fts` 정리. 통과하면 행 LWW → `cardgen`으로 카드 목록 확정(덱 이동 시 `card.deck_id` 갱신) → `note_fts` 갱신 → `card_ids` 응답 |
+| `upsert note_tag` | `(note_id, tag)` 행 LWW. 정규화 결과가 빈 태그는 `invalid_input` 거부 |
 | `upsert card` | `suspended`, `buried_until` 열만 LWW. 다른 열은 무시(F 3절) |
-| `delete note_tag` | `(note_id, tag)` 행 소프트 삭제. 같은 행의 upsert와는 `updated_at` LWW로 정한다 |
+| `delete note_tag` | `(note_id, tag)` 행 소프트 삭제. 같은 행의 upsert와는 `updated_at` LWW로 정한다. 정규화 결과가 빈 태그는 `invalid_input` 거부 |
 | `delete deck` · `delete note` | 삭제 우선. `core/cascade`로 연쇄 소프트 삭제. 삭제한 노트의 직전 `status`가 `pending_delete`면 "삭제 확정"으로 `audit_log` 기록(E 5절) |
 
 - LWW 비교는 `updated_at`이 같으면 `device_id` 사전순으로 정해 두 서버 실행 결과가 늘 같게 한다.
@@ -251,18 +252,20 @@ kind별 처리기:
 3. 응답: `{ epoch, last_backup_at, server_time, next_since, has_more, rows: { settings: [], deck: [], … }, counts? }`. `counts=1`이고 마지막 페이지면 같은 트랜잭션에서 활성 행 수(`deck`, `note`, `card`, `note_tag`)를 센다.
 4. `device.last_server_seq`를 갱신한다.
 
+- `last_backup_at`은 `readLastBackupAt`이 `/data/backups/srs-YYYYMMDD.db` 일간 백업만 골라 최신 mtime을 돌려준다(`pre-migrate-*.db` 제외).
+
 ### notes · notetypes · decks
 - 웹 UI는 이 서비스를 직접 부르지 않는다(쓰기 경로는 동기화 하나, A 3절). 호출자는 `sync` 처리기, MCP, 임포트, AI 검토 API뿐이다. 그래서 규칙 검증(필수 값, 버전 일치, 카드 0장 거부)은 이 서비스에 한 번만 둔다.
 - `notes.add(ctx, inputs[])`: 입력 전체를 먼저 검증하고 전부 통과할 때만 저장한다(E 3절). 결과는 입력 인덱스별 오류 또는 생성된 노트·카드 ID. `ctx.actor = 'mcp'`이면 같은 트랜잭션에서 `audit_log(mcp_add_notes)`를 남긴다.
 - `notes.addFromMcp(ctx, { notes, activate })`: E 3절 MCP `add_notes` 규칙. `settings.mcp_notes_as_draft`와 `activate`로 `draft`·`active`를 정하고, 현재 버전 불일치(`schema_changed` + `current_version_id`), 잘못된 미디어 참조, 필수 값·알 수 없는 필드·카드 0장을 입력 인덱스별 오류로 모은다. 하나라도 오류면 아무것도 쓰지 않는다.
 - `notes.update(ctx, id, patch)`: 저장된 노트 버전으로 변경 필드만 병합한 뒤 전체 검증. `ctx.actor = 'mcp'`이면 같은 트랜잭션에서 `audit_log(mcp_update_note)`.
 - `notes.getDetail(ctx, id)`: MCP `get_note`. 노트·태그·카드 상태를 한 번에 읽는다.
-- `notes.markPendingDelete(ctx, ids)`: MCP `delete_notes`. `status = pending_delete`, `updated_at = now`, 이미 `pending_delete`인 ID는 바꾸지 않고 `unchanged`로 돌려준다. 바뀐 행이 있을 때만 같은 트랜잭션에서 `audit_log(mcp_delete_notes)`.
-- `search.searchNotes(ctx, query)`: E 2절 검색 규칙. `note_fts`의 `LIKE`와 구조화 필터(`deck_id`, `group_name`, `tag`, `notetype`, `status`, `state`, `suspended`, `leech`)를 조합하고 노트 ID 오름차순 `cursor` 페이지를 돌려준다. `note_fts`는 노트 쓰기 트랜잭션에서 함께 갱신한다.
+- `notes.markPendingDelete(ctx, ids)`: MCP `delete_notes`. 중복 id는 한 번만 처리한다. `status = pending_delete`, `updated_at = now`, 이미 `pending_delete`인 ID는 바꾸지 않고 `unchanged`로 돌려준다. 바뀐 행이 있을 때만 같은 트랜잭션에서 `audit_log(mcp_delete_notes)`.
+- `search.searchNotes(ctx, query)`: E 2절 검색 규칙. `note_fts`의 `LIKE`와 구조화 필터(`deck_id`, `group_name`, `tag`, `notetype`, `status`, `state`, `suspended`, `leech`)를 조합하고 노트 ID 오름차순 `cursor` 페이지를 돌려준다. `leech: false`는 거머리 조건의 부정을 적용한다. `note_fts`는 노트 쓰기 트랜잭션에서 함께 갱신한다.
 - `notetypes.list(ctx)`·`notetypes.get(ctx, id, versionId?)`: MCP 조회용. 보관되지 않은 유형 목록과 선택 버전 정의(HTML 코드·CSS 포함)를 돌려준다.
 - `decks.create(ctx, input)`: 이름 충돌은 MCP에서는 오류로 돌려준다(동기화가 아니므로 ` (2)`를 붙이지 않는다). `ctx.actor = 'mcp'`이면 같은 트랜잭션에서 `audit_log(mcp_create_deck)`.
 - `decks.listWithCounts(ctx, { limit?, cursor? })`: MCP `list_decks`. 각 덱·그룹의 오늘 카드 수를 `core/queue`로 계산한다.
-- `study.stats(ctx)`: MCP `get_stats`(오늘 요약·최근 30일 기억률·덱/그룹별 수·거머리 목록). `study.setCardsSuspended(ctx, { cardIds, suspended })`: MCP `suspend_cards`. 상태가 달라지는 카드만 갱신하고 `ctx.actor = 'mcp'`이면 `audit_log(mcp_suspend_cards)`.
+- `study.stats(ctx)`: MCP `get_stats`(오늘 요약·최근 30일 기억률·덱/그룹별 수·거머리 목록). `study.setCardsSuspended(ctx, { cardIds, suspended })`: MCP `suspend_cards`. 중복 id는 한 번만 처리하고, 상태가 달라지는 카드만 갱신하며 `ctx.actor = 'mcp'`이면 `audit_log(mcp_suspend_cards)`.
 
 ### review — AI 검토
 - `review.approveDraft(ctx, id)`: `draft`만 `active`로 바꾸고 `updated_at`·`server_seq`를 올린다.
@@ -276,7 +279,7 @@ kind별 처리기:
 - `study.recordReview(ctx, input)`: `core/scheduler.review`로 평가를 계산해 `review_log`를 추가하고 카드를 갱신한다. 같은 트랜잭션에서 `checkLeech`로 거머리를 다시 판정해 `leech` 태그와 `tag_and_suspend`면 카드 보류를 적용한다. 판정이 결정론적(`lapses` 기반)이므로 클라이언트 op와 중복 적용돼도 멱등이다(C 7절).
 - `study.undoLastReview(ctx, cardId)`: `review_undo` 행 추가, `*_before` 복원, 형제 매장 해제(C 8절). 상한은 같은 카드의 `review_undo` 누적 10회. 동기화 연결 시 되돌린 복습이 서버 기준 마지막 유효 복습인지 검사하는 분기와 `review_id` 지정은 M2에서 보강한다(C 8절, F 5절).
 - `study.replayCard(tx, cardId)`: 해당 카드의 로그·되돌리기를 읽어 `core/scheduler.replay` 결과로 스케줄 열을 덮는다. 푸시 처리기와 데이터 검증 작업이 쓴다.
-- `study.stats(ctx)`: MCP `get_stats`와 같은 계산. 실제 기억률은 지난 30일 `review_log`에서 `state_before = Review`인 평가 중 `rating ≠ 1` 비율(C 10절).
+- `study.stats(ctx)`: MCP `get_stats`와 같은 계산. 오늘 요약과 지난 30일 기억률은 `[오늘 시작, 다음 날 시작)` 안의 로그만 포함한다(C 10절). 실제 기억률은 그 범위의 `review_log`에서 `state_before = Review`인 평가 중 `rating ≠ 1` 비율(C 10절). `study.setCardsSuspended(ctx, { cardIds, suspended })`도 중복 id를 한 번만 처리한다.
 
 ### media
 - 업로드: 스트림을 `/data/media/tmp/<무작위>`에 쓰면서 SHA-256과 크기를 잰다 → 20MB 초과면 중단·삭제 후 `413` → 해시가 요청 값과 다르면 `400` → 이미 `media` 행이 있으면 임시 파일을 지우고 성공 → 없으면 `data/media/<앞 2자>/<sha256>`로 `rename` 후 `media` 행 삽입(파일 이동은 트랜잭션 밖, 행 삽입은 그 뒤 트랜잭션).
@@ -304,10 +307,10 @@ kind별 처리기:
 - `routes/mcp/+server.ts`에서 `mcp-handler`의 `createMcpHandler`로 도구를 등록하고 `withMcpAuth`로 Bearer를 검증해 GET·POST로 내보낸다(E 3절). `mcp-handler` 2.5.0의 `registerTool`은 `inputSchema`에 `zod` 스키마를 받고 핸들러 두 번째 인자 `ctx.http.authInfo`로 인증 정보를 준다.
 - Bearer 검증(`auth/bearer.ts`, `mcp/auth.ts`가 재노출): `sha256(token)`으로 `api_token` 조회 → 폐기·만료면 `401` → 성공 시 `last_used_at` 갱신(60초 간격으로 묶음) → `clientId = tokenId`, `scopes`를 `withMcpAuth`가 요청에 붙인다. 쿠키는 `/mcp`에서 보지 않는다.
 - 도구 하나당 파일 하나(`server/mcp/tools/*.ts`): `list_note_types`, `get_note_type`, `list_decks`, `search_notes`, `get_note`, `get_stats`, `add_notes`, `update_note`, `create_deck`, `delete_notes`, `suspend_cards`. `ping`은 M5에서 제거한다.
-- 각 도구는 `scope`(`read` | `write`)를 선언하고 공통 래퍼가 범위를 검사한다. `write` 토큰은 읽기 도구도 호출한다. `read` 토큰의 쓰기 도구 호출은 MCP 핸들러 바깥의 인증 래퍼가 요청 본문의 `tools/call` 도구 이름을 보고 HTTP `403` JSON 오류(E 2절 형식, `details.tool`, `details.required_scope`)로 끝낸다.
+- 각 도구는 `scope`(`read` | `write`)를 선언하고 공통 래퍼가 범위를 검사한다. `write` 토큰은 읽기 도구도 호출한다. `read` 토큰의 쓰기 도구 호출은 MCP 핸들러 바깥의 인증 래퍼가 요청 본문의 `tools/call` 도구 이름을 보고 HTTP `403` JSON 오류(E 2절 형식, `details.tool`, `details.required_scope`)로 끝낸다. 요청 본문이 JSON-RPC batch 배열이면 모든 `tools/call`을 각각 검사하고, 알 수 없는 도구 이름은 `write` 범위를 요구한다.
 - 입력 스키마는 `shared/schema/mcp.ts`의 zod를 쓴다. 출력은 요약 텍스트(`content[0].text`)와 `structuredContent`를 함께 주고, 도구 오류는 `isError: true` + `structuredContent.error`다. 목록·검색 도구는 `cursor`(마지막 ID)로 다음 페이지를 안내한다(E 3절).
 - 도구 진입점은 `ctx.actor = 'mcp'`, `ctx.tokenId = ctx.http?.authInfo?.clientId`, `ctx.now = Date.now()`로 서비스 함수만 호출한다. 규칙·검증·감사 기록은 서비스 계층에 둔다. `add_notes`의 `source_ref`에는 요청의 JSON-RPC id를 문자열로 남긴다.
-- `mcp-handler`의 `withMcpAuth`는 검증된 `AuthInfo`를 `req.auth`에 붙인 뒤 내부 핸들러를 호출하므로, 그 안쪽에서 요청 본문을 복사해 `tools/call`의 도구 범위를 먼저 검사한다.
+- `mcp-handler`의 `withMcpAuth`는 검증된 `AuthInfo`를 `req.auth`에 붙인 뒤 내부 핸들러를 호출하므로, 그 안쪽에서 요청 본문을 복사해 모든 `tools/call`의 도구 범위를 먼저 검사한다.
 
 ## 7. 인증
 

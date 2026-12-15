@@ -48,6 +48,35 @@ test('C7 new note live preview updates and saves from the header', async ({
   await expectNoHorizontalOverflow(page);
 });
 
+test('C7 unsaved page edits ask before browser back and keep values on cancel', async ({
+  context
+}) => {
+  const page = await openWithSession(context, { path: '/notes' });
+  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+  await page.locator('.notes-screen .head-actions a.primary').click();
+  await expect(page).toHaveURL(/\/notes\/new$/);
+  await expect(page.getByRole('heading', { name: '노트 추가', exact: true })).toBeVisible();
+  const value = unique('C7 unsaved back');
+  await fillField(page, 'front', value);
+
+  await page.goBack();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '저장하지 않은 변경' })).toBeVisible();
+  await dialog.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/notes\/new$/);
+  await expect(page.locator('#field-front')).toHaveValue(value);
+
+  await page.goBack();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '나가기', exact: true }).click();
+  await expect(page).toHaveURL(/\/notes$/);
+  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
+});
+
 test('C7 phone edit/preview tabs keep entered values', async ({ context }, testInfo) => {
   const page = await openWithSession(context, { path: '/notes/new' });
   await expect(page.getByRole('heading', { name: '노트 추가', exact: true })).toBeVisible({

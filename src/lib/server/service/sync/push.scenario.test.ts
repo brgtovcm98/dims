@@ -276,6 +276,134 @@ describe('sync push scenarios (F 8절, server side)', () => {
     ).not.toBeNull();
   });
 
+  it('cascades a note upsert tombstone to cards, tags and note_fts only within that note (B 4절)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [
+      deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' }),
+      noteOp(nextSeq(), {
+        id: 'note-1',
+        deckId: 'deck-1',
+        fields: { front: 'first front', back: 'first back' }
+      }),
+      noteOp(nextSeq(), {
+        id: 'note-2',
+        deckId: 'deck-1',
+        fields: { front: 'second front', back: 'second back' }
+      })
+    ]);
+    await push(db, 'device-1', [
+      {
+        device_seq: nextSeq(),
+        kind: 'upsert',
+        entity: 'note_tag',
+        entity_id: 'note-1:tag',
+        client_time: SYNC_NOW,
+        payload: {
+          note_id: 'note-1',
+          tag: 'tag',
+          created_at: SYNC_NOW,
+          updated_at: SYNC_NOW
+        }
+      }
+    ]);
+    const ftsCount = (noteId: string) =>
+      db.sqlite.prepare('SELECT note_id FROM note_fts WHERE note_id = ?').get(noteId);
+    expect(ftsCount('note-1')).toBeDefined();
+    expect(ftsCount('note-2')).toBeDefined();
+
+    const tombstone = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'first front', back: 'first back' },
+      updatedAt: SYNC_NOW + 1_000
+    });
+    tombstone.payload = { ...tombstone.payload, deleted_at: SYNC_NOW + 1_000 };
+    const response = await push(db, 'device-1', [tombstone]);
+    expect(response.results[0].status).toBe('applied');
+
+    expect(db.db.select().from(note).where(eq(note.id, 'note-1')).get()?.deletedAt).not.toBeNull();
+    expect(
+      db.db.select().from(card).where(eq(card.noteId, 'note-1')).get()?.deletedAt
+    ).not.toBeNull();
+    expect(
+      db.db
+        .select()
+        .from(noteTag)
+        .where(and(eq(noteTag.noteId, 'note-1'), eq(noteTag.tag, 'tag')))
+        .get()?.deletedAt
+    ).not.toBeNull();
+    expect(ftsCount('note-1')).toBeUndefined();
+
+    expect(db.db.select().from(note).where(eq(note.id, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(db.db.select().from(card).where(eq(card.noteId, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(ftsCount('note-2')).toBeDefined();
+  });
+
+  it('cascades a deck upsert tombstone to its notes, cards, tags and note_fts without touching other decks (B 4절)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [
+      deckOp(nextSeq(), { id: 'deck-1', name: 'Deck one' }),
+      deckOp(nextSeq(), { id: 'deck-2', name: 'Deck two' }),
+      noteOp(nextSeq(), {
+        id: 'note-1',
+        deckId: 'deck-1',
+        fields: { front: 'deck one front', back: 'deck one back' }
+      }),
+      noteOp(nextSeq(), {
+        id: 'note-2',
+        deckId: 'deck-2',
+        fields: { front: 'deck two front', back: 'deck two back' }
+      })
+    ]);
+    await push(db, 'device-1', [
+      {
+        device_seq: nextSeq(),
+        kind: 'upsert',
+        entity: 'note_tag',
+        entity_id: 'note-1:tag',
+        client_time: SYNC_NOW,
+        payload: {
+          note_id: 'note-1',
+          tag: 'tag',
+          created_at: SYNC_NOW,
+          updated_at: SYNC_NOW
+        }
+      }
+    ]);
+    const ftsCount = (noteId: string) =>
+      db.sqlite.prepare('SELECT note_id FROM note_fts WHERE note_id = ?').get(noteId);
+    expect(ftsCount('note-1')).toBeDefined();
+    expect(ftsCount('note-2')).toBeDefined();
+
+    const tombstone = deckOp(nextSeq(), {
+      id: 'deck-1',
+      name: 'Deck one',
+      updatedAt: SYNC_NOW + 1_000
+    });
+    tombstone.payload = { ...tombstone.payload, deleted_at: SYNC_NOW + 1_000 };
+    const response = await push(db, 'device-1', [tombstone]);
+    expect(response.results[0].status).toBe('applied');
+
+    expect(deckRowOf(db, 'deck-1').deletedAt).not.toBeNull();
+    expect(db.db.select().from(note).where(eq(note.id, 'note-1')).get()?.deletedAt).not.toBeNull();
+    expect(
+      db.db.select().from(card).where(eq(card.noteId, 'note-1')).get()?.deletedAt
+    ).not.toBeNull();
+    expect(
+      db.db
+        .select()
+        .from(noteTag)
+        .where(and(eq(noteTag.noteId, 'note-1'), eq(noteTag.tag, 'tag')))
+        .get()?.deletedAt
+    ).not.toBeNull();
+    expect(ftsCount('note-1')).toBeUndefined();
+
+    expect(deckRowOf(db, 'deck-2').deletedAt).toBeNull();
+    expect(db.db.select().from(note).where(eq(note.id, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(db.db.select().from(card).where(eq(card.noteId, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(ftsCount('note-2')).toBeDefined();
+  });
+
   it('merges the same normalized tag from two devices (F 8.7)', async () => {
     const db = setup();
     const { deck, note: noteCreate } = baseOps(db);
@@ -536,8 +664,19 @@ describe('sync push scenarios (F 8절, server side)', () => {
       { leech_threshold: -1 },
       { learning_steps: '' },
       { learning_steps: '   ' },
+      { learning_steps: 'bogus' },
       { relearning_steps: '' },
-      { relearning_steps: '  ' }
+      { relearning_steps: '  ' },
+      { relearning_steps: '10x' },
+      { timezone: 'Mars/Olympus' },
+      { theme: 'neon' },
+      { desired_retention: 0 },
+      { desired_retention: 1 },
+      { leech_action: 'suspend' },
+      { model: 'FSRS-6' },
+      { weights: [0.1, 0.2] },
+      { weights: Array.from({ length: 34 }, () => Number.NaN) },
+      { weights_version: 0 }
     ];
     const invalidOps = invalidPayloads.map((patch) => {
       const op = settingsOp(nextSeq(), { timezone: 'UTC', dayStartHour: 4 });
@@ -547,7 +686,16 @@ describe('sync push scenarios (F 8절, server side)', () => {
     const invalidResponse = await push(db, 'device-1', invalidOps);
     expect(invalidResponse.results.every((result) => result.status === 'rejected')).toBe(true);
     expect(invalidResponse.results.every((result) => result.reason === 'invalid_input')).toBe(true);
-    expect(db.db.select().from(settings).get()?.newPerDay).toBe(20);
+    expect(db.db.select().from(settings).get()).toMatchObject({
+      timezone: 'UTC',
+      theme: 'system',
+      desiredRetention: 0.9,
+      newPerDay: 20,
+      leechAction: 'tag_and_suspend',
+      model: 'FSRS-7',
+      weights: [],
+      weightsVersion: 1
+    });
 
     const validOp = settingsOp(nextSeq(), {
       timezone: 'UTC',
@@ -561,19 +709,117 @@ describe('sync push scenarios (F 8절, server side)', () => {
       maximum_interval: 1,
       leech_threshold: 1,
       learning_steps: '1m',
-      relearning_steps: '10m'
+      relearning_steps: '10m',
+      theme: 'dark',
+      desired_retention: 0.86,
+      leech_action: 'tag_only',
+      model: 'FSRS-7',
+      weights: Array.from({ length: 34 }, (_, index) => (index + 1) / 100),
+      weights_version: 3
     };
     const validResponse = await push(db, 'device-1', [validOp]);
     expect(validResponse.results[0].status).toBe('applied');
     const row = db.db.select().from(settings).get();
     expect(row).toMatchObject({
+      timezone: 'UTC',
+      theme: 'dark',
+      desiredRetention: 0.86,
       newPerDay: 0,
       reviewsPerDay: 0,
       maximumInterval: 1,
       leechThreshold: 1,
+      leechAction: 'tag_only',
+      model: 'FSRS-7',
+      weightsVersion: 3,
       learningSteps: '1m',
       relearningSteps: '10m'
     });
+    expect(row?.weights).toHaveLength(34);
+  });
+
+  it('rejects changing an existing note to another notetype (D 1절)', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+    await push(db, 'device-1', [noteTypeOp(nextSeq())]);
+    const beforeCard = db.db.select().from(card).all()[0];
+
+    const switched = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      notetype: 'custom-1',
+      versionId: 'version-1',
+      originalVersionId: 'basic@1',
+      fields: { front: 'changed' },
+      updatedAt: SYNC_NOW + 2_000
+    });
+    const response = await push(db, 'device-1', [switched]);
+    expect(response.results[0].status).toBe('rejected');
+    expect(response.results[0].reason).toBe('invalid_input');
+
+    const noteRow = db.db.select().from(note).where(eq(note.id, 'note-1')).get();
+    expect(noteRow).toMatchObject({
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'front', back: 'back' }
+    });
+    expect(cardRowOf(db, beforeCard.id).deletedAt).toBeNull();
+    expect(db.db.select().from(card).where(eq(card.noteId, 'note-1')).all()).toHaveLength(1);
+  });
+
+  it('buries and unburies only siblings of the reviewed card note (C 5·8절)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' })]);
+    await push(db, 'device-1', [
+      noteOp(nextSeq(), {
+        id: 'cloze-note',
+        deckId: 'deck-1',
+        fields: { text: '{{c1::a}} {{c2::b}}' },
+        notetype: 'cloze'
+      }),
+      noteOp(nextSeq(), {
+        id: 'other-note',
+        deckId: 'deck-1',
+        fields: { front: 'other', back: 'note' }
+      })
+    ]);
+    const clozeCards = db.db.select().from(card).where(eq(card.noteId, 'cloze-note')).all();
+    const reviewed = clozeCards.find((row) => row.cardOrd === 1)!;
+    const sibling = clozeCards.find((row) => row.cardOrd === 2)!;
+    const foreign = db.db.select().from(card).where(eq(card.noteId, 'other-note')).get()!;
+
+    const reviewTime = SYNC_NOW + 60_000;
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), reviewed, {
+        rating: Rating.Good,
+        reviewTime,
+        buriedCardIds: [sibling.id, foreign.id, 'missing-card']
+      })
+    ]);
+
+    const expectedUntil = nextDayStart(reviewTime, 'UTC', 4);
+    expect(cardRowOf(db, sibling.id).buriedUntil).toBe(expectedUntil);
+    expect(cardRowOf(db, foreign.id).buriedUntil).toBeNull();
+    const log = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, reviewed.id), eq(reviewLog.kind, 'review')))
+      .get()!;
+    expect(log.buriedCardIds).toEqual([sibling.id]);
+
+    // Even if a legacy/forged log row lists a foreign card, undo must not unbury it.
+    db.db
+      .update(reviewLog)
+      .set({ buriedCardIds: [sibling.id, foreign.id] })
+      .where(eq(reviewLog.id, log.id))
+      .run();
+    db.db.update(card).set({ buriedUntil: expectedUntil }).where(eq(card.id, foreign.id)).run();
+    const undoResponse = await push(db, 'device-1', [
+      undoOp(nextSeq(), reviewed.id, { reviewId: log.id, createdAt: SYNC_NOW + 120_000 })
+    ]);
+    expect(undoResponse.results[0].status).toBe('applied');
+    expect(cardRowOf(db, sibling.id).buriedUntil).toBeNull();
+    expect(cardRowOf(db, foreign.id).buriedUntil).toBe(expectedUntil);
   });
 
   it('stores a custom note type version atomically and rejects a changed redefinition', async () => {
@@ -1227,6 +1473,80 @@ describe('sync push scenarios (F 8절, server side)', () => {
     const conflict = await push(db, 'device-1', [redefined]);
     expect(conflict.results[0].status).toBe('rejected');
     expect(conflict.results[0].reason).toBe('builtin_read_only');
+  });
+
+  it('rejects invalid note status/source and empty normalized tags (B 3절, L3)', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+
+    const invalidStatus = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'changed', back: 'back' },
+      status: 'deleted',
+      updatedAt: SYNC_NOW + 1_000
+    });
+    const invalidSource = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'changed', back: 'back' },
+      updatedAt: SYNC_NOW + 2_000
+    });
+    invalidSource.payload = { ...invalidSource.payload, source: 'web' };
+
+    const invalidTagUpsert: SyncOp = {
+      device_seq: nextSeq(),
+      kind: 'upsert',
+      entity: 'note_tag',
+      entity_id: 'note-1:blank',
+      client_time: SYNC_NOW + 3_000,
+      payload: {
+        note_id: 'note-1',
+        tag: '   ',
+        created_at: SYNC_NOW,
+        updated_at: SYNC_NOW + 3_000
+      }
+    };
+    const invalidTagDelete: SyncOp = {
+      device_seq: nextSeq(),
+      kind: 'delete',
+      entity: 'note_tag',
+      entity_id: 'note-1:blank',
+      client_time: SYNC_NOW + 4_000,
+      payload: {
+        note_id: 'note-1',
+        tag: '   ',
+        updated_at: SYNC_NOW + 4_000
+      }
+    };
+
+    const response = await push(db, 'device-1', [
+      invalidStatus,
+      invalidSource,
+      invalidTagUpsert,
+      invalidTagDelete
+    ]);
+    expect(response.results.map((result) => result.status)).toEqual([
+      'rejected',
+      'rejected',
+      'rejected',
+      'rejected'
+    ]);
+    expect(response.results.map((result) => result.reason)).toEqual([
+      'invalid_input',
+      'invalid_input',
+      'invalid_input',
+      'invalid_input'
+    ]);
+
+    const stored = db.db.select().from(note).where(eq(note.id, 'note-1')).get();
+    expect(stored).toMatchObject({
+      status: 'active',
+      source: 'ui',
+      fields: { front: 'front', back: 'back' }
+    });
+    expect(db.db.select().from(noteTag).all()).toHaveLength(0);
   });
 
   it('recalculates note sort_text and checksum on the server (I 5절)', async () => {
