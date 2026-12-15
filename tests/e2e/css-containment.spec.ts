@@ -150,6 +150,7 @@ test('CSS URL sanitization blocks external resource requests', async ({ context 
     '.escaped-src { background-image: s\\72 c("https://evil.test/escaped-src.png"); }',
     '.comment-split-src { background-image: s/**/rc("https://evil.test/comment-split-src.png"); }',
     '.future { background-image: future-image("https://evil.test/future.png"); }',
+    '.safe-string::after { content: "See (https://example.com)"; }',
     '@font-face { font-family: Evil; src: u\\72l("https://evil.test/font.woff2"); }',
     '@\\69mport "https://evil.test/imported.css";'
   ].join('\n');
@@ -164,7 +165,8 @@ test('CSS URL sanitization blocks external resource requests', async ({ context 
     'src',
     'escaped-src',
     'comment-split-src',
-    'future'
+    'future',
+    'safe-string'
   ];
   const definition: NoteTypeDefinition = {
     ...attackDefinition(css),
@@ -210,6 +212,11 @@ test('CSS URL sanitization blocks external resource requests', async ({ context 
         host.evaluate((element) => Boolean(element.shadowRoot?.querySelector('.card.front')))
       )
       .toBe(true);
+    const safeStringContent = await host.evaluate((element) => {
+      const safe = element.shadowRoot?.querySelector('.safe-string');
+      return safe ? getComputedStyle(safe, '::after').content : '';
+    });
+    expect(safeStringContent).toContain('See (https://example.com)');
     await page.waitForTimeout(800);
     expect(externalRequests).toEqual([]);
   } finally {

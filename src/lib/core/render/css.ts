@@ -250,14 +250,112 @@ function findClosingParen(text: string, open: number): number {
   return text.length;
 }
 
-function collectFunctionFindings(
+interface DecodedStringToken {
+  value: string;
+  start: number;
+  end: number;
+}
+
+function findCssStringIntervals(text: string): Array<[number, number]> {
+  const intervals: Array<[number, number]> = [];
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index]!;
+    if (char !== '"' && char !== "'") {
+      index += 1;
+      continue;
+    }
+    const start = index;
+    const quote = char;
+    index += 1;
+    while (index < text.length) {
+      const current = text[index]!;
+      if (current === '\\') {
+        index += 1;
+        let hex = 0;
+        while (index < text.length && hex < 6 && /[0-9a-fA-F]/.test(text[index]!)) {
+          index += 1;
+          hex += 1;
+        }
+        if (hex > 0 && index < text.length && /\s/.test(text[index]!)) {
+          if (text[index] === '\r' && text[index + 1] === '\n') index += 2;
+          else index += 1;
+        } else if (hex === 0 && index < text.length) {
+          index += 1;
+        }
+        continue;
+      }
+      if (current === quote) {
+        index += 1;
+        break;
+      }
+      index += 1;
+    }
+    intervals.push([start, index]);
+  }
+  return intervals;
+}
+
+function maskDecodedStringLiterals(
   decoded: string,
+  map: number[],
+  intervals: Array<[number, number]>
+): { masked: string; strings: DecodedStringToken[] } {
+  if (intervals.length === 0) return { masked: decoded, strings: [] };
+  const chars = decoded.split('');
+  const strings: DecodedStringToken[] = [];
+  let intervalIndex = 0;
+  let token: DecodedStringToken | null = null;
+
+  const flush = () => {
+    if (token) {
+      strings.push(token);
+      token = null;
+    }
+  };
+
+  for (let decodedIndex = 0; decodedIndex < decoded.length; decodedIndex += 1) {
+    const sourceIndex = map[decodedIndex] ?? Number.MAX_SAFE_INTEGER;
+    while (intervalIndex < intervals.length && intervals[intervalIndex]![1] <= sourceIndex) {
+      flush();
+      intervalIndex += 1;
+    }
+    const interval = intervals[intervalIndex];
+    if (interval && interval[0] <= sourceIndex && sourceIndex < interval[1]) {
+      chars[decodedIndex] = ' ';
+      if (!token) {
+        token = { value: decoded[decodedIndex]!, start: decodedIndex, end: decodedIndex + 1 };
+      } else {
+        token.value += decoded[decodedIndex]!;
+        token.end = decodedIndex + 1;
+      }
+    } else {
+      flush();
+    }
+  }
+  flush();
+  return { masked: chars.join(''), strings };
+}
+
+function stringLiteralExternalUrl(token: DecodedStringToken): boolean {
+  const raw = token.value;
+  const quote = raw[0];
+  let inner = raw;
+  if ((quote === '"' || quote === "'") && raw.length >= 2 && raw.at(-1) === quote) {
+    inner = raw.slice(1, -1);
+  }
+  return /^(?:https?:)?\/\//i.test(inner.trim());
+}
+
+function collectFunctionFindings(
+  masked: string,
+  strings: DecodedStringToken[],
   originalOffset: (decodedIndex: number | undefined) => number,
   findings: CssSanitizeFinding[]
 ): void {
   FUNCTION_CALL_PATTERN.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = FUNCTION_CALL_PATTERN.exec(decoded)) !== null) {
+  while ((match = FUNCTION_CALL_PATTERN.exec(masked)) !== null) {
     const rawName = match[1] ?? '';
     const normalized = rawName.replace(/\s+/g, '').toLowerCase();
     const openParen = (match.index ?? 0) + match[0].length - 1;
@@ -268,13 +366,18 @@ function collectFunctionFindings(
         message: `${resource}() is removed from card CSS`,
         offset: originalOffset(match.index)
       });
-      FUNCTION_CALL_PATTERN.lastIndex = findClosingParen(decoded, openParen) + 1;
+      FUNCTION_CALL_PATTERN.lastIndex = findClosingParen(masked, openParen) + 1;
       continue;
     }
     if (normalized === 'url') continue;
 
-    const close = findClosingParen(decoded, openParen);
-    if (decoded.slice(openParen + 1, close).includes('//')) {
+    const close = findClosingParen(masked, openParen);
+    const argsStart = openParen + 1;
+    const maskedArgs = masked.slice(argsStart, close);
+    const hasStringUrl = strings.some(
+      (token) => token.end > argsStart && token.start < close && stringLiteralExternalUrl(token)
+    );
+    if (maskedArgs.includes('//') || hasStringUrl) {
       findings.push({
         code: 'sanitize_css_url',
         message: `${normalized}() with an external URL is removed from card CSS`,
@@ -291,7 +394,10 @@ function collectForbiddenTextFindings(
   end: number,
   findings: CssSanitizeFinding[]
 ): boolean {
-  const { decoded, map } = decodeCssEscapesWithMap(source.slice(start, end));
+  const slice = source.slice(start, end);
+  const intervals = findCssStringIntervals(slice);
+  const { decoded, map } = decodeCssEscapesWithMap(slice);
+  const { masked, strings } = maskDecodedStringLiterals(decoded, map, intervals);
   const before = findings.length;
   const originalOffset = (decodedIndex: number | undefined): number =>
     start + (map[decodedIndex ?? 0] ?? decodedIndex ?? 0);
@@ -322,7 +428,7 @@ function collectForbiddenTextFindings(
     }
   }
 
-  collectFunctionFindings(decoded, originalOffset, findings);
+  collectFunctionFindings(masked, strings, originalOffset, findings);
 
   return findings.length > before;
 }

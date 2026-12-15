@@ -179,6 +179,22 @@ describe('CSS sanitization', () => {
     }
   });
 
+  it('preserves URL-like text and // inside quoted string literals', () => {
+    const { css: output, findings } = sanitizeCssWithFindings(
+      '.x::after { content: "See (https://example.com)"; }' +
+        ".y::after { content: 'Also (//example.com/path)'; }" +
+        '.z { font-family: var(--font, "A//B"), sans-serif; color: red; }' +
+        '.escaped { content: "He said \\"see (https://example.com)\\""; }' +
+        ".single { content: 'See (https://example.com)'; }"
+    );
+    expect(output).toContain('content: "See (https://example.com)"');
+    expect(output).toContain("content: 'Also (//example.com/path)'");
+    expect(output).toContain('font-family: var(--font, "A//B"), sans-serif');
+    expect(output).toContain('He said');
+    expect(output).toContain("content: 'See (https://example.com)'");
+    expect(findings).toEqual([]);
+  });
+
   it('conservatively rejects unknown functions that contain external URLs and keeps safe functions', () => {
     const { css: output, findings } = sanitizeCssWithFindings(
       '.future { background: future-image("https://evil.test/future.png"); }' +
