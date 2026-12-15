@@ -26,6 +26,7 @@ import {
   serverSyncState
 } from '../../src/lib/server/db/schema.js';
 import { nextServerSeq } from '../../src/lib/server/db/seq.js';
+import { addFromMcp, markPendingDelete } from '../../src/lib/server/service/notes/index.js';
 import { SYNC_PROTOCOL } from '../../src/lib/shared/limits.js';
 import type { NoteTypeDefinition } from '../../src/lib/shared/types.js';
 
@@ -434,6 +435,45 @@ export async function seedNote(input: SeedNoteInput): Promise<{
   });
 
   return { noteId, cardIds: cards.map((item) => item.id) };
+}
+
+/** Creates a `draft` note through the MCP service path (source=mcp). */
+export async function seedMcpDraftNote(input: {
+  deckId: string;
+  front: string;
+  back: string;
+}): Promise<string> {
+  return withDb(async (db) => {
+    const result = await addFromMcp(
+      { db, now: Date.now(), actor: 'mcp', tokenId: null },
+      {
+        notes: [
+          {
+            deck_id: input.deckId,
+            notetype: 'basic',
+            fields: { front: input.front, back: input.back }
+          }
+        ],
+        activate: false
+      }
+    );
+    if (result.errors.length > 0 || result.added.length === 0) {
+      throw new Error(`seedMcpDraftNote failed: ${JSON.stringify(result.errors)}`);
+    }
+    return result.added[0]!.note_id;
+  });
+}
+
+/** Moves an existing server note to `pending_delete` through the MCP service path. */
+export async function seedMcpPendingDelete(noteId: string): Promise<void> {
+  await withDb((db) => {
+    const result = markPendingDelete({ db, now: Date.now(), actor: 'mcp', tokenId: null }, [
+      noteId
+    ]);
+    if (!result.updated.includes(noteId) && !(result.unchanged ?? []).includes(noteId)) {
+      throw new Error(`seedMcpPendingDelete failed for ${noteId}`);
+    }
+  });
 }
 
 export interface OpenDeviceOptions {
