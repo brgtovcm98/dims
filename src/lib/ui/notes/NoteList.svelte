@@ -505,10 +505,10 @@
   .notes-screen {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: var(--dims-space-2);
     min-width: 0;
     max-width: 100%;
-    padding: 32px 24px 24px;
+    padding: var(--dims-space-4) var(--dims-space-3) var(--dims-space-3);
     color: var(--dims-body);
   }
 
@@ -527,7 +527,7 @@
   .head-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     flex: 0 0 auto;
   }
 
@@ -595,7 +595,7 @@
     align-items: center;
     gap: 6px;
     min-height: 40px;
-    padding: 0 16px;
+    padding: 0 var(--dims-space-2);
     border-radius: var(--dims-radius);
     background: var(--dims-ink);
     color: var(--dims-on-primary);
@@ -607,7 +607,7 @@
 
   .tabs {
     display: flex;
-    gap: 8px;
+    gap: var(--dims-space-1);
     border-bottom: 1px solid var(--dims-line);
   }
 
@@ -643,7 +643,7 @@
   .body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: var(--dims-space-2);
     min-width: 0;
     max-width: 100%;
   }
@@ -666,7 +666,7 @@
 
   .error {
     margin: 0;
-    padding: 8px 12px;
+    padding: var(--dims-space-1) 12px;
     border-radius: var(--dims-radius);
     background: var(--dims-surface-alert);
     color: var(--dims-danger);
@@ -674,14 +674,14 @@
 
   .notice {
     margin: 0;
-    padding: 8px 12px;
+    padding: var(--dims-space-1) 12px;
     border-radius: var(--dims-radius);
     background: var(--dims-surface-success);
     color: var(--dims-review);
   }
 
   .empty {
-    padding: 32px 12px;
+    padding: var(--dims-space-4) 12px;
     text-align: center;
     color: var(--dims-ink-muted);
   }
@@ -698,14 +698,14 @@
       overflow-y: auto;
       background: var(--dims-paper);
       border-left: 1px solid var(--dims-line);
-      box-shadow: -8px 0 24px rgb(20 20 20 / 8%);
+      box-shadow: var(--dims-shadow-panel);
       z-index: 35;
     }
   }
 
   @media (max-width: 767px) {
     .notes-screen {
-      padding: 16px;
+      padding: var(--dims-space-2);
       padding-bottom: calc(84px + env(safe-area-inset-bottom));
       gap: 12px;
     }
@@ -720,11 +720,11 @@
 
     .tabs button {
       min-height: 36px;
-      padding: 0 8px;
+      padding: 0 var(--dims-space-1);
     }
 
     .empty .primary {
-      margin-top: 8px;
+      margin-top: var(--dims-space-1);
     }
   }
 </style>

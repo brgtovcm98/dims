@@ -65,7 +65,7 @@
 .card th,
 .card td {
   border: 1px solid var(--dims-border);
-  padding: 6px 8px;
+  padding: 6px var(--dims-space-1);
   text-align: left;
 }
 

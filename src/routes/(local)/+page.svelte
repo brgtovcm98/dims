@@ -222,7 +222,7 @@
     width: 100%;
     max-width: 1056px;
     margin: 0 auto;
-    padding: 44px 60px 32px;
+    padding: 44px 60px var(--dims-space-4);
   }
 
   .today-card {
@@ -239,7 +239,7 @@
     flex-direction: column;
     justify-content: center;
     gap: 14px;
-    padding: 28px 32px;
+    padding: 28px var(--dims-space-4);
     min-width: 0;
   }
 
@@ -264,9 +264,9 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     min-width: 0;
-    padding: 20px 32px;
+    padding: 20px var(--dims-space-4);
     border-left: 1px solid var(--dims-line);
   }
 
@@ -410,7 +410,7 @@
 
     .metric {
       gap: 6px;
-      padding: 10px 10px 16px;
+      padding: 10px 10px var(--dims-space-2);
     }
 
     .today-head + .metric {

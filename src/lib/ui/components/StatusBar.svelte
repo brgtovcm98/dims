@@ -99,7 +99,7 @@
     gap: 6px;
     width: 100%;
     min-height: 36px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 1px solid transparent;
     border-radius: var(--dims-radius-sm);
     background: transparent;

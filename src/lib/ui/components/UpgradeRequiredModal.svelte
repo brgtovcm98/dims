@@ -53,7 +53,7 @@
     display: grid;
     place-items: center;
     padding: var(--dims-space-2);
-    background: rgb(11 11 12 / 48%);
+    background: var(--dims-scrim);
   }
 
   .dialog {

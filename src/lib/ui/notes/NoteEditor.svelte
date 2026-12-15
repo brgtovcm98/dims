@@ -1766,7 +1766,7 @@
     gap: var(--dims-space-3);
     min-width: 0;
     max-width: 100%;
-    padding: 42px 60px 32px;
+    padding: 42px 60px var(--dims-space-4);
     width: 100%;
     margin: 0 auto;
     color: var(--dims-body);
@@ -1777,7 +1777,7 @@
   }
 
   .editor.panel {
-    padding: 28px 32px 0;
+    padding: 28px var(--dims-space-4) 0;
     gap: var(--dims-space-2);
     min-height: 100%;
   }
@@ -1821,13 +1821,13 @@
   .panel-tabs button.active {
     background: var(--dims-paper);
     color: var(--dims-ink);
-    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+    box-shadow: var(--dims-shadow-control);
   }
 
   .panel-head-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     margin-left: auto;
     flex: 0 0 auto;
   }
@@ -1837,7 +1837,7 @@
     align-items: center;
     gap: 6px;
     min-height: 38px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border-radius: var(--dims-radius);
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
@@ -1901,8 +1901,8 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 8px;
-    padding: 16px 0 24px;
+    gap: var(--dims-space-1);
+    padding: var(--dims-space-2) 0 var(--dims-space-3);
     border-top: 1px solid var(--dims-line);
     background: var(--dims-paper);
   }
@@ -2042,7 +2042,7 @@
   .editor-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 32px;
+    gap: var(--dims-space-4);
     min-width: 0;
     max-width: 100%;
   }
@@ -2145,7 +2145,7 @@
     background: var(--dims-soft);
     color: var(--dims-ink-muted);
     opacity: 1;
-    padding-right: 32px;
+    padding-right: var(--dims-space-4);
   }
 
   .field-box {
@@ -2175,7 +2175,7 @@
     gap: 6px;
     min-height: 32px;
     min-width: 32px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 0;
     border-radius: var(--dims-radius-sm);
     background: transparent;
@@ -2206,7 +2206,7 @@
   }
 
   .tb-btn.labeled {
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     font-weight: 500;
   }
 
@@ -2226,7 +2226,7 @@
     align-items: center;
     gap: 4px;
     min-height: 28px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 1px solid var(--dims-line);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);
@@ -2273,7 +2273,7 @@
   .field.compact {
     grid-template-columns: 108px minmax(0, 1fr);
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     min-height: 50px;
     padding: 0 18px;
   }
@@ -2404,7 +2404,7 @@
   .tags {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--dims-space-1);
     min-width: 0;
   }
 
@@ -2448,7 +2448,7 @@
     align-items: center;
     gap: 4px;
     min-height: 28px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-soft);
     color: var(--dims-ink);
@@ -2584,7 +2584,7 @@
   .panel-title {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     color: var(--dims-ink);
     font-size: var(--dims-text-sm);
     font-weight: 700;
@@ -2678,7 +2678,7 @@
   }
 
   .generated-table td {
-    padding: 8px 0;
+    padding: var(--dims-space-1) 0;
     vertical-align: middle;
     font-size: var(--dims-text-sm);
     border-top: 1px solid var(--dims-line);
@@ -2703,7 +2703,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    padding-right: 8px !important;
+    padding-right: var(--dims-space-1) !important;
   }
 
   .gc-state {
@@ -2749,7 +2749,7 @@
   }
 
   .empty {
-    padding: 16px;
+    padding: var(--dims-space-2);
     text-align: center;
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-sm);
@@ -2922,7 +2922,7 @@
     .mobile-tabs button.active {
       background: var(--dims-paper);
       color: var(--dims-ink);
-      box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+      box-shadow: var(--dims-shadow-control);
     }
 
     .editor.mobile-preview .editor-pane {
@@ -2961,7 +2961,7 @@
     select,
     input {
       min-height: var(--dims-field-compact-h);
-      padding: 0 8px;
+      padding: 0 var(--dims-space-1);
       font-size: var(--dims-text-sm);
     }
 
@@ -3056,7 +3056,7 @@
     position: fixed;
     inset: 0;
     z-index: 60;
-    background: rgb(11 11 12 / 48%);
+    background: var(--dims-scrim);
   }
 
   .editor.study {
@@ -3067,19 +3067,19 @@
     z-index: 61;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--dims-space-2);
     width: min(440px, 100vw);
     max-width: 100%;
     min-width: 0;
     min-height: 0;
     margin: 0;
-    padding: 24px 24px 0;
+    padding: var(--dims-space-3) var(--dims-space-3) 0;
     overflow-y: auto;
     border-left: 1px solid var(--dims-line);
     border-radius: 0;
     background: var(--dims-paper);
     color: var(--dims-body);
-    box-shadow: -8px 0 24px rgb(20 20 20 / 12%);
+    box-shadow: var(--dims-shadow-panel);
   }
 
   .editor.study .editor-header {
@@ -3099,7 +3099,7 @@
   .study-title-group {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     flex: 1 1 auto;
     min-width: 0;
   }
@@ -3116,7 +3116,7 @@
     display: inline-flex;
     align-items: center;
     min-height: 24px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border-radius: 999px;
     background: var(--dims-soft);
     color: var(--dims-ink-muted);
@@ -3154,14 +3154,14 @@
   .study-mobile-tabs button.active {
     background: var(--dims-paper);
     color: var(--dims-ink);
-    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+    box-shadow: var(--dims-shadow-control);
   }
 
   .study-info-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--dims-space-1);
     min-width: 0;
     min-height: 38px;
     padding: 0 12px;
@@ -3187,12 +3187,12 @@
   .editor.study .editor-body {
     grid-template-columns: minmax(0, 1fr);
     flex: 1 1 auto;
-    gap: 16px;
+    gap: var(--dims-space-2);
     min-width: 0;
   }
 
   .editor.study .editor-pane {
-    gap: 16px;
+    gap: var(--dims-space-2);
   }
 
   .editor.study .field-box {
@@ -3225,7 +3225,7 @@
     align-items: start;
     min-height: 0;
     padding: 0;
-    gap: 8px;
+    gap: var(--dims-space-1);
   }
 
   .editor.study .field-label {
@@ -3261,7 +3261,7 @@
 
   .editor.study .tag-box {
     min-height: 40px;
-    padding: 4px 8px;
+    padding: 4px var(--dims-space-1);
     gap: 4px;
   }
 
@@ -3279,7 +3279,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--dims-space-1);
     flex-wrap: wrap;
     min-width: 0;
   }
@@ -3314,13 +3314,13 @@
   }
 
   .editor.study .preview-panel {
-    padding: 16px;
+    padding: var(--dims-space-2);
     background: var(--dims-tint);
   }
 
   .editor.study .preview-card {
     min-height: 300px;
-    padding: 16px;
+    padding: var(--dims-space-2);
   }
 
   .editor.study.study-preview .editor-pane {
@@ -3332,7 +3332,7 @@
   }
 
   .editor.study .messages {
-    gap: 8px;
+    gap: var(--dims-space-1);
   }
 
   .study-footer {
@@ -3356,7 +3356,7 @@
   .study-footer-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--dims-space-1);
   }
 
   .editor.study.sheet {
@@ -3375,7 +3375,7 @@
     position: sticky;
     top: 0;
     z-index: 3;
-    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    padding: calc(10px + env(safe-area-inset-top)) var(--dims-space-2) 10px;
     border-bottom: 1px solid var(--dims-line);
     background: var(--dims-paper);
   }
@@ -3384,7 +3384,7 @@
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     width: 100%;
   }
 
@@ -3415,7 +3415,7 @@
   .study-head-save {
     justify-self: end;
     min-height: 36px;
-    padding: 0 16px;
+    padding: 0 var(--dims-space-2);
     font-size: var(--dims-text-sm);
   }
 
@@ -3423,7 +3423,7 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 4px;
-    margin: 12px 16px 0;
+    margin: 12px var(--dims-space-2) 0;
     padding: 4px;
     border-radius: var(--dims-radius);
     background: var(--dims-soft);
@@ -3434,17 +3434,17 @@
   }
 
   .editor.study.sheet .study-info-row {
-    margin: 12px 16px 0;
+    margin: 12px var(--dims-space-2) 0;
   }
 
   .editor.study.sheet .editor-body {
     flex: 0 0 auto;
-    padding: 16px;
+    padding: var(--dims-space-2);
   }
 
   .editor.study.sheet .study-footer {
     position: static;
-    padding: 0 16px calc(24px + env(safe-area-inset-bottom));
+    padding: 0 var(--dims-space-2) calc(var(--dims-space-3) + env(safe-area-inset-bottom));
     border-top: 0;
     margin-top: 4px;
   }

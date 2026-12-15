@@ -311,12 +311,15 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 |---|---|
 | `--dims-ink`, `--dims-ink-muted`, `--dims-body`, `--dims-learning`, `--dims-review`, `--dims-danger` | 글자·상태 색(`--dims-body`는 본문 글자) |
 | `--dims-canvas`, `--dims-paper`, `--dims-soft`, `--dims-tint`, `--dims-active`, `--dims-border`, `--dims-line`, `--dims-border-danger`, `--dims-border-strong`, `--dims-focus` | 배경·테두리·포커스 |
-| `--dims-surface-warning`, `--dims-surface-success`, `--dims-surface-alert`, `--dims-on-primary` | 상태 배경·주요 버튼 글자 |
+| `--dims-surface-warning`, `--dims-surface-success`, `--dims-surface-alert`, `--dims-on-primary`, `--dims-on-danger` | 상태 배경·주요 버튼·위험 버튼 글자(`--dims-on-danger`는 Figma `content-inverse` 값) |
+| `--dims-scrim`, `--dims-shadow-control`, `--dims-shadow-panel` | 모달 스크림·작은 컨트롤 그림자·오른쪽 패널 그림자(밝게·어둡게 값 모두 `tokens.css`) |
 | `--dims-space-1`~`--dims-space-5`(8px 기반 5단) | 간격 |
 | `--dims-radius`, `--dims-radius-sm`, `--dims-radius-lg`, `--dims-button-h`, `--dims-field-h`·`filter`·`compact`, `--dims-rating-w`·`h`, `--dims-sidebar-w`, `--dims-auth-card-w`, `--dims-brand-mark`, `--dims-brand-mark-sm`, `--dims-sync-icon`, `--dims-icon`, `--dims-focus-ring`·`offset`, `--dims-font`, `--dims-font-mono` | 모양·규격 |
 
 - `styles/tokens.css`에 `:root`(밝게)와 `:root[data-theme="dark"]`(어둡게) 두 벌을 둔다. 값은 Figma에서 내보내 손으로 고치지 않는다. 옮기는 방법은 M3 시작 때 정해 G 1절에 적는다.
-- 컴포넌트 CSS는 색·간격 값을 직접 쓰지 않고 이 변수만 쓴다. 정의되지 않은 변수 이름이나 `var(--x, #hex)` 같은 하드코딩 폴백을 쓰지 않는다(폴백이 렌더되면 다크 테마와 Figma 값이 어긋난다).
+- 컴포넌트 CSS는 색·간격 값을 직접 쓰지 않고 이 변수만 쓴다. 정의되지 않은 변수 이름이나 `var(--x, #hex)` 같은 하드코딩 폴백을 쓰지 않는다(폴백이 렌더되면 다크 테마와 Figma 값이 어긋난다). `tokens.css` 밖에서 `#hex`·`rgb()`·`rgba()`·`hsl()` 색 리터럴을 쓰지 않으며 `box-shadow`는 `--dims-shadow-*` 토큰(또는 `none`)만 쓴다. 사용자 HTML/CSS 템플릿의 Shadow DOM 내용과 인라인 SVG는 예외지만 가드 테스트에 명시한 파일만 허용한다.
+- 간격·반지름 `px` 직접 값은 `--dims-space-*`·`--dims-radius-*` 스케일에 정확히 맞는 값만 치환한다. 스케일 밖의 미세 보정(1·2px 등), 보더, 컴포넌트 고유 치수, 알약 모양(`999px`)과 화면별 값(4·12px 등)은 컴포넌트에 남기며, 전부 치환하려고 토큰 스케일을 늘리지 않는다.
+- 위험 채움 버튼(`--dims-danger` 배경) 위 글자는 `--dims-on-danger`를 쓴다. 밝게·어둡게 모두 WCAG AA(4.5:1) 이상이어야 하며 대비 비율을 `tokens.test.ts`에서 토큰 값으로 계산해 단언한다. 같은 기준으로 주요 버튼·상태 배경 위 글자도 점검한다.
 - 값은 Figma **변수**(화면 프레임이 바인딩한 값)를 기준으로 한다. 밝게: `--dims-canvas #f7f7f7`, `--dims-soft #f4f4f5`, `--dims-tint #f9f9fa`, `--dims-active #eaeaea`, `--dims-line #e4e4e7`, `--dims-body #3f3f46`, `--dims-border-danger #f2c6cc`. 어둡게: `--dims-tint #18181b`, `--dims-line #27272a`, `--dims-body #d4d4d8`, `--dims-border-danger #5c2a32`, `--dims-on-primary #111113`(나머지 어두운 값은 기존과 같다). Figma 색 견본 페이지와 변수가 다를 때는 변수를 따른다.
 - 간격(8px 기반 5단)·반지름 8·컨트롤 높이는 디자인 시스템 프레임의 규격과 같아 유지한다. Figma 변수의 반지름 4·12·16과 간격 6·10·12·20은 화면에서 쓰는 곳이 확정될 때 그 화면 작업에서 추가한다.
 - 노트 유형 정의에 없는 경고 테두리(`#f2d9b1`)는 어두운 값이 Figma에 없어 이번에 추가하지 않는다.
