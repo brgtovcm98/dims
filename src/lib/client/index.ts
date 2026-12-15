@@ -80,6 +80,7 @@ export { createSerialLock, navigatorLock, type SyncLock } from './sync/lock.js';
 export {
   SyncEngine,
   type Counts,
+  type PullProgress,
   type SyncEngineOptions,
   type SyncEngineState,
   type SyncRunResult,
