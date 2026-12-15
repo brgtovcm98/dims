@@ -170,6 +170,8 @@ describe('service/import upload → preview → run', () => {
       delimiter: 'comma',
       has_header: true,
       row_count: 2,
+      columns: uploaded.columns,
+      sample_rows: uploaded.sample_rows,
       version_id: 'basic@1'
     });
     expect(previewed.rows).toHaveLength(2);
@@ -272,6 +274,161 @@ describe('service/import upload → preview → run', () => {
     for (const wireRow of pulled.rows.note) {
       expect((wireRow as { server_seq: number }).server_seq).toBeGreaterThan(0);
     }
+  });
+
+  it('re-parses the same job in place when delimiter changes and rejects stale mapping length', async () => {
+    const uploaded = await upload(ctx, {
+      body: bytesOf('semicolon.csv'),
+      filename: 'semicolon.csv',
+      delimiter: 'auto',
+      has_header: true
+    });
+    const initial = await preview(ctx, uploaded.id, basicOptions());
+    expect(initial).toMatchObject({
+      id: uploaded.id,
+      delimiter: 'semicolon',
+      has_header: true,
+      row_count: 2,
+      columns: [
+        { index: 0, header: 'front' },
+        { index: 1, header: 'back' },
+        { index: 2, header: 'tag' }
+      ],
+      sample_rows: [
+        ['uno', 'one', 'numbers'],
+        ['dos', 'two', 'numbers']
+      ]
+    });
+    expect(current.db.select().from(importJob).all()).toHaveLength(1);
+
+    // Explicit pipe parsing turns every line into one column; the old length-3
+    // mapping must be rejected with 422 and leave the job untouched.
+    await expectDomainError(() => preview(ctx, uploaded.id, basicOptions({ delimiter: 'pipe' })), {
+      code: 'invalid_input',
+      status: 422,
+      details: { reason: 'invalid_mapping' }
+    });
+
+    const reparsed = await preview(
+      ctx,
+      uploaded.id,
+      basicOptions({
+        delimiter: 'pipe',
+        mapping: [{ kind: 'field', field_id: 'front' }]
+      })
+    );
+    expect(reparsed).toMatchObject({
+      id: uploaded.id,
+      delimiter: 'pipe',
+      has_header: true,
+      row_count: 2,
+      columns: [{ index: 0, header: 'front;back;tag' }],
+      sample_rows: [['uno;one;numbers'], ['dos;two;numbers']],
+      version_id: 'basic@1'
+    });
+    expect(reparsed.rows[0]).toMatchObject({
+      row_number: 2,
+      action: 'add',
+      cards: 1,
+      fields: { front: 'uno;one;numbers', back: '', memo: '' }
+    });
+    expect(reparsed.totals.notes_to_add).toBe(2);
+
+    const jobs = current.db.select().from(importJob).all();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ id: uploaded.id, status: 'previewed' });
+    expect(jobs[0].options).toMatchObject({
+      delimiter: 'pipe',
+      mapping: [{ kind: 'field', field_id: 'front' }]
+    });
+  });
+
+  it('re-parses the same job in place when has_header toggles off and on', async () => {
+    const uploaded = await upload(ctx, {
+      body: bytesOf('headerless.tsv'),
+      filename: 'headerless.tsv',
+      delimiter: 'auto',
+      has_header: false
+    });
+    expect(uploaded).toMatchObject({
+      delimiter: 'tab',
+      has_header: false,
+      row_count: 2,
+      columns: [
+        { index: 0, header: null },
+        { index: 1, header: null }
+      ],
+      sample_rows: [
+        ['猫', 'cat'],
+        ['犬', 'dog']
+      ]
+    });
+
+    const headerless = await preview(
+      ctx,
+      uploaded.id,
+      basicOptions({
+        has_header: false,
+        mapping: [
+          { kind: 'field', field_id: 'front' },
+          { kind: 'field', field_id: 'back' }
+        ]
+      })
+    );
+    expect(headerless).toMatchObject({
+      id: uploaded.id,
+      delimiter: 'tab',
+      has_header: false,
+      row_count: 2,
+      columns: [
+        { index: 0, header: null },
+        { index: 1, header: null }
+      ],
+      sample_rows: [
+        ['猫', 'cat'],
+        ['犬', 'dog']
+      ]
+    });
+    expect(headerless.rows[0]).toMatchObject({
+      row_number: 1,
+      action: 'add',
+      fields: { front: '猫', back: 'cat', memo: '' }
+    });
+
+    const withHeader = await preview(
+      ctx,
+      uploaded.id,
+      basicOptions({
+        has_header: true,
+        mapping: [
+          { kind: 'field', field_id: 'front' },
+          { kind: 'field', field_id: 'back' }
+        ]
+      })
+    );
+    expect(withHeader).toMatchObject({
+      id: uploaded.id,
+      delimiter: 'tab',
+      has_header: true,
+      row_count: 1,
+      columns: [
+        { index: 0, header: '猫' },
+        { index: 1, header: 'cat' }
+      ],
+      sample_rows: [['犬', 'dog']]
+    });
+    expect(withHeader.rows).toHaveLength(1);
+    expect(withHeader.rows[0]).toMatchObject({
+      row_number: 2,
+      action: 'add',
+      fields: { front: '犬', back: 'dog', memo: '' }
+    });
+    expect(withHeader.totals.notes_to_add).toBe(1);
+
+    const jobs = current.db.select().from(importJob).all();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ id: uploaded.id, status: 'previewed' });
+    expect(jobs[0].options).toMatchObject({ has_header: true, delimiter: 'auto' });
   });
 
   it('skips duplicates when importing the same file twice', async () => {

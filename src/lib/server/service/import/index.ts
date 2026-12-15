@@ -27,7 +27,13 @@ import {
   type ValidatedImportRow
 } from '../../../core/import/index.js';
 import { uuidv7 } from '../../../core/ids/uuidv7.js';
-import type { ColumnMap, ImportOptions } from '../../../shared/schema/import.js';
+import type {
+  ColumnMap,
+  ImportOptions,
+  ImportPreviewResponse,
+  ImportPreviewRow,
+  ImportTotalsResponse
+} from '../../../shared/schema/import.js';
 import type { DelimiterOption } from '../../../core/import/delimiter.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, IMPORT_SAMPLE_ROWS } from '../../../shared/limits.js';
@@ -66,33 +72,7 @@ export interface ImportUploadResponse {
   suggested_mapping: ColumnMap[];
 }
 
-export interface ImportPreviewRow {
-  row_number: number;
-  fields: Record<string, string>;
-  tags: string[];
-  action: 'add' | 'skip' | 'error';
-  cards: number;
-  warnings: string[];
-  errors: Array<{ field_id: string | null; reason: string }>;
-}
-
-export interface ImportTotalsResponse {
-  notes_to_add: number;
-  cards_to_create: number;
-  skipped: number;
-  errors: number;
-  warnings: number;
-}
-
-export interface ImportPreviewResponse {
-  id: string;
-  delimiter: ImportDelimiter;
-  has_header: boolean;
-  row_count: number;
-  version_id: string;
-  rows: ImportPreviewRow[];
-  totals: ImportTotalsResponse;
-}
+export type { ImportPreviewResponse, ImportPreviewRow, ImportTotalsResponse };
 
 export interface ImportSummary {
   notes_added: number;
@@ -456,6 +436,8 @@ async function preview(
     delimiter: document.delimiter,
     has_header: options.has_header,
     row_count: document.rows.length,
+    columns: document.columns,
+    sample_rows: sampleRows(document.rows, IMPORT_SAMPLE_ROWS),
     version_id: options.version_id,
     rows: resolved.rows.slice(0, IMPORT_SAMPLE_ROWS).map(toPreviewRow),
     totals: resolved.totals

@@ -33,3 +33,42 @@ export type ImportDelimiterOption = z.infer<typeof importDelimiterSchema>;
 export type ColumnMap = z.infer<typeof columnMapSchema>;
 export type ImportOptions = z.infer<typeof importOptionsSchema>;
 export type ImportUploadQuery = z.infer<typeof importUploadQuerySchema>;
+
+// --- import API responses (E 2절) ------------------------------------------
+
+export type ImportDelimiter = Exclude<ImportDelimiterOption, 'auto'>;
+
+export interface ImportColumn {
+  index: number;
+  header: string | null;
+}
+
+export interface ImportPreviewRow {
+  row_number: number;
+  fields: Record<string, string>;
+  tags: string[];
+  action: 'add' | 'skip' | 'error';
+  cards: number;
+  warnings: string[];
+  errors: Array<{ field_id: string | null; reason: string }>;
+}
+
+export interface ImportTotalsResponse {
+  notes_to_add: number;
+  cards_to_create: number;
+  skipped: number;
+  errors: number;
+  warnings: number;
+}
+
+export interface ImportPreviewResponse {
+  id: string;
+  delimiter: ImportDelimiter;
+  has_header: boolean;
+  row_count: number;
+  columns: ImportColumn[];
+  sample_rows: string[][];
+  version_id: string;
+  rows: ImportPreviewRow[];
+  totals: ImportTotalsResponse;
+}
