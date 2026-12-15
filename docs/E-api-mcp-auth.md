@@ -118,7 +118,7 @@
 }
 ```
 - `format`은 `"dims-export"`, `format_version`은 현재 `1`, `exported_at`은 UTC ms다. 호환되지 않는 형식 변경 시 `format_version`을 올린다.
-- 각 표 배열의 행은 B 문서 3절의 열 이름을 `snake_case`로 그대로 쓴다(동기화 와이어와 같은 이름). JSON 열(`definition`, `fields`, `weights`, `buried_card_ids`)은 문자열이 아니라 JSON 값으로 넣는다. 소프트 삭제 행도 `deleted_at`과 함께 포함한다.
+- 각 표 배열의 행은 B 문서 3절의 열 이름을 `snake_case`로 그대로 쓴다(동기화 와이어와 같은 이름). JSON 열(`definition`, `fields`, `weights`, `buried_card_ids`)은 문자열이 아니라 JSON 값으로 넣고, 불리언 열(`mcp_notes_as_draft`, `enable_fuzz`, `bury_siblings`, `suspended`)은 `true`/`false`로 넣는다. 소프트 삭제 행도 `deleted_at`과 함께 포함한다.
 - 포함 표: `settings`, `deck`, `note_type`, `note_type_version`, `note`, `card`, `note_tag`, `review_log`, `review_undo`, `media`(메타데이터 행만, 파일 바이트는 제외). 이 내보내기만으로 노트·카드·덱·태그·노트 유형·복습 기록·설정을 읽을 수 있으며 미디어 파일은 `/data/media`를 따로 복사한다.
 - 제외: 비밀번호 해시(환경 변수), `session`, `api_token`(토큰 해시 포함), `device`(기기 인증 정보), `schema_rejection`, `import_job`, `audit_log`, 서버 전용 `server_sync_state`·`note_fts`. 토큰·세션 해시와 기기 정보는 어떤 행에도 포함되지 않는다.
 - 행 순서는 표별 저장 순서로 고정하지 않는다. 하나의 읽기 트랜잭션 스냅샷에서 읽는다.
