@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expectGolden } from './__fixtures__/golden.js';
+import { expectGolden } from '../../../../tests/fixtures/render/golden.js';
 import { japaneseDefinition, japaneseFields, renderCases } from './__fixtures__/notes.js';
 import { renderFaces, wrapCardFace } from './faces.js';
 
