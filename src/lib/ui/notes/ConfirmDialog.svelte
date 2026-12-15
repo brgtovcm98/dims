@@ -41,7 +41,7 @@
     display: grid;
     place-items: center;
     padding: 16px;
-    background: rgb(0 0 0 / 0.45);
+    background: color-mix(in srgb, var(--dims-ink) 48%, transparent);
   }
 
   .dialog {
@@ -49,11 +49,11 @@
     max-width: 100%;
     max-height: min(88vh, 640px);
     overflow: auto;
-    border-radius: var(--dims-radius-8, 8px);
-    background: var(--dims-surface-paper, #fff);
-    color: var(--dims-content-body, #24272c);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-body);
     padding: 24px;
-    box-shadow: 0 12px 32px rgb(0 0 0 / 0.2);
+    box-shadow: var(--dims-shadow-popover);
   }
 
   h2 {
@@ -76,21 +76,21 @@
     min-height: 40px;
     padding: 0 16px;
     border: 1px solid transparent;
-    border-radius: var(--dims-radius-8, 8px);
+    border-radius: var(--dims-radius);
     font: inherit;
     cursor: pointer;
-    background: var(--dims-surface-action, #2f6fed);
-    color: var(--dims-content-inverse, #fff);
+    background: var(--dims-ink);
+    color: var(--dims-on-primary);
   }
 
   button.secondary {
-    border-color: var(--dims-border-control, #c4c8ce);
-    background: var(--dims-surface-paper, #fff);
-    color: var(--dims-content-body, #24272c);
+    border-color: var(--dims-border);
+    background: var(--dims-paper);
+    color: var(--dims-body);
   }
 
   button.danger {
-    background: var(--dims-content-danger, #c0392b);
+    background: var(--dims-danger);
   }
 
   @media (max-width: 767px) {
@@ -101,9 +101,9 @@
 
     .dialog {
       width: 100%;
-      border-radius: var(--dims-radius, 8px) var(--dims-radius, 8px) 0 0;
-      padding: var(--dims-space-2, 16px);
-      padding-bottom: calc(var(--dims-space-2, 16px) + env(safe-area-inset-bottom));
+      border-radius: var(--dims-radius) var(--dims-radius) 0 0;
+      padding: var(--dims-space-2);
+      padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
     }
 
     .actions {
