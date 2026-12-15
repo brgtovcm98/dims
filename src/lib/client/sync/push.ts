@@ -5,6 +5,7 @@ import type { DimsDB } from '../db/dexie.js';
 import { getSyncState } from './state.js';
 import type { SyncTransport } from './protocol.js';
 import { PUSH_BATCH_SIZE, SYNC_PROTOCOL } from './protocol.js';
+import { hydrateLegacyOutboxIds } from './legacy-op-ids.js';
 import type { OutboxRow } from '../db/tables.js';
 
 export interface PushOutcome {
@@ -39,13 +40,14 @@ export async function pushOutbox(
   };
 
   for (let batch = 0; batch < 100; batch += 1) {
-    const ops = await db.outbox.orderBy('device_seq').limit(PUSH_BATCH_SIZE).toArray();
-    if (ops.length === 0) break;
+    const rawOps = await db.outbox.orderBy('device_seq').limit(PUSH_BATCH_SIZE).toArray();
+    if (rawOps.length === 0) break;
 
     const state = await getSyncState(db);
     if (!state.device_id) {
       throw new Error('sync state has no device_id; log in before pushing');
     }
+    const ops = await hydrateLegacyOutboxIds(db, rawOps);
     const response = await transport.push({
       protocol: SYNC_PROTOCOL,
       device_id: state.device_id,

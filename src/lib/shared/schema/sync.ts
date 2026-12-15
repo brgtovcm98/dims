@@ -166,8 +166,8 @@ export const cardPayloadSchema = z.object({
 // --- review payloads -------------------------------------------------------
 
 export const reviewPayloadSchema = z.object({
-  /** Device-created review_log UUIDv7 (B 1절); absent only for legacy ops. */
-  id: z.string().min(1).max(128).optional(),
+  /** Device-created review_log UUID (B 1절); absent only for legacy ops. */
+  id: z.uuid().optional(),
   card_id: z.string().min(1),
   rating: integer.min(1).max(4),
   review_time: timestamp,
@@ -187,15 +187,15 @@ export const reviewPayloadSchema = z.object({
 });
 
 export const resetPayloadSchema = z.object({
-  /** Device-created review_log(kind='reset') UUIDv7. */
-  id: z.string().min(1).max(128).optional(),
+  /** Device-created review_log(kind='reset') UUID. */
+  id: z.uuid().optional(),
   card_id: z.string().min(1),
   review_time: timestamp.optional()
 });
 
 export const undoPayloadSchema = z.object({
-  /** Device-created review_undo UUIDv7. */
-  id: z.string().min(1).max(128).optional(),
+  /** Device-created review_undo UUID. */
+  id: z.uuid().optional(),
   card_id: z.string().min(1),
   review_id: z.string().min(1).optional(),
   created_at: timestamp.optional()

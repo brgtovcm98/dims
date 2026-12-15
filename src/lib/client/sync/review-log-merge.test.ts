@@ -184,6 +184,62 @@ describe('review_log id merge across devices', () => {
     }
   });
 
+  it('fills missing ids on legacy id-less review/undo outbox ops before push', async () => {
+    server = createTestDatabase(NOW);
+    configureSettings(server.db, { timezone: 'UTC', dayStartHour: 4 });
+    insertDevice(server, { id: 'device-a' });
+    const transportA = serverTransport(server, 'device-a');
+    await upsertSettingsLocally(store, { timezone: 'UTC', day_start_hour: 4 }, NOW);
+    await upsertDeckLocally(store, {
+      id: 'deck-sync',
+      groupName: 'Group',
+      name: 'Sync Deck',
+      now: NOW
+    });
+    await saveNoteLocally(store, {
+      id: 'note-sync',
+      deckId: 'deck-sync',
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'Front', back: 'Back' },
+      now: NOW
+    });
+    const card = (await db.card.where('note_id').equals('note-sync').first())!;
+    const engineA = engineFor(db, transportA);
+    expect((await engineA.request('manual')).state).toBe('idle');
+    expect(await db.outbox.count()).toBe(0);
+
+    const reviewed = await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 500,
+      now: NOW + 1_000
+    });
+    await undoLastReviewLocally(store, { cardId: card.id, now: NOW + 2_000 });
+    const localUndo = (await db.review_undo.toArray())[0]!;
+    const legacyOps = (await db.outbox.toArray()).map((op) => {
+      if (op.kind !== 'review' && op.kind !== 'undo' && op.kind !== 'reset') return op;
+      const { id: _id, ...payload } = op.payload;
+      return { ...op, payload };
+    });
+    await db.transaction('rw', db.outbox, async () => {
+      await db.outbox.clear();
+      for (const op of legacyOps) await db.outbox.put(op);
+    });
+
+    expect((await engineA.request('manual')).state).toBe('idle');
+    expect(await db.outbox.count()).toBe(0);
+    expect(server.db.select().from(reviewLog).all()).toHaveLength(1);
+    expect(server.db.select().from(reviewLog).get()?.id).toBe(reviewed.logId);
+    expect(server.db.select().from(reviewUndo).all()).toHaveLength(1);
+    expect(server.db.select().from(reviewUndo).get()).toMatchObject({
+      id: localUndo.id,
+      reviewId: reviewed.logId
+    });
+    expect(await db.review_log.count()).toBe(1);
+    expect(await db.review_undo.count()).toBe(1);
+  });
+
   it('merges an existing legacy local duplicate on pull and remaps undo references', async () => {
     await saveNoteLocally(store, {
       id: 'note-legacy-1',

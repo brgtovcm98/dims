@@ -37,10 +37,16 @@ function sameReviewPayload(left: ReviewLogRow, right: ReviewLogRow): boolean {
 }
 
 export async function mergeDuplicateLocalReviewLogs(db: DimsDB): Promise<number> {
-  const rows = await db.review_log.toArray();
-  const localRows = rows.filter((row) => row.server_seq === 0);
-  const serverRows = rows.filter((row) => row.server_seq > 0);
-  if (localRows.length === 0 || serverRows.length === 0) return 0;
+  // Pull pages run on every sync; avoid scanning the whole review_log table.
+  // Query only temporary local rows (server_seq === 0) and, only when any
+  // exist, the candidate server rows for those card ids.
+  const localRows = await db.review_log.where('server_seq').equals(0).toArray();
+  if (localRows.length === 0) return 0;
+  const cardIds = [...new Set(localRows.map((row) => row.card_id))];
+  const serverRows = (await db.review_log.where('card_id').anyOf(cardIds).toArray()).filter(
+    (row) => row.server_seq > 0
+  );
+  if (serverRows.length === 0) return 0;
 
   const usedServerIds = new Set<string>();
   const remap = new Map<string, string>();
