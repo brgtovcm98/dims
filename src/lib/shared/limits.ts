@@ -5,7 +5,7 @@
  * both sides to update together. Clients keep their outbox and show C4 when the
  * server answers `426`.
  */
-export const SYNC_PROTOCOL = 2;
+export const SYNC_PROTOCOL = 3;
 
 /** F 4절: at most 500 operations in one push request. */
 export const SYNC_PUSH_MAX_OPS = 500;

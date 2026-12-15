@@ -7,93 +7,27 @@
 import createDOMPurify, { type Config, type DOMPurify, type WindowLike } from 'dompurify';
 import { isMediaPath } from './media.js';
 
-export type SanitizeMode = 'blocks' | 'html';
+import {
+  SANITIZE_FORBID_ATTR,
+  SANITIZE_FORBID_TAGS,
+  allowedAttrsFor,
+  allowedTagsFor,
+  type SanitizeMode
+} from './sanitize-rules.js';
 
-const BASE_TAGS = [
-  'a',
-  'audio',
-  'b',
-  'blockquote',
-  'br',
-  'caption',
-  'code',
-  'del',
-  'em',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'hr',
-  'i',
-  'img',
-  'ins',
-  'li',
-  'ol',
-  'p',
-  'pre',
-  's',
-  'span',
-  'strong',
-  'table',
-  'tbody',
-  'td',
-  'tfoot',
-  'th',
-  'thead',
-  'tr',
-  'u',
-  'ul'
-];
-
-const HTML_EXTRA_TAGS = [
-  'div',
-  'section',
-  'header',
-  'footer',
-  'small',
-  'sup',
-  'sub',
-  'mark',
-  'ruby',
-  'rt',
-  'rp',
-  'details',
-  'summary'
-];
-
-const BASE_ATTRS = ['alt', 'class', 'controls', 'href', 'src', 'title'];
-const HTML_EXTRA_ATTRS = ['dir', 'lang'];
-
-const FORBID_TAGS = [
-  'script',
-  'iframe',
-  'object',
-  'embed',
-  'form',
-  'style',
-  'link',
-  'meta',
-  'input',
-  'button',
-  'textarea',
-  'select'
-];
-
-const FORBID_ATTR = ['style'];
+export type { SanitizeMode } from './sanitize-rules.js';
 
 const instances = new WeakMap<object, Partial<Record<SanitizeMode, DOMPurify>>>();
 
 export function sanitizeHtml(html: string, mode: SanitizeMode, windowLike?: WindowLike): string {
   const purify = getInstance(mode, windowLike);
   const config: Config = {
-    ALLOWED_TAGS: mode === 'html' ? [...BASE_TAGS, ...HTML_EXTRA_TAGS] : BASE_TAGS,
-    ALLOWED_ATTR: mode === 'html' ? [...BASE_ATTRS, ...HTML_EXTRA_ATTRS] : BASE_ATTRS,
+    ALLOWED_TAGS: [...allowedTagsFor(mode)],
+    ALLOWED_ATTR: [...allowedAttrsFor(mode)],
     ALLOW_ARIA_ATTR: true,
     ALLOW_DATA_ATTR: false,
-    FORBID_TAGS,
-    FORBID_ATTR,
+    FORBID_TAGS: [...SANITIZE_FORBID_TAGS],
+    FORBID_ATTR: [...SANITIZE_FORBID_ATTR],
     KEEP_CONTENT: true
   };
 

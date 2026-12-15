@@ -54,7 +54,7 @@ export async function resetCardLocally(
       'reset',
       'card',
       after.id,
-      { card_id: after.id, review_time: now },
+      { id: logId, card_id: after.id, review_time: now },
       deviceSeq
     );
   });

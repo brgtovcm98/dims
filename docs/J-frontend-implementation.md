@@ -201,7 +201,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 
 ### 학습 (P03) — `StudySession`
 - 진입 시 `requestSync('study')`를 기다리지 않고 로컬 큐로 시작한다.
-- 큐 계산: 대상 덱(또는 그룹의 덱 목록)의 카드를 `[deck_id+suspended+state+due_at]` 인덱스로 거른 뒤 `core/queue.build`에 넣는다. 오늘 로그 요약은 `review_log`의 `review_time ≥ dayStart`로 센다.
+- 큐 계산: 대상 덱(또는 그룹의 덱 목록)의 카드를 `[deck_id+suspended+state+due_at]` 인덱스로 거른 뒤 `core/queue.build`에 넣는다. 홈의 활성 덱 8개 이상 일괄 요약은 표 1회 스캔 예외다(I 3절). 입력은 카드 ID 오름차순으로 고정한다. 오늘 로그 요약은 `review_log`의 `review_time ≥ dayStart`로 센다.
 - 상태: `current`, `revealed`, `typedAnswer`, `undoStack`(최대 10, 같은 세션), `remaining`. 회전이나 화면 크기 변경에도 이 객체를 그대로 두므로 카드·공개 여부·입력값이 유지된다(H P03).
 - 평가 후 바로 다음 카드로 넘어간다. 토스트를 띄우지 않는다(거머리 제외).
 - 평가 버튼의 다음 간격은 카드가 바뀔 때 `previewIntervals`로 한 번 계산한다.

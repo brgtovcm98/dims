@@ -245,11 +245,20 @@ export function handleNoteTypeUpsert(
     existingType && existingType.archivedAt !== null
       ? existingType.archivedAt
       : (payload.archived_at ?? null);
+  // Only a newly created immutable version can move the current pointer.
+  // Replayed/metadata-only upserts carry an existing version and must not
+  // roll the pointer back (e.g. a stale device renaming after another device
+  // saved v2).
+  const isNewVersion = !existingVersion;
   const pointerWins =
-    !existingType ||
-    payload.updated_at > existingType.updatedAt ||
-    (payload.updated_at === existingType.updatedAt &&
-      version.id > (existingType.currentVersionId ?? ''));
+    existingType !== undefined &&
+    isNewVersion &&
+    (payload.updated_at > existingType.updatedAt ||
+      (payload.updated_at === existingType.updatedAt &&
+        version.id > (existingType.currentVersionId ?? '')));
+  const metadataWins =
+    existingType !== undefined &&
+    incomingWins({ updatedAt: payload.updated_at, deviceId: ctx.deviceId }, lwwOf(existingType));
 
   if (!existingType) {
     tx.insert(noteType)
@@ -281,11 +290,11 @@ export function handleNoteTypeUpsert(
       .run();
   }
 
-  if (existingType && pointerWins) {
+  if (existingType && (pointerWins || metadataWins)) {
     tx.update(noteType)
       .set({
         name: payload.name,
-        currentVersionId: version.id,
+        currentVersionId: pointerWins ? version.id : existingType.currentVersionId,
         archivedAt,
         updatedAt: payload.updated_at,
         deletedAt: payload.deleted_at ?? null,
@@ -399,7 +408,13 @@ export function handleNoteUpsert(
   const modelVersion = settingsRow?.model ?? 'FSRS-7';
 
   const existingCards = tx
-    .select({ id: card.id, deletedAt: card.deletedAt })
+    .select({
+      id: card.id,
+      deletedAt: card.deletedAt,
+      deckId: card.deckId,
+      templateId: card.templateId,
+      cardOrd: card.cardOrd
+    })
     .from(card)
     .where(eq(card.noteId, payload.id))
     .all();
@@ -413,21 +428,7 @@ export function handleNoteUpsert(
   );
 
   const computedById = new Map(prepared.cards.map((computed) => [computed.id, computed]));
-
-  // Deck moves update the `card.deck_id` cache for every existing card.
-  for (const row of existingCards) {
-    const existingCard = tx.select().from(card).where(eq(card.id, row.id)).get();
-    if (!existingCard || existingCard.deckId === payload.deck_id) continue;
-    tx.update(card)
-      .set({
-        deckId: payload.deck_id,
-        updatedAt: ctx.now,
-        deviceId: ctx.deviceId,
-        serverSeq: nextServerSeq(tx)
-      })
-      .where(eq(card.id, row.id))
-      .run();
-  }
+  const existingCardById = new Map(existingCards.map((row) => [row.id, row]));
 
   for (const id of diff.create) {
     const computed = computedById.get(id);
@@ -461,10 +462,14 @@ export function handleNoteUpsert(
   }
 
   for (const id of diff.revive) {
+    const computed = computedById.get(id);
+    if (!computed) continue;
     tx.update(card)
       .set({
         deletedAt: null,
         deckId: payload.deck_id,
+        templateId: computed.templateId,
+        cardOrd: computed.cardOrd,
         updatedAt: ctx.now,
         deviceId: ctx.deviceId,
         serverSeq: nextServerSeq(tx)
@@ -483,6 +488,32 @@ export function handleNoteUpsert(
       })
       .where(eq(card.id, id))
       .run();
+  }
+
+  // Kept cards retain their schedule and review history, but version changes
+  // can reorder templates (`card_ord`) and deck moves update the cached
+  // `card.deck_id` (same rule as `service/notes`).
+  for (const id of diff.keep) {
+    const computed = computedById.get(id);
+    const existingCard = existingCardById.get(id);
+    if (!computed || !existingCard) continue;
+    if (
+      existingCard.deckId !== payload.deck_id ||
+      existingCard.templateId !== computed.templateId ||
+      existingCard.cardOrd !== computed.cardOrd
+    ) {
+      tx.update(card)
+        .set({
+          deckId: payload.deck_id,
+          templateId: computed.templateId,
+          cardOrd: computed.cardOrd,
+          updatedAt: ctx.now,
+          deviceId: ctx.deviceId,
+          serverSeq: nextServerSeq(tx)
+        })
+        .where(eq(card.id, id))
+        .run();
+    }
   }
 
   tx.run(sql`DELETE FROM note_fts WHERE note_id = ${payload.id}`);

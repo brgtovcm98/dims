@@ -3,6 +3,10 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { saveNoteLocally } from '../../client/write/actions/note.js';
+  import {
+    applyNoteVersionLocally,
+    planNoteVersionLocally
+  } from '../../client/write/actions/version.js';
   import type {
     CardRow,
     DeckRow,
@@ -13,6 +17,7 @@
   import { computeCards, extractSortText } from '../../core/cardgen/index.js';
   import { uuidv7 } from '../../core/ids/uuidv7.js';
   import { isBuiltinNoteTypeId } from '../../core/notetype/builtins.js';
+  import type { VersionApplyPlan } from '../../core/notetype/index.js';
   import { renderFaces } from '../../core/render/index.js';
   import type { RenderMode } from '../../core/render/types.js';
   import type { BuiltinNoteTypeId } from '../../core/render/types.js';
@@ -32,11 +37,19 @@
     tagSuggestions,
     wrapCloze
   } from './editor.js';
-  import { cardStateLabel, deckLabel, findDuplicateNote, formatDue, statusLabel } from './model.js';
+  import {
+    cardStateLabel,
+    deckLabel,
+    defaultNoteTypeId,
+    findDuplicateNote,
+    formatDue,
+    statusLabel
+  } from './model.js';
   import { attachEditorFile } from './media.js';
   import { getNoteScreenStore } from './store.js';
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
   import CardView from '../components/CardView.svelte';
+  import Dialog from '../components/ConfirmDialog.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
 
   let {
@@ -102,10 +115,26 @@
   let previewTimer: ReturnType<typeof setTimeout> | undefined;
   let previewSeq = 0;
 
+  // D11 apply-new-version dialog state
+  let applyOpen = $state(false);
+  let applyPlan = $state<VersionApplyPlan | null>(null);
+  let applyTargetVersionId = $state('');
+  let applyTargetDefinition = $state<NoteTypeDefinition | null>(null);
+  let applyingVersion = $state(false);
+
   let suggestions = $derived(tagSuggestions(allTags, tagInput));
   let deckLabelValue = $derived(deckLabel(decks.find((deck) => deck.id === deckId)) ?? '');
   let currentVersion = $derived(
     types.find((type) => type.id === selectedTypeId)?.current_version_id ?? ''
+  );
+  let showApplyButton = $derived(
+    Boolean(
+      original &&
+      currentVersion &&
+      currentVersion !== original.version_id &&
+      loadedVersionId === original.version_id &&
+      !isBuiltinNoteTypeId(selectedTypeId)
+    )
   );
 
   onMount(() => {
@@ -154,7 +183,8 @@
           .filter((card) => card.deleted_at === null)
           .toArray();
       } else {
-        const first = types.find((type) => type.archived_at === null);
+        const defaultId = defaultNoteTypeId(types);
+        const first = types.find((type) => type.id === defaultId);
         selectedTypeId = first?.id ?? '';
         deckId = decks[0]?.id ?? '';
         if (first) await loadVersion(first.current_version_id);
@@ -389,11 +419,137 @@
     previewCards = next;
   }
 
+  async function startVersionApply() {
+    if (!original || !currentVersion) return;
+    error = '';
+    try {
+      const targetRow = await store.db.note_type_version.get(currentVersion);
+      if (!targetRow) {
+        error = `새 버전 정의를 찾을 수 없습니다: ${currentVersion}`;
+        return;
+      }
+      const targetDefinition = definitionOf(targetRow.definition);
+      if (!targetDefinition) {
+        error = '새 버전 정의를 읽지 못했습니다.';
+        return;
+      }
+      const { plan } = await planNoteVersionLocally(store, {
+        noteId: original.id,
+        toVersionId: currentVersion,
+        fields
+      });
+      applyTargetVersionId = currentVersion;
+      applyTargetDefinition = targetDefinition;
+      applyPlan = plan;
+      applyOpen = true;
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : '새 버전 미리보기를 만들지 못했습니다.';
+    }
+  }
+
+  async function confirmApplyDialog() {
+    const plan = applyPlan;
+    const targetDefinition = applyTargetDefinition;
+    const targetVersionId = applyTargetVersionId;
+    if (!plan || !targetDefinition || !original) return;
+
+    if (plan.missingRequired.length > 0) {
+      // D11: missing required values are filled in the editor, then saved.
+      applyOpen = false;
+      applyPlan = null;
+      loadedVersionId = targetVersionId;
+      definition = targetDefinition;
+      fields = { ...plan.fields };
+      dirty = true;
+      error = '';
+      notice = '새 버전 필드를 불러왔습니다. 필수 필드를 입력한 뒤 저장하세요.';
+      await refreshPreview();
+      await refreshFieldMedia();
+      return;
+    }
+
+    await applyVersionNow(targetVersionId, fields, targetDefinition);
+  }
+
+  async function applyVersionNow(
+    targetVersionId: string,
+    editedFields: Record<string, string>,
+    targetDefinition: NoteTypeDefinition
+  ) {
+    if (!original) return;
+    applyingVersion = true;
+    saving = true;
+    error = '';
+    try {
+      const result = await applyNoteVersionLocally(store, {
+        noteId: original.id,
+        toVersionId: targetVersionId,
+        fields: editedFields,
+        deckId,
+        tags
+      });
+      original = result.note;
+      loadedVersionId = targetVersionId;
+      definition = targetDefinition;
+      fields = normalizeFieldValues(targetDefinition, result.note.fields);
+      dirty = false;
+      notice = '새 버전을 적용했습니다. 값과 카드 학습 상태가 유지됩니다.';
+      cards = await store.db.card
+        .where('note_id')
+        .equals(original.id)
+        .filter((card) => card.deleted_at === null)
+        .toArray();
+      onSaved?.(original.id);
+      applyOpen = false;
+      applyPlan = null;
+      await refreshPreview();
+      await refreshFieldMedia();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : '새 버전을 적용하지 못했습니다.';
+    } finally {
+      applyingVersion = false;
+      saving = false;
+    }
+  }
+
   async function save() {
     if (!definition || !loadedVersionId || !deckId) {
       error = '노트 유형과 덱을 먼저 선택하세요.';
       return;
     }
+
+    if (original && loadedVersionId !== original.version_id) {
+      // D11: the editor was switched to the newer definition; confirm apply
+      // from the fresh plan (not the debounced preview state).
+      try {
+        const { plan } = await planNoteVersionLocally(store, {
+          noteId: original.id,
+          toVersionId: loadedVersionId,
+          fields
+        });
+        if (plan.missingRequired.length > 0) {
+          const names = plan.missingRequired
+            .map(
+              (fieldId) => definition?.fields.find((field) => field.id === fieldId)?.name ?? fieldId
+            )
+            .join(', ');
+          error = `필수 필드를 입력하세요: ${names}`;
+          return;
+        }
+        if (plan.cards.create.length + plan.cards.revive.length + plan.cards.keep.length === 0) {
+          error = '이 내용으로는 카드가 0장이라 저장할 수 없습니다.';
+          return;
+        }
+        applyTargetVersionId = loadedVersionId;
+        applyTargetDefinition = definition;
+        applyPlan = plan;
+        applyOpen = true;
+      } catch (cause) {
+        error = cause instanceof Error ? cause.message : '새 버전 미리보기를 만들지 못했습니다.';
+      }
+      return;
+    }
+
     if (missing.length > 0) {
       const names = missing
         .map((fieldId) => definition?.fields.find((field) => field.id === fieldId)?.name ?? fieldId)
@@ -512,8 +668,13 @@
     </div>
 
     <p class="link-line">
-      노트 유형 관리는 P09 화면에서 합니다.
-      {#if currentVersion && currentVersion !== loadedVersionId}
+      <a href={resolve('/(local)/note-types')}>노트 유형 관리</a>
+      {#if showApplyButton}
+        <span> · 새 버전이 있습니다.</span>
+        <button type="button" class="tool" onclick={startVersionApply} disabled={saving}>
+          새 버전 적용
+        </button>
+      {:else if currentVersion && currentVersion !== loadedVersionId && !original}
         <span> · 현재 버전 {currentVersion}</span>
       {/if}
     </p>
@@ -724,10 +885,94 @@
   oncancel={() => (confirmOpen = false)}
 />
 
+<Dialog
+  open={applyOpen}
+  title="새 버전 적용"
+  confirmLabel={applyPlan && applyPlan.missingRequired.length > 0 ? '새 버전으로 편집' : '적용'}
+  busy={applyingVersion || saving}
+  onconfirm={confirmApplyDialog}
+  oncancel={() => {
+    applyOpen = false;
+    applyPlan = null;
+  }}
+>
+  {#if applyPlan && definition}
+    <p class="apply-lead">
+      노트 값을 필드 ID 기준으로 새 버전에 옮깁니다. 적용하면 이 노트는 새 버전을 사용합니다.
+    </p>
+    <div class="apply-section">
+      <h3>값 이전</h3>
+      {#if Object.values(applyPlan.fields).some((value) => value.trim().length > 0)}
+        <ul>
+          {#each applyTargetDefinition?.fields ?? definition.fields as field (field.id)}
+            {#if (applyPlan.fields[field.id] ?? '').trim().length > 0}
+              <li>
+                <strong>{field.name}</strong>:
+                {(applyPlan.fields[field.id] ?? '').length > 80
+                  ? `${(applyPlan.fields[field.id] ?? '').slice(0, 80)}…`
+                  : applyPlan.fields[field.id]}
+              </li>
+            {/if}
+          {/each}
+        </ul>
+      {:else}
+        <p class="muted">유지할 필드 값이 없습니다.</p>
+      {/if}
+    </div>
+    {#if applyPlan.droppedFields.length > 0}
+      <div class="apply-section">
+        <h3>제외될 필드 값</h3>
+        <ul>
+          {#each applyPlan.droppedFields as dropped (dropped.fieldId)}
+            <li>
+              <strong>{dropped.name}</strong>:
+              {dropped.value.trim().length === 0 ? '(빈 값)' : dropped.value}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+    {#if applyPlan.missingRequired.length > 0}
+      <p class="warning" role="alert">
+        미입력 필수 필드:
+        {applyPlan.missingRequired
+          .map(
+            (fieldId) =>
+              (applyTargetDefinition?.fields ?? definition?.fields ?? []).find(
+                (field) => field.id === fieldId
+              )?.name ?? fieldId
+          )
+          .join(', ')}. 새 버전 필드로 편집한 뒤 저장하세요.
+      </p>
+    {/if}
+    {#if error}
+      <p class="error" role="alert">{error}</p>
+    {/if}
+    <div class="apply-section">
+      <h3>카드</h3>
+      {#if applyPlan.missingRequired.length > 0}
+        <p class="muted">미입력 필수 필드를 채운 뒤 카드 수를 확인하세요.</p>
+      {:else}
+        <p>
+          생성 {applyPlan.cards.create.length}장 · 유지 {applyPlan.cards.keep.length}장 · 제외
+          {applyPlan.cards.drop.length}장
+          {#if applyPlan.cards.revive.length > 0}
+            · 되살림 {applyPlan.cards.revive.length}장
+          {/if}
+        </p>
+      {/if}
+      <p class="muted small">같은 템플릿 ID의 카드는 ID·복습 기록·학습 상태를 유지합니다.</p>
+    </div>
+  {/if}
+</Dialog>
+
 <style>
   .editor {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
+    min-width: 0;
+    max-width: 100%;
     padding: 24px;
     color: var(--dims-content-body, #24272c);
   }
@@ -778,13 +1023,16 @@
 
   .form-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
     gap: 12px;
+    min-width: 0;
   }
 
   label {
     display: grid;
     gap: 4px;
+    min-width: 0;
+    max-width: 100%;
     font-size: 13px;
     color: var(--dims-content-muted, #5c626b);
   }
@@ -793,6 +1041,8 @@
   input,
   textarea {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     box-sizing: border-box;
     border: 1px solid var(--dims-border-control, #c4c8ce);
     border-radius: var(--dims-radius-8, 8px);
@@ -1028,6 +1278,39 @@
     padding: 16px;
     text-align: center;
     color: var(--dims-content-muted, #5c626b);
+  }
+
+  .apply-lead {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .apply-section {
+    display: grid;
+    gap: 4px;
+  }
+
+  .apply-section h3 {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .apply-section ul {
+    margin: 0;
+    padding-left: 18px;
+    display: grid;
+    gap: 2px;
+    font-size: 13px;
+  }
+
+  .apply-section p {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .apply-section .small {
+    font-size: 12px;
+    color: var(--dims-ink-muted);
   }
 
   @media (max-width: 767px) {

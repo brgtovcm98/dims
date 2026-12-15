@@ -1,6 +1,6 @@
 /** Today's study queue (C 4절). */
 import { State } from 'ts-fsrs';
-import { dayEnd, dayStart } from '../time/day.js';
+import { dayEnd, dayStart, nextDayStart } from '../time/day.js';
 import type { StudyCard, StudyDeck, StudyNote, StudySettings } from '../study/types.js';
 import { cardStepMinutes, computeDailyLimits } from './counts.js';
 import { mixNew, sortReviewsByDue } from './mix.js';
@@ -44,9 +44,56 @@ export interface QueueResult {
 
 const EARLY_LEARNING_WINDOW_MS = 20 * 60 * 1000;
 
+export interface QueueBatchTarget {
+  cards: StudyCard[];
+  notes: StudyNote[];
+  decks: StudyDeck[];
+  target: QueueTarget;
+}
+
+export interface QueueBatchInput {
+  settings: StudySettings;
+  logsToday: QueueLog[];
+  now: number;
+  seed: number;
+  targets: QueueBatchTarget[];
+}
+
 export function buildQueue(input: QueueInput): QueueResult {
+  const end = dayEnd(input.now, input.settings.timezone, input.settings.dayStartHour);
+  const limits = computeDailyLimits({ settings: input.settings, logsToday: input.logsToday });
+  return buildQueueWith(input, end, limits);
+}
+
+/**
+ * Builds several targets that share settings/now/logs (the home screen needs
+ * every deck and group). The day boundary and daily limits are computed once,
+ * and each target receives only its own index-filtered cards and notes.
+ */
+export function buildQueues(input: QueueBatchInput): QueueResult[] {
+  const end = dayEnd(input.now, input.settings.timezone, input.settings.dayStartHour);
+  const limits = computeDailyLimits({ settings: input.settings, logsToday: input.logsToday });
+  return input.targets.map((target) =>
+    buildQueueWith(
+      {
+        ...target,
+        settings: input.settings,
+        logsToday: input.logsToday,
+        now: input.now,
+        seed: input.seed
+      },
+      end,
+      limits
+    )
+  );
+}
+
+function buildQueueWith(
+  input: QueueInput,
+  end: number,
+  limits: ReturnType<typeof computeDailyLimits>
+): QueueResult {
   const { settings, now } = input;
-  const end = dayEnd(now, settings.timezone, settings.dayStartHour);
 
   const activeDecks = new Map(
     input.decks
@@ -110,12 +157,18 @@ export function buildQueue(input: QueueInput): QueueResult {
   earlyLearning.sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id));
 
   const dayStartOf = (dueAt: number) => dayStart(dueAt, settings.timezone, settings.dayStartHour);
-  const reviewPool = sortReviewsByDue([...dayLearning, ...reviews], input.seed, dayStartOf);
+  const nextDayStartOf = (dueAt: number) =>
+    nextDayStart(dueAt, settings.timezone, settings.dayStartHour);
+  const reviewPool = sortReviewsByDue(
+    [...dayLearning, ...reviews],
+    input.seed,
+    dayStartOf,
+    nextDayStartOf
+  );
   newCards.sort(
     (a, b) => a.noteId.localeCompare(b.noteId) || a.cardOrd - b.cardOrd || a.id.localeCompare(b.id)
   );
 
-  const limits = computeDailyLimits({ settings, logsToday: input.logsToday });
   const reviewShown = reviewPool.slice(0, limits.reviewRemaining);
   const newCapacity = Math.min(
     limits.newRemaining,
@@ -132,13 +185,18 @@ export function buildQueue(input: QueueInput): QueueResult {
 
   const shownReviewIds = new Set(reviewShown.map((card) => card.id));
   const shownNewIds = new Set(newShown.map((card) => card.id));
+  const reviewIds = new Set(reviews.map((card) => card.id));
+  let dayLearningShown = 0;
+  for (const card of reviewShown) {
+    if (!reviewIds.has(card.id)) dayLearningShown += 1;
+  }
 
   return {
     cardIds: ordered.map((card) => card.id),
     counts: {
       learningToday: todayLearning.length,
-      dayLearning: reviewShown.filter((card) => !reviews.includes(card)).length,
-      reviews: reviewShown.filter((card) => reviews.includes(card)).length,
+      dayLearning: dayLearningShown,
+      reviews: reviewShown.length - dayLearningShown,
       new: newShown.length
     },
     remaining: {

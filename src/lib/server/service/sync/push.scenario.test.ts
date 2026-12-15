@@ -8,12 +8,14 @@ import {
   device,
   note,
   noteTag,
+  noteType,
   noteTypeVersion,
   reviewLog,
   reviewUndo,
   settings
 } from '../../db/schema.js';
 import { pushSync } from './push.js';
+import { pullSync } from './pull.js';
 import { toStudyCard, toStudySettings } from '../study/mappers.js';
 import { reviewCard } from '../../../core/scheduler/review.js';
 import { extractSortText } from '../../../core/cardgen/index.js';
@@ -523,6 +525,57 @@ describe('sync push scenarios (F 8절, server side)', () => {
     expect(row?.dayStartHour).toBe(5);
   });
 
+  it('rejects settings below C 2절 minimums or with empty steps, and accepts boundary values', async () => {
+    const db = setup();
+    const invalidPayloads: Array<Record<string, unknown>> = [
+      { new_per_day: -1 },
+      { reviews_per_day: -1 },
+      { maximum_interval: 0 },
+      { maximum_interval: -1 },
+      { leech_threshold: 0 },
+      { leech_threshold: -1 },
+      { learning_steps: '' },
+      { learning_steps: '   ' },
+      { relearning_steps: '' },
+      { relearning_steps: '  ' }
+    ];
+    const invalidOps = invalidPayloads.map((patch) => {
+      const op = settingsOp(nextSeq(), { timezone: 'UTC', dayStartHour: 4 });
+      op.payload = { ...op.payload, ...patch };
+      return op;
+    });
+    const invalidResponse = await push(db, 'device-1', invalidOps);
+    expect(invalidResponse.results.every((result) => result.status === 'rejected')).toBe(true);
+    expect(invalidResponse.results.every((result) => result.reason === 'invalid_input')).toBe(true);
+    expect(db.db.select().from(settings).get()?.newPerDay).toBe(20);
+
+    const validOp = settingsOp(nextSeq(), {
+      timezone: 'UTC',
+      dayStartHour: 4,
+      updatedAt: SYNC_NOW + 1_000
+    });
+    validOp.payload = {
+      ...validOp.payload,
+      new_per_day: 0,
+      reviews_per_day: 0,
+      maximum_interval: 1,
+      leech_threshold: 1,
+      learning_steps: '1m',
+      relearning_steps: '10m'
+    };
+    const validResponse = await push(db, 'device-1', [validOp]);
+    expect(validResponse.results[0].status).toBe('applied');
+    const row = db.db.select().from(settings).get();
+    expect(row).toMatchObject({
+      newPerDay: 0,
+      reviewsPerDay: 0,
+      maximumInterval: 1,
+      leechThreshold: 1,
+      learningSteps: '1m',
+      relearningSteps: '10m'
+    });
+  });
+
   it('stores a custom note type version atomically and rejects a changed redefinition', async () => {
     const db = setup();
     await push(db, 'device-1', [deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' })]);
@@ -548,6 +601,246 @@ describe('sync push scenarios (F 8절, server side)', () => {
     ]);
     expect(conflict.results[0].status).toBe('rejected');
     expect(conflict.results[0].reason).toBe('version_conflict');
+  });
+
+  it('keeps the newer current version when an older-state device renames a note type', async () => {
+    const db = setup();
+    await push(db, 'device-1', [noteTypeOp(nextSeq(), { versionId: 'version-1' })]);
+    const v2 = await push(db, 'device-1', [
+      noteTypeOp(nextSeq(), {
+        versionId: 'version-2',
+        parentId: 'version-1',
+        fieldName: '버전 2',
+        updatedAt: SYNC_NOW + 1_000
+      })
+    ]);
+    expect(v2.results[0].status).toBe('applied');
+
+    // Device B still knows v1 and renames later; metadata LWW applies, but the
+    // pointer must stay at v2 (F 5절).
+    const staleRename = noteTypeOp(nextSeq(), {
+      versionId: 'version-1',
+      updatedAt: SYNC_NOW + 2_000
+    });
+    (staleRename.payload as Record<string, unknown>).name = 'B renamed';
+    delete (staleRename.payload as Record<string, unknown>).current_version_id;
+    const renameResponse = await push(db, 'device-2', [staleRename]);
+    expect(renameResponse.results[0].status).toBe('applied');
+    let row = db.db.select().from(noteType).where(eq(noteType.id, 'custom-1')).get();
+    expect(row).toMatchObject({
+      name: 'B renamed',
+      currentVersionId: 'version-2',
+      updatedAt: SYNC_NOW + 2_000
+    });
+
+    // A legacy queued metadata op that still carries the old pointer is safe too.
+    const legacyRename = noteTypeOp(nextSeq(), {
+      versionId: 'version-1',
+      updatedAt: SYNC_NOW + 3_000
+    });
+    (legacyRename.payload as Record<string, unknown>).name = 'Legacy rename';
+    const legacyResponse = await push(db, 'device-2', [legacyRename]);
+    expect(legacyResponse.results[0].status).toBe('applied');
+    row = db.db.select().from(noteType).where(eq(noteType.id, 'custom-1')).get();
+    expect(row).toMatchObject({
+      name: 'Legacy rename',
+      currentVersionId: 'version-2',
+      updatedAt: SYNC_NOW + 3_000
+    });
+  });
+
+  it('applies a new note_type version and a note using it in the same push batch', async () => {
+    const db = setup();
+    await push(db, 'device-1', [
+      deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' }),
+      noteTypeOp(nextSeq(), { versionId: 'version-1' })
+    ]);
+    const v1Note = await push(db, 'device-1', [
+      noteOp(nextSeq(), {
+        id: 'note-1',
+        deckId: 'deck-1',
+        fields: { front: 'hello' },
+        notetype: 'custom-1',
+        versionId: 'version-1'
+      })
+    ]);
+    expect(v1Note.results[0].status).toBe('applied');
+    expect(db.db.select().from(card).all()).toHaveLength(1);
+
+    // Offline D11: type version upsert and note transition share one batch.
+    const typeV2 = noteTypeOp(nextSeq(), {
+      versionId: 'version-2',
+      parentId: 'version-1',
+      fieldName: '새 이름',
+      updatedAt: SYNC_NOW + 1_000
+    });
+    const noteV2 = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'hello' },
+      notetype: 'custom-1',
+      versionId: 'version-2',
+      originalVersionId: 'version-1',
+      updatedAt: SYNC_NOW + 2_000
+    });
+    const response = await push(db, 'device-1', [typeV2, noteV2]);
+    expect(response.results.map((result) => result.status)).toEqual(['applied', 'applied']);
+    expect(db.db.select().from(note).get()?.versionId).toBe('version-2');
+    const cardsAfter = db.db.select().from(card).all();
+    expect(cardsAfter).toHaveLength(1);
+    expect(cardsAfter[0]).toMatchObject({ templateId: 't1', cardOrd: 0 });
+
+    // Resending the same device_seq ops is idempotent.
+    const resent = await push(db, 'device-1', [typeV2, noteV2]);
+    expect(resent.results.map((result) => result.status)).toEqual(['duplicate', 'duplicate']);
+    expect(db.db.select().from(card).all()).toHaveLength(1);
+    expect(
+      db.db.select().from(noteTypeVersion).where(eq(noteTypeVersion.typeId, 'custom-1')).all()
+    ).toHaveLength(2);
+  });
+
+  it('updates kept card template_id/card_ord on a reordered version and exposes it on pull', async () => {
+    const db = setup();
+
+    const definition = (templates: unknown[]) => ({
+      fields: [
+        { id: 'front', name: '앞면', kind: 'markdown', required: true },
+        { id: 'back', name: '뒷면', kind: 'markdown', required: false }
+      ],
+      sort_field_id: 'front',
+      templates,
+      css: ''
+    });
+    const t1 = {
+      id: 't1',
+      name: 'T1',
+      mode: 'blocks',
+      front: [{ field_id: 'front', style: 'body' }],
+      back: [{ field_id: 'back', style: 'body' }]
+    };
+    const t2 = {
+      id: 't2',
+      name: 'T2',
+      mode: 'blocks',
+      front: [{ field_id: 'back', style: 'body' }],
+      back: [{ field_id: 'front', style: 'body' }]
+    };
+    const typeOp = (
+      seq: number,
+      versionId: string,
+      templates: unknown[],
+      parentId: string | null,
+      updatedAt: number
+    ): SyncOp => ({
+      device_seq: seq,
+      kind: 'upsert',
+      entity: 'note_type',
+      entity_id: 'custom-order',
+      client_time: updatedAt,
+      payload: {
+        id: 'custom-order',
+        name: 'Order',
+        current_version_id: versionId,
+        archived_at: null,
+        created_at: SYNC_NOW,
+        updated_at: updatedAt,
+        deleted_at: null,
+        device_id: 'device-1',
+        version: {
+          id: versionId,
+          type_id: 'custom-order',
+          parent_id: parentId,
+          definition: definition(templates),
+          created_at: updatedAt,
+          device_id: 'device-1'
+        }
+      }
+    });
+
+    await push(db, 'device-1', [
+      deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' }),
+      deckOp(nextSeq(), { id: 'deck-2', name: 'Deck 2' }),
+      typeOp(nextSeq(), 'version-1', [t1, t2], null, SYNC_NOW)
+    ]);
+    const noteV1 = await push(db, 'device-1', [
+      noteOp(nextSeq(), {
+        id: 'note-1',
+        deckId: 'deck-1',
+        fields: { front: 'hello', back: 'world' },
+        notetype: 'custom-order',
+        versionId: 'version-1'
+      })
+    ]);
+    expect(noteV1.results[0].status).toBe('applied');
+
+    const beforeCards = db.db.select().from(card).where(eq(card.noteId, 'note-1')).all();
+    expect(beforeCards).toHaveLength(2);
+    const beforeT1 = beforeCards.find((row) => row.templateId === 't1')!;
+    const beforeT2 = beforeCards.find((row) => row.templateId === 't2')!;
+    expect(beforeT1.cardOrd).toBe(0);
+    expect(beforeT2.cardOrd).toBe(1);
+
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), beforeT1, {
+        rating: Rating.Good,
+        reviewTime: SYNC_NOW + 1_000
+      })
+    ]);
+    const reviewedT1 = cardRowOf(db, beforeT1.id);
+    expect(reviewedT1.state).not.toBe(State.New);
+
+    const typeV2 = await push(db, 'device-1', [
+      typeOp(nextSeq(), 'version-2', [t2, t1], 'version-1', SYNC_NOW + 2_000)
+    ]);
+    expect(typeV2.results[0].status).toBe('applied');
+    const noteV2 = await push(db, 'device-1', [
+      noteOp(nextSeq(), {
+        id: 'note-1',
+        deckId: 'deck-2',
+        fields: { front: 'hello', back: 'world' },
+        notetype: 'custom-order',
+        versionId: 'version-2',
+        originalVersionId: 'version-1',
+        updatedAt: SYNC_NOW + 3_000
+      })
+    ]);
+    expect(noteV2.results[0].status).toBe('applied');
+
+    const afterCards = db.db.select().from(card).where(eq(card.noteId, 'note-1')).all();
+    expect(afterCards).toHaveLength(2);
+    const afterT1 = cardRowOf(db, beforeT1.id);
+    const afterT2 = cardRowOf(db, beforeT2.id);
+    expect(afterT1.templateId).toBe('t1');
+    expect(afterT1.cardOrd).toBe(1);
+    expect(afterT2.templateId).toBe('t2');
+    expect(afterT2.cardOrd).toBe(0);
+    expect(afterT1.deckId).toBe('deck-2');
+    expect(afterT2.deckId).toBe('deck-2');
+    expect(afterT1.state).toBe(reviewedT1.state);
+    expect(afterT1.reps).toBe(reviewedT1.reps);
+    expect(afterT1.stability).toBe(reviewedT1.stability);
+
+    const pulled = pullSync(
+      { ...ctxFor(db, 'device-2'), lastBackupAt: null },
+      { protocol: SYNC_PROTOCOL, since: 0, counts: false }
+    );
+    const pulledCards = pulled.rows.card as Array<{
+      id: string;
+      template_id: string | null;
+      card_ord: number;
+      deck_id: string;
+    }>;
+    const pulledById = new Map(pulledCards.map((row) => [row.id, row]));
+    expect(pulledById.get(beforeT1.id)).toMatchObject({
+      template_id: 't1',
+      card_ord: 1,
+      deck_id: 'deck-2'
+    });
+    expect(pulledById.get(beforeT2.id)).toMatchObject({
+      template_id: 't2',
+      card_ord: 0,
+      deck_id: 'deck-2'
+    });
   });
 
   it('updates only suspended and buried_until from a card upsert', async () => {
@@ -681,6 +974,16 @@ describe('sync push scenarios (F 8절, server side)', () => {
   it('rejects a mismatched protocol and a revoked device, then accepts a new device (F 8.22, F 8.23)', async () => {
     const db = setup();
     const deck = deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' });
+
+    // Previous wire version (protocol 2) must be rejected with 426.
+    await expect(
+      pushSync(ctxFor(db, 'device-1'), {
+        protocol: 2,
+        device_id: 'device-1',
+        ack_seq: 0,
+        ops: [deck]
+      })
+    ).rejects.toMatchObject({ code: 'upgrade_required', status: 426 });
 
     await expect(
       pushSync(ctxFor(db, 'device-1'), {

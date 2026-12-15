@@ -1,9 +1,11 @@
 /** Simple synced entity writes (deck/settings/note type/status) for J 5절. */
 import {
+  isBuiltinNoteTypeId,
   toStoredNoteTypeDefinition,
   validateNoteTypeDefinition
 } from '../../../core/notetype/index.js';
 import { normalizeGroupName } from '../../../core/text/normalize.js';
+import { normalizeSettingsValues } from '../../../shared/settings.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import { defaultSettingsRow } from '../../db/mappers.js';
 import type { DeckRow, NoteTypeRow, NoteTypeVersionRow, SettingsRow } from '../../db/tables.js';
@@ -31,13 +33,16 @@ export async function upsertSettingsLocally(
   now = store.now()
 ): Promise<SettingsRow> {
   const existing = (await store.db.settings.get('singleton')) ?? defaultSettingsRow(now);
-  const row: SettingsRow = {
+  const candidate: SettingsRow = {
     ...existing,
     ...patch,
     id: 'singleton',
     created_at: existing.created_at,
     updated_at: now
   };
+  // Normalize legacy rows before building the outbox payload so P07 saves and
+  // sidebar/theme writes both pass the unchanged server schema (C 2절).
+  const { row } = normalizeSettingsValues(candidate);
 
   await store.write(['settings'], async (write) => {
     await write.put('settings', row);
@@ -125,6 +130,9 @@ export async function saveNoteTypeLocally(
       `invalid note type: ${validation.errors.map((issue) => issue.code).join(', ')}`
     );
   }
+  if (isBuiltinNoteTypeId(input.typeId)) {
+    throw new Error('built-in note types are read-only');
+  }
 
   const existing = await store.db.note_type.get(input.typeId);
   const type: NoteTypeRow = {
@@ -158,4 +166,57 @@ export async function saveNoteTypeLocally(
   });
 
   return { type, version };
+}
+
+/**
+ * Renames or archives a note type without creating a version (B 3절: deletion
+ * is an archive removed from new-note selection). The outbox payload repeats
+ * the current immutable version because F 4절 note_type upserts always carry
+ * one; the server treats identical version content as idempotent. It does not
+ * carry `current_version_id`, so a stale device rename cannot roll the server
+ * pointer back to an older version (F 5절).
+ */
+export async function updateNoteTypeMetadataLocally(
+  store: ClientStore,
+  input: { typeId: string; name?: string; archivedAt?: number | null; now?: number }
+): Promise<NoteTypeRow> {
+  const now = input.now ?? store.now();
+  if (isBuiltinNoteTypeId(input.typeId)) {
+    throw new Error('built-in note types are read-only');
+  }
+  const existing = await store.db.note_type.get(input.typeId);
+  if (!existing || existing.deleted_at !== null) {
+    throw new Error(`note type not found: ${input.typeId}`);
+  }
+  const currentVersion = await store.db.note_type_version.get(existing.current_version_id);
+  if (!currentVersion) {
+    throw new Error(`note type version not found: ${existing.current_version_id}`);
+  }
+
+  let name = existing.name;
+  if (input.name !== undefined) {
+    name = input.name.trim();
+    if (name.length === 0) throw new Error('note type name is required');
+  }
+  const archivedAt = input.archivedAt === undefined ? existing.archived_at : input.archivedAt;
+
+  const updated: NoteTypeRow = {
+    ...existing,
+    name,
+    archived_at: archivedAt,
+    updated_at: now,
+    deleted_at: null
+  };
+
+  const { current_version_id: _currentVersionId, ...metadata } = updated;
+
+  await store.write(['note_type'], async (write) => {
+    await write.put('note_type', updated);
+    await write.outbox('upsert', 'note_type', updated.id, {
+      ...metadata,
+      version: currentVersion
+    });
+  });
+
+  return updated;
 }

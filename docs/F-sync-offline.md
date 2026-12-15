@@ -38,7 +38,7 @@
 | device_seq | 기기 안에서 1씩 증가 |
 | kind | `review`, `undo`, `reset`, `upsert`, `delete` |
 | entity, entity_id | 대상 (`settings`, `deck`, `note_type`, `note`, `card`, `note_tag`) |
-| payload | `review`: 평가·시각·소요 시간·`*_before`·`buried_card_ids`. `reset`: `card_id`·시각. `upsert`: 바뀐 열과 전체 행 |
+| payload | `review`: 기기 생성 `id`·평가·시각·소요 시간·`*_before`·`buried_card_ids`. `reset`: `id`·`card_id`·시각. `undo`: `id`·`card_id`·`review_id`·시각. `upsert`: 바뀐 열과 전체 행 |
 | client_time | 기기 시각 (UTC ms) |
 
 - 카드 행 자체는 새로 생성하는 upsert를 보내지 않는다. 카드의 존재와 스케줄은 서버가 정한다(5절 카드 목록 결정, 복습 처리). 카드에 대해 보내는 `upsert`는 `suspended`, `buried_until` 열만 담는다(덱 이동은 `note.deck_id` upsert로 보내고, 기기와 서버가 해당 노트의 모든 `card.deck_id`를 함께 갱신한다).
@@ -55,13 +55,13 @@
 - 성공하면 `uploaded = true`. 실패(용량 초과, 형식 오류)하면 그 파일만 `upload_error`를 기록하고 푸시는 계속한다. 이 오류는 설정의 기기 섹션에 표시된다.
 
 ### 푸시 `POST /api/v1/sync/push`
-- 요청: `{ protocol: 2, device_id, ack_seq, ops: [...] }` (최대 500건/요청, `device_seq` 오름차순). `ack_seq`는 결과 보관까지 완료한 마지막 연속 번호다. 유형 버전을 도입할 때 프로토콜을 함께 올리고 기존 기본 노트의 미전송 변경에도 기본 버전 ID를 채운다.
+- 요청: `{ protocol: 3, device_id, ack_seq, ops: [...] }` (최대 500건/요청, `device_seq` 오름차순). `ack_seq`는 결과 보관까지 완료한 마지막 연속 번호다. 유형 버전을 도입할 때(protocol 2) 기존 기본 노트의 미전송 변경에도 기본 버전 ID를 채웠다. protocol 3은 `review`·`reset`·`undo` op payload에 기기가 만든 UUIDv7 `id`(`review_log`·`review_undo`의 기본 키, B 문서 1절)를 포함하고 서버가 이를 그대로 보존한다.
 - 서버는 `device.last_applied_seq`(B 문서)보다 작거나 같은 `device_seq`의 op를 다시 적용하지 않는다. 미확인 버전 충돌이면 보관된 거부 결과를, 그 외에는 `duplicate`를 반환한다. op를 처리하면(적용·거부 모두) 같은 트랜잭션에서 이 값을 올린다. 응답을 잃고 다시 보내도 노트 수정·삭제가 두 번 적용되지 않는다. `review_log`의 `(device_id, device_seq)` 유일 조건도 이중 안전장치로 둔다.
 - 같은 요청 안의 op는 `device_seq` 순서로 처리하고, 앞 op가 거부돼도 다음 op를 계속 처리한다.
 - 응답: 적용된 최대 `device_seq`, 서버 시각(`server_time`), op별 결과(`applied`, `duplicate`, `conflict_resolved`, `rejected`+이유). 노트 upsert 결과에는 서버가 확정한 `card_ids`를 포함한다. 클라이언트는 확인된 op를 아웃박스에서 지운다. 버전 충돌로 거부된 원문은 삭제 전에 복구함으로 옮긴다. 응답 유실 후 duplicate로 재시도하는 경우에도 서버가 같은 거부 이유를 돌려주도록 기기별 미확인 충돌 결과를 보관한다.
 
 ### 풀 `GET /api/v1/sync/pull?since=<server_seq>&epoch=<epoch>&protocol=<n>`
-- 서버의 모든 행은 쓰기 때마다 증가하는 `server_seq`를 가진다(B 문서).
+- 서버의 모든 행은 쓰기 때마다 증가하는 `server_seq`를 가진다(B 문서). 풀의 `review_log`·`review_undo` 행에는 `device_seq`를 포함한다. 서버가 기기 `id`를 보존하므로 평가한 기기는 자기 행을 같은 `id`로 덮어쓴다. 예전 버전이 남긴 로컬 중복 행(`server_seq = 0`인 임시 행과 서버가 새로 매긴 `id`의 행)은 풀 적용 트랜잭션 안에서 `(device_id, device_seq)`로 짝지어 로컬 임시 행만 지우고, 그 행을 가리키던 `review_undo.review_id`와 아웃박스 `undo` op의 `review_id`를 서버 행 `id`로 바꾼다. 서버의 `review_log`·`review_undo`는 수정·삭제하지 않는다(추가 전용).
 - `since` 이후 바뀐 행을 표별(`settings`, `deck`, `note_type`, `note_type_version`, `note`, `card`, `note_tag`, `review_log`, `review_undo`, `media`)로 반환한다(소프트 삭제 포함). 최대 2,000행, `has_more`면 계속 요청한다.
 - 다음 두 경우 서버는 `410`을 돌려주고, 클라이언트는 6절 복구(미전송 푸시 → 로컬 비움 → 전체 풀)를 한다.
   - `since`가 0이 아니고 `server_sync_state.purged_through_seq`(B 문서)보다 작음: 영구 삭제된 톰스톤을 놓친 오래된 기기(30일 이상 미동기화).
@@ -134,7 +134,7 @@
 - 로그인 만료(동기화가 `401`): 화면을 옮기지 않고 `C1`에 "다시 로그인 필요"를 띄운다. 로컬 학습과 편집은 계속되고 아웃박스에 쌓인다. 다시 로그인하면 저장된 `device_id`를 함께 보내 같은 기기로 이어 쓰고(E 문서 4절), 로컬 사본과 아웃박스를 그대로 두고 동기화를 이어 간다. 로컬 사본은 사용자가 로그아웃할 때만 지운다(H 문서 8절).
 - 기기 폐기(동기화가 `403`): 다른 기기에서 이 기기를 폐기한 경우다. 서버는 폐기한 기기의 세션을 지우지 않고, 그 세션으로 온 요청을 `403`으로 거부한다. 기기는 `C1`에 "이 기기는 폐기됨 · 다시 로그인"을 띄운다. 다시 로그인하면 새 기기 ID를 받는다.
 - 기기 ID가 바뀐 로그인: 로그인 응답의 `device_id`가 저장된 값과 다르면(폐기 뒤 로그인, 또는 세션 만료와 폐기가 겹쳐 `401`로 시작한 로그인) 기기는 남은 아웃박스를 자동으로 보내지 않는다. 미전송 건수를 보여 준 뒤(`D12`) 사용자가 "새 기기로 보내기" 또는 "버리기"를 고르게 하고, 고르기 전에는 동기화를 멈춘다. 폐기는 보통 분실 대응이므로 사용자 확인 없이 옛 기기의 변경을 다시 받아들이지 않는다. 저장된 `device_id`가 없던 첫 로그인은 이 확인을 하지 않는다.
-- 설정 화면 "이 기기 초기화": 로컬 사본을 비우고 전체 풀을 한다. 미전송이 있으면 경고한다. 건수 확인이 어긋났을 때도 이 버튼으로 복구한다.
+- 설정 화면 "이 기기 초기화": 로컬 사본을 비우고 전체 풀을 한다. 미전송이 있으면 경고한다. 건수 확인이 어긋났을 때도 이 버튼으로 복구한다. 사본을 비운 뒤 서버에서 받을 수 없으면 빈 상태로 남으므로 **오프라인에서는 사용할 수 없다**(버튼 비활성화, "인터넷 연결 시 사용할 수 있습니다" 안내).
 - 설정 화면의 다른 기기 목록(온라인 시 `GET /api/v1/devices` 호출)에서 잃어버린 기기를 폐기(`POST /api/v1/devices/:id/revoke`)할 수 있다.
 
 ## 7. 플랫폼 제약

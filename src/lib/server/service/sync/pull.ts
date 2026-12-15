@@ -164,6 +164,7 @@ function toWireReviewLog(row: typeof reviewLog.$inferSelect): Wire {
   return {
     id: row.id,
     ...syncColumns(row),
+    device_seq: row.deviceSeq,
     card_id: row.cardId,
     kind: row.kind,
     rating: row.rating,
@@ -189,6 +190,7 @@ function toWireReviewUndo(row: typeof reviewUndo.$inferSelect): Wire {
   return {
     id: row.id,
     ...syncColumns(row),
+    device_seq: row.deviceSeq,
     review_id: row.reviewId
   };
 }

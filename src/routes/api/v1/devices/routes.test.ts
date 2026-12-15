@@ -5,6 +5,7 @@
  * tests only pin the session/revocation gate before the DB is touched.
  */
 import { describe, expect, it } from 'vitest';
+import { SYNC_PROTOCOL } from '#lib/shared/limits.js';
 import { GET as getDevices } from './+server.js';
 import { POST as postRevoke } from './[id]/revoke/+server.js';
 import { GET as getPull } from '../sync/pull/+server.js';
@@ -39,7 +40,7 @@ function event(locals: App.Locals): DeviceEvents {
     } as unknown as DeviceEvents['push'],
     pull: {
       locals,
-      url: new URL('http://localhost/api/v1/sync/pull?protocol=2&since=0')
+      url: new URL(`http://localhost/api/v1/sync/pull?protocol=${SYNC_PROTOCOL}&since=0`)
     } as unknown as DeviceEvents['pull']
   };
 }

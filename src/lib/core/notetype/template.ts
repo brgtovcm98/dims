@@ -7,7 +7,7 @@
  *
  * Pure TypeScript: no DOM, Node, SvelteKit or DB imports.
  */
-import type { NoteTypeField } from '../../shared/types.js';
+import type { NoteTypeField, NoteTypeTemplate } from '../../shared/types.js';
 
 export type TemplateFace = 'front' | 'back';
 
@@ -37,12 +37,42 @@ const TOKEN_PATTERN = /\{\{([^{}]*)\}\}/g;
 
 export function lineOf(text: string, index: number): number {
   let line = 1;
-  for (let cursor = 0; cursor < index && cursor < text.length; cursor += 1) {
-    if (text[cursor] === '\n') {
+  const end = Math.min(index, text.length);
+  for (let cursor = 0; cursor < end; cursor += 1) {
+    const char = text[cursor];
+    if (char === '\r') {
+      if (text[cursor + 1] === '\n' && cursor + 1 < end) cursor += 1;
+      line += 1;
+    } else if (char === '\n') {
       line += 1;
     }
   }
   return line;
+}
+
+/**
+ * Templates that reference a field by id (block placement or HTML value/zone
+ * references). D 1절: field deletion is blocked while any template references
+ * it, and the UI lists those templates.
+ */
+export function templatesReferencingField(
+  definition: {
+    fields: readonly NoteTypeField[];
+    templates: readonly NoteTypeTemplate[];
+  },
+  fieldId: string
+): NoteTypeTemplate[] {
+  return definition.templates.filter((template) => {
+    if (template.mode === 'blocks') {
+      return (
+        template.front.some((block) => block.field_id === fieldId) ||
+        template.back.some((block) => block.field_id === fieldId)
+      );
+    }
+    const front = analyzeTemplateFace(template.front_html ?? '', definition.fields, 'front');
+    const back = analyzeTemplateFace(template.back_html ?? '', definition.fields, 'back');
+    return front.fieldIds.includes(fieldId) || back.fieldIds.includes(fieldId);
+  });
 }
 
 export function buildFieldNameMap(fields: readonly NoteTypeField[]): ReadonlyMap<string, string> {
@@ -240,5 +270,47 @@ export function serializeTemplateHtml(html: string, fields: readonly NoteTypeFie
     }
 
     return `{{${prefix}f:${id}}}`;
+  });
+}
+
+/**
+ * Rewrites stored id references back to editor display names:
+ * `{{f:front}}` -> `{{앞면}}`, `{{#f:front}}` -> `{{#앞면}}`.
+ * Unknown ids and `{{@...}}` placeholders are left untouched so validation
+ * can report them.
+ */
+export function decompileTemplateHtml(stored: string, fields: readonly NoteTypeField[]): string {
+  const idToName = new Map<string, string>();
+  for (const field of fields) {
+    const name = field.name.trim();
+    if (name.length > 0 && !idToName.has(field.id)) {
+      idToName.set(field.id, name);
+    }
+  }
+
+  return stored.replace(TOKEN_PATTERN, (raw, content: string) => {
+    const reference = content.trim();
+    if (reference.length === 0 || reference.startsWith('@')) {
+      return raw;
+    }
+
+    let prefix = '';
+    let body = reference;
+    if (body.startsWith('#') || body.startsWith('^') || body.startsWith('/')) {
+      prefix = body[0];
+      body = body.slice(1).trim();
+    }
+
+    if (!body.startsWith('f:')) {
+      return raw;
+    }
+
+    const id = body.slice(2).trim();
+    const name = idToName.get(id);
+    if (name === undefined) {
+      return raw;
+    }
+
+    return `{{${prefix}${name}}}`;
   });
 }

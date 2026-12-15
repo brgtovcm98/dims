@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOST_CONTAINMENT_CSS, sanitizeCss } from './css.js';
+import { HOST_CONTAINMENT_CSS, sanitizeCss, sanitizeCssWithFindings } from './css.js';
 
 const MEDIA = `/media/${'a'.repeat(64)}`;
 
@@ -64,14 +64,205 @@ describe('CSS sanitization', () => {
     expect(output).toContain('.b');
   });
 
-  it('always appends host containment last', () => {
-    const output = sanitizeCss(':host { contain: none; } .card { color: red; }');
+  it('removes :host, :host-context and ::slotted selectors before appending containment', () => {
+    const output = sanitizeCss(
+      ':host { contain: none !important; overflow: visible !important; }' +
+        ':host(.card-host) { contain: none !important; overflow: visible !important; }' +
+        ':host-context(body) { contain: none !important; }' +
+        '::slotted(*) { color: red; }' +
+        '.card { color: blue; }'
+    );
     expect(output).toContain('contain: layout paint !important');
     expect(output).toContain('overflow: hidden !important');
     expect(output.endsWith(HOST_CONTAINMENT_CSS)).toBe(true);
-    expect(output.indexOf(':host { contain: none; }')).toBeLessThan(
-      output.indexOf(HOST_CONTAINMENT_CSS)
+    expect(output).toContain('.card');
+    expect(output).not.toContain('contain: none');
+    expect(output).not.toContain('overflow: visible');
+    expect(output).not.toContain('::slotted');
+    expect(output).not.toContain(':host(.card-host)');
+  });
+
+  it('removes containment, container and overflow declarations but keeps safe ones', () => {
+    const { css, findings } = sanitizeCssWithFindings(
+      '.card { color: red; contain: none; container-type: inline-size; overflow-x: auto; overflow-wrap: anywhere; }'
     );
+    const userCss = css.slice(0, css.lastIndexOf(HOST_CONTAINMENT_CSS));
+    expect(userCss).toContain('color: red');
+    expect(userCss).toContain('overflow-wrap: anywhere');
+    expect(userCss).not.toContain('contain: none');
+    expect(userCss).not.toContain('container-type');
+    expect(userCss).not.toContain('overflow-x');
+    expect(findings.map((finding) => finding.code)).toEqual(
+      expect.arrayContaining(['sanitize_css_property'])
+    );
+  });
+
+  it('removes escaped :host selectors and escaped containment properties', () => {
+    const output = sanitizeCss(
+      ':h\\6fst(.card-host) { contain: none !important; }' +
+        '.card { c\\6fntain: none; overflow: hidden; color: blue; }'
+    );
+    const userCss = output.slice(0, output.lastIndexOf(HOST_CONTAINMENT_CSS));
+    expect(userCss).not.toContain('card-host');
+    expect(userCss).not.toContain('contain: none');
+    expect(userCss).not.toContain('overflow: hidden');
+    expect(userCss).toContain('color: blue');
+  });
+
+  it('removes @layer rules so cascade layers cannot undo containment', () => {
+    const output = sanitizeCss(
+      '@layer evil { :host(.card-host) { contain: none !important; } .card { color: red; } }' +
+        '.card { color: blue; }'
+    );
+    expect(output).not.toContain('@layer');
+    expect(output).not.toContain('evil');
+    expect(output).not.toContain('color: red');
+    expect(output).toContain('color: blue');
+
+    const escaped = sanitizeCss('@l\\61yer evil { .card { color: red; } } .card { color: blue; }');
+    expect(escaped).not.toContain('@l');
+    expect(escaped).not.toContain('color: red');
+    expect(escaped).toContain('color: blue');
+  });
+
+  it('reports removed selectors, declarations and at-rules with source lines', () => {
+    const css =
+      ':host(.card-host) { contain: none !important; }\n' +
+      '/* :host { contain: none; } @import url(x); */\n' +
+      '@layer evil { .x { color: red; } }\n' +
+      '.card { overflow: visible; color: blue; }';
+    const result = sanitizeCssWithFindings(css);
+    expect(result.findings.map((finding) => finding.code)).toEqual([
+      'sanitize_css_selector',
+      'sanitize_css_directive',
+      'sanitize_css_property'
+    ]);
+    expect(result.findings.map((finding) => finding.offset)).toEqual([
+      css.indexOf(':host'),
+      css.indexOf('@layer'),
+      css.indexOf('overflow')
+    ]);
+  });
+
+  it('rejects escaped url() function names and image loader functions', () => {
+    const attacks = [
+      '.escaped { background-image: u\\72l(https://evil.test/escaped.png); }',
+      '.escaped-case { background-image: U\\000072 L(https://evil.test/upper.png); }',
+      '.image-set { background-image: image-set("https://evil.test/image-set.png" 1x); }',
+      '.webkit-set { background-image: -webkit-image-set("https://evil.test/webkit.png" 1x); }',
+      '.image { background-image: image("https://evil.test/image.png"); }',
+      '.cross { background-image: cross-fade("https://evil.test/a.png" 50%, "https://evil.test/b.png" 50%); }'
+    ];
+    for (const css of attacks) {
+      const { css: output, findings } = sanitizeCssWithFindings(`${css}\n.ok { color: green; }`);
+      expect(output).not.toContain('evil.test');
+      expect(output).toContain('.ok');
+      expect(output).toContain('color: green');
+      expect(findings.some((finding) => finding.code === 'sanitize_css_url')).toBe(true);
+    }
+  });
+
+  it('rejects src() resource functions in escaped, uppercase, comment-split and nested forms', () => {
+    const attacks = [
+      '.src { background-image: src("https://evil.test/src.png"); }',
+      '.src-escaped { background-image: s\\72 c("https://evil.test/src-escaped.png"); }',
+      '.src-uppercase { background-image: SRC("https://evil.test/src-upper.png"); }',
+      '.src-comment { background-image: s/**/rc("https://evil.test/src-comment.png"); }',
+      '.src-prefixed { background-image: -webkit-src("https://evil.test/src-webkit.png"); }',
+      '@media (min-width: 1px) { .src-media { background: s\\72 c("https://evil.test/src-media.png"); } }'
+    ];
+    for (const css of attacks) {
+      const { css: output, findings } = sanitizeCssWithFindings(`${css}\n.ok { color: green; }`);
+      expect(output).not.toContain('evil.test');
+      expect(output).toContain('.ok');
+      expect(findings.some((finding) => finding.message.includes('src()'))).toBe(true);
+    }
+  });
+
+  it('preserves URL-like text and // inside quoted string literals', () => {
+    const { css: output, findings } = sanitizeCssWithFindings(
+      '.x::after { content: "See (https://example.com)"; }' +
+        ".y::after { content: 'Also (//example.com/path)'; }" +
+        '.z { font-family: var(--font, "A//B"), sans-serif; color: red; }' +
+        '.escaped { content: "He said \\"see (https://example.com)\\""; }' +
+        ".single { content: 'See (https://example.com)'; }"
+    );
+    expect(output).toContain('content: "See (https://example.com)"');
+    expect(output).toContain("content: 'Also (//example.com/path)'");
+    expect(output).toContain('font-family: var(--font, "A//B"), sans-serif');
+    expect(output).toContain('He said');
+    expect(output).toContain("content: 'See (https://example.com)'");
+    expect(findings).toEqual([]);
+  });
+
+  it('conservatively rejects unknown functions that contain external URLs and keeps safe functions', () => {
+    const { css: output, findings } = sanitizeCssWithFindings(
+      '.future { background: future-image("https://evil.test/future.png"); }' +
+        '.proto { background: future-image("//evil.test/proto.png"); }' +
+        '.nested { background: linear-gradient(red, future-image("https://evil.test/nested.png")); }' +
+        '.comment { background: fut/**/ure("//evil.test/comment.png"); }' +
+        '.safe { background: linear-gradient(red, blue); color: rgb(1, 2, 3); }'
+    );
+    expect(output).not.toContain('evil.test');
+    expect(output).toContain('.safe');
+    expect(output).toContain('linear-gradient(red, blue)');
+    expect(
+      findings.filter((finding) => finding.code === 'sanitize_css_url').length
+    ).toBeGreaterThanOrEqual(4);
+  });
+
+  it('removes resource functions even when they reference /media', () => {
+    const { css: output, findings } = sanitizeCssWithFindings(
+      `.set { background: image-set("${MEDIA}" 1x); }` +
+        `.src { background: src("${MEDIA}"); }` +
+        `.ok { color: red; }`
+    );
+    expect(output).not.toContain('.set');
+    expect(output).not.toContain('.src');
+    expect(output).toContain('.ok');
+    expect(findings.filter((finding) => finding.code === 'sanitize_css_url')).toHaveLength(2);
+  });
+
+  it('keeps /media/<sha256> backgrounds through url() without warnings', () => {
+    const { css: output, findings } = sanitizeCssWithFindings(
+      `.media { background-image: url(${MEDIA}); }` + `.quoted { background: url("${MEDIA}"); }`
+    );
+    expect(output).toContain(`background-image: url(${MEDIA});`);
+    expect(output).toContain(`background: url("${MEDIA}");`);
+    expect(findings).toEqual([]);
+  });
+
+  it('rejects escaped URLs nested in at-rules and escaped @import/@font-face names', () => {
+    const output = sanitizeCss(
+      '@media (min-width: 1px) { .nested { background: \\75rl("https://evil.test/media.png"); } }' +
+        '@\\66 ont-face { font-family: Evil; src: u\\72l("https://evil.test/font.woff2"); }' +
+        '@\\69 mport "https://evil.test/import.css";' +
+        '.ok { color: blue; }'
+    );
+    expect(output).not.toContain('evil.test');
+    expect(output).not.toContain('font-face');
+    expect(output).not.toContain('@import');
+    expect(output).not.toContain('\\(https:');
+    expect(output).toContain('.ok');
+    expect(output).toContain('color: blue');
+  });
+
+  it('does not treat comment-split url tokens as loadable CSS', () => {
+    const output = sanitizeCss(
+      '.comment { background: u/**/rl(https://evil.test/comment.png); color: red; }'
+    );
+    expect(output).toContain('.comment');
+    expect(output).toContain('color: red');
+  });
+
+  it('keeps media url() and rejects case-insensitive variants of external URLs', () => {
+    const output = sanitizeCss(
+      `.good { background: URL(${MEDIA}); }` +
+        '.bad { background: URL(HTTPS://evil.test/case.png); }' +
+        '.bad2 { background: uRl(https://evil.test/mixed.png); }'
+    );
+    expect(output).toContain(`URL(${MEDIA})`);
+    expect(output).not.toContain('evil.test');
   });
 
   it('returns containment even when the user CSS is empty or fully removed', () => {

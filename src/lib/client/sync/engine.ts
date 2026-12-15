@@ -9,7 +9,8 @@ import { navigatorLock } from './lock.js';
 import { uploadPendingMedia, type MediaUploadOutcome } from './media-upload.js';
 import { pushOutbox, type PushOutcome } from './push.js';
 import { applyPullPage } from './pull.js';
-import type { SyncTransport } from './protocol.js';
+import type { PullPage, SyncTransport } from './protocol.js';
+import { discardPendingForNewDevice, restoreLocalCopy, snapshotLocalCopy } from '../session.js';
 import type { SyncCounts } from '../../shared/schema/sync.js';
 import { CLOCK_SKEW_MS } from '../../shared/limits.js';
 import { SYNC_PROTOCOL } from './protocol.js';
@@ -59,6 +60,8 @@ export interface SyncEngineOptions {
   now?: () => number;
   collectQueueMediaShas?: (now: number) => Promise<string[]>;
   prefetch?: boolean;
+  /** Test seam for applying a fetched reset page; defaults to applyPullPage. */
+  applyPage?: (db: DimsDB, page: PullPage) => Promise<{ applied: number; tables: string[] }>;
 }
 
 type Listener = (status: SyncStatus) => void;
@@ -71,10 +74,13 @@ export class SyncEngine {
   private readonly now: () => number;
   private readonly collectQueueMediaShas: (now: number) => Promise<string[]>;
   private readonly prefetchEnabled: boolean;
+  private readonly applyPage: SyncEngineOptions['applyPage'] &
+    ((db: DimsDB, page: PullPage) => Promise<{ applied: number; tables: string[] }>);
   private readonly listeners = new Set<Listener>();
 
   private queuedCounts = false;
   private inFlight: Promise<SyncRunResult> | null = null;
+  private resetting = false;
   private pausedState: SyncEngineState | null = null;
   private status: SyncStatus = {
     state: 'idle',
@@ -96,6 +102,7 @@ export class SyncEngine {
     this.collectQueueMediaShas =
       options.collectQueueMediaShas ?? ((now) => collectTodayQueueMediaShas(this.db, now));
     this.prefetchEnabled = options.prefetch ?? true;
+    this.applyPage = options.applyPage ?? ((db, page) => applyPullPage(db, page));
   }
 
   getStatus(): SyncStatus {
@@ -119,6 +126,15 @@ export class SyncEngine {
   }
 
   request(_reason = 'manual', options: { counts?: boolean } = {}): Promise<SyncRunResult> {
+    if (this.resetting) {
+      return Promise.resolve({
+        state: this.pausedState ?? 'syncing',
+        pulled: 0,
+        countMismatch: null,
+        errors: [],
+        skipped: true
+      });
+    }
     this.queuedCounts ||= options.counts === true;
 
     if (this.pausedState) {
@@ -137,6 +153,167 @@ export class SyncEngine {
     return this.inFlight;
   }
 
+  /**
+   * F 6절 "이 기기 초기화": fetch the full pull into memory first, then clear
+   * and apply it under the shared sync lock. A server failure never clears the
+   * local copy; an apply failure restores the snapshot and publishes the
+   * restored tables/pending/status to subscribers (F1·F2).
+   */
+  async resetLocalCopy(): Promise<SyncRunResult> {
+    this.resetting = true;
+    try {
+      return await this.lock.request('sync', () => this.resetLocalCopyLocked());
+    } finally {
+      this.resetting = false;
+    }
+  }
+
+  private async resetLocalCopyLocked(): Promise<SyncRunResult> {
+    const previousPaused = this.pausedState;
+    const errors: string[] = [];
+    this.update({ state: 'syncing', errors: [] });
+
+    const pages: PullPage[] = [];
+    try {
+      const state = await getSyncState(this.db);
+      let since = 0;
+      let epoch = state.server_epoch || 'reset';
+      for (let pageIndex = 0; pageIndex < 1000; pageIndex += 1) {
+        const page = await this.transport.pull({
+          since,
+          epoch,
+          protocol: SYNC_PROTOCOL,
+          counts: true
+        });
+        if (page.status === 401) {
+          errors.push('reset pull: HTTP 401');
+          return await this.failResetBeforeClear('auth_required', errors, previousPaused);
+        }
+        if (page.status === 403) {
+          errors.push('reset pull: HTTP 403');
+          return await this.failResetBeforeClear('device_revoked', errors, previousPaused);
+        }
+        if (page.status === 426) {
+          errors.push('reset pull: HTTP 426');
+          return await this.failResetBeforeClear('upgrade_required', errors, previousPaused);
+        }
+        if (page.status !== 200 || !page.body) {
+          errors.push(`reset pull: HTTP ${page.status}`);
+          return await this.failResetBeforeClear('error', errors, previousPaused);
+        }
+        const body = page.body;
+        pages.push(body);
+        epoch = body.epoch || epoch;
+        const nextSince = Math.max(body.next_since ?? 0, 0);
+        if (body.has_more && nextSince <= since) {
+          errors.push('reset pull: cursor did not advance');
+          return await this.failResetBeforeClear('error', errors, previousPaused);
+        }
+        since = Math.max(since, nextSince);
+        if (!body.has_more) break;
+      }
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : 'reset pull failed');
+      return await this.failResetBeforeClear('offline', errors, previousPaused);
+    }
+
+    const snapshot = await snapshotLocalCopy(this.db);
+    try {
+      await discardPendingForNewDevice(this.db);
+      let pulled = 0;
+      const changedTables = new Set<string>();
+      let lastCounts: SyncCounts | undefined;
+      for (const page of pages) {
+        const applied = await this.applyPage(this.db, page);
+        pulled += applied.applied;
+        for (const table of applied.tables) changedTables.add(table);
+        if (page.counts) lastCounts = page.counts;
+      }
+
+      let countMismatch: Counts | null = null;
+      if (lastCounts && (await this.db.outbox.count()) === 0) {
+        const local = await countActiveRows(this.db);
+        if (
+          local.deck !== lastCounts.deck ||
+          local.note !== lastCounts.note ||
+          local.card !== lastCounts.card ||
+          local.note_tag !== lastCounts.note_tag
+        ) {
+          countMismatch = lastCounts;
+        }
+      }
+
+      if (this.prefetchEnabled && this.transport.fetchMedia) {
+        try {
+          const shas = await this.collectQueueMediaShas(this.now());
+          const prefetched = await prefetchMedia(
+            this.db,
+            shas,
+            (sha) => this.transport.fetchMedia!(sha),
+            this.now()
+          );
+          if (prefetched.fetched > 0) changedTables.add('media_cache');
+        } catch {
+          // Prefetch is best effort; reset already completed locally.
+        }
+      }
+
+      this.pausedState = null;
+      this.update({ state: 'idle', errors: [], countMismatch, lastSyncedAt: this.now() });
+      await this.refreshPending();
+      this.bus?.emit(
+        [
+          ...new Set([
+            ...SYNCED_TABLES,
+            'outbox',
+            'media_cache',
+            'schema_inbox',
+            'schema_conflict',
+            'sync_state',
+            ...changedTables
+          ])
+        ],
+        'sync'
+      );
+      return { state: 'idle', pulled, countMismatch, errors: [], skipped: false };
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : 'reset apply failed');
+      await restoreLocalCopy(this.db, snapshot);
+      this.pausedState = previousPaused;
+      const nextState = previousPaused ?? 'error';
+      this.update({ state: nextState, errors });
+      await this.refreshPending();
+      this.bus?.emit(
+        [
+          ...SYNCED_TABLES,
+          'outbox',
+          'media_cache',
+          'schema_inbox',
+          'schema_conflict',
+          'sync_state'
+        ],
+        'sync'
+      );
+      return { state: nextState, pulled: 0, countMismatch: null, errors, skipped: false };
+    }
+  }
+
+  private async failResetBeforeClear(
+    state: SyncEngineState,
+    errors: string[],
+    previousPaused: SyncEngineState | null
+  ): Promise<SyncRunResult> {
+    this.pausedState = previousPaused;
+    const nextState = previousPaused ?? state;
+    this.update({ state: nextState, errors });
+    await this.refreshPending();
+    this.bus?.emit(
+      [...SYNCED_TABLES, 'outbox', 'media_cache', 'schema_inbox', 'schema_conflict', 'sync_state'],
+      'sync'
+    );
+    return { state: nextState, pulled: 0, countMismatch: null, errors, skipped: false };
+  }
+
   private async drain(): Promise<SyncRunResult> {
     let result: SyncRunResult;
     try {
@@ -151,7 +328,11 @@ export class SyncEngine {
     }
   }
 
-  private async runOnce(counts: boolean, recovered = false): Promise<SyncRunResult> {
+  private async runOnce(
+    counts: boolean,
+    recovered = false,
+    changedTables: Set<string> = new Set()
+  ): Promise<SyncRunResult> {
     const errors: string[] = [];
     let push: PushOutcome | undefined;
     let upload: MediaUploadOutcome | undefined;
@@ -163,20 +344,42 @@ export class SyncEngine {
     try {
       upload = await uploadPendingMedia(this.db, this.transport);
       errors.push(...upload.errors);
+      if (upload.uploaded > 0 || upload.failed > 0) changedTables.add('media_cache');
 
       push = await pushOutbox(this.db, this.transport, this.now);
 
-      if (push.httpStatus === 401) return this.finish('auth_required', errors, push, upload);
-      if (push.httpStatus === 403) return this.finish('device_revoked', errors, push, upload);
-      if (push.httpStatus === 426) return this.finish('upgrade_required', errors, push, upload);
+      if (push.httpStatus === 401) {
+        return this.finish('auth_required', errors, push, upload, 0, null, undefined, [
+          ...changedTables
+        ]);
+      }
+      if (push.httpStatus === 403) {
+        return this.finish('device_revoked', errors, push, upload, 0, null, undefined, [
+          ...changedTables
+        ]);
+      }
+      if (push.httpStatus === 426) {
+        return this.finish('upgrade_required', errors, push, upload, 0, null, undefined, [
+          ...changedTables
+        ]);
+      }
       if (push.httpStatus === 410) {
-        if (recovered) return this.finish('error', errors, push, upload);
-        return await this.recover410(errors, push, upload);
+        if (recovered) {
+          return this.finish('error', errors, push, upload, 0, null, undefined, [...changedTables]);
+        }
+        return await this.recover410(errors, push, upload, changedTables);
       }
       if (push.httpStatus !== 200) {
-        return this.finish('error', errors, push, upload);
+        return this.finish('error', errors, push, upload, 0, null, undefined, [...changedTables]);
       }
       errors.push(...push.errors);
+      if (push.sent > 0) {
+        changedTables.add('outbox');
+        // pushOutbox may advance ack_seq/clock_offset_ms in sync_state.
+        changedTables.add('sync_state');
+      }
+      if (push.renamedDecks.length > 0) changedTables.add('deck');
+      if (push.conflicts > 0) changedTables.add('schema_conflict');
 
       // F 4절 건수 확인: keep `counts=1` on every page of this run. The server
       // only computes counts on the last page (`has_more = false`), so a
@@ -190,20 +393,60 @@ export class SyncEngine {
           counts
         });
 
-        if (page.status === 401) return this.finish('auth_required', errors, push, upload);
-        if (page.status === 403) return this.finish('device_revoked', errors, push, upload);
-        if (page.status === 426) return this.finish('upgrade_required', errors, push, upload);
+        if (page.status === 401) {
+          return this.finish(
+            'auth_required',
+            errors,
+            push,
+            upload,
+            pulled,
+            countMismatch,
+            undefined,
+            [...changedTables]
+          );
+        }
+        if (page.status === 403) {
+          return this.finish(
+            'device_revoked',
+            errors,
+            push,
+            upload,
+            pulled,
+            countMismatch,
+            undefined,
+            [...changedTables]
+          );
+        }
+        if (page.status === 426) {
+          return this.finish(
+            'upgrade_required',
+            errors,
+            push,
+            upload,
+            pulled,
+            countMismatch,
+            undefined,
+            [...changedTables]
+          );
+        }
         if (page.status === 410) {
-          if (recovered) return this.finish('error', errors, push, upload);
-          return this.recover410(errors, push, upload);
+          if (recovered) {
+            return this.finish('error', errors, push, upload, pulled, countMismatch, undefined, [
+              ...changedTables
+            ]);
+          }
+          return this.recover410(errors, push, upload, changedTables);
         }
         if (page.status !== 200 || !page.body) {
-          return this.finish('error', errors, push, upload);
+          return this.finish('error', errors, push, upload, pulled, countMismatch, undefined, [
+            ...changedTables
+          ]);
         }
 
         const body = page.body;
         const applied = await applyPullPage(this.db, body);
         pulled += applied.applied;
+        for (const table of applied.tables) changedTables.add(table);
 
         if (body.counts && (await this.db.outbox.count()) === 0) {
           const local = await countActiveRows(this.db);
@@ -223,28 +466,43 @@ export class SyncEngine {
       if (this.prefetchEnabled && this.transport.fetchMedia) {
         try {
           const shas = await this.collectQueueMediaShas(this.now());
-          await prefetchMedia(this.db, shas, (sha) => this.transport.fetchMedia!(sha), this.now());
+          const prefetched = await prefetchMedia(
+            this.db,
+            shas,
+            (sha) => this.transport.fetchMedia!(sha),
+            this.now()
+          );
+          if (prefetched.fetched > 0) changedTables.add('media_cache');
         } catch {
           // Prefetch is best effort; learning can proceed without media.
         }
       }
 
-      return this.finish('idle', errors, push, upload, pulled, countMismatch, this.now());
+      return this.finish('idle', errors, push, upload, pulled, countMismatch, this.now(), [
+        ...changedTables
+      ]);
     } catch (error) {
       errors.push(error instanceof Error ? error.message : 'sync failed');
-      return this.finish('offline', errors, push, upload, pulled, countMismatch);
+      return this.finish('offline', errors, push, upload, pulled, countMismatch, undefined, [
+        ...changedTables
+      ]);
     }
   }
 
   private async recover410(
     errors: string[],
     push: PushOutcome | undefined,
-    upload: MediaUploadOutcome | undefined
+    upload: MediaUploadOutcome | undefined,
+    changedTables: Set<string>
   ): Promise<SyncRunResult> {
     const retry = await pushOutbox(this.db, this.transport, this.now);
     if (retry.httpStatus !== 200) {
       errors.push('410 recovery: pending push failed');
-      return this.finish('error', errors, push, upload);
+      return this.finish('error', errors, push, upload, 0, null, undefined, [...changedTables]);
+    }
+    if (retry.sent > 0) {
+      changedTables.add('outbox');
+      changedTables.add('sync_state');
     }
 
     await this.db.transaction(
@@ -275,8 +533,10 @@ export class SyncEngine {
         });
       }
     );
+    for (const table of SYNCED_TABLES) changedTables.add(table);
+    changedTables.add('sync_state');
 
-    return this.runOnce(true, true);
+    return this.runOnce(true, true, changedTables);
   }
 
   private async finish(
@@ -286,7 +546,8 @@ export class SyncEngine {
     upload?: MediaUploadOutcome,
     pulled = 0,
     countMismatch: Counts | null = null,
-    syncedAt?: number
+    syncedAt?: number,
+    changedTables: readonly string[] = []
   ): Promise<SyncRunResult> {
     const clockSkewMs = push?.clockSkewMs ?? this.status.clockSkewMs;
     this.update({
@@ -298,7 +559,8 @@ export class SyncEngine {
       ...(syncedAt !== undefined ? { lastSyncedAt: syncedAt } : {})
     });
     await this.refreshPending();
-    this.bus?.emit(['outbox', 'sync_state'], 'sync');
+    const tables = [...new Set(changedTables)];
+    if (tables.length > 0) this.bus?.emit(tables, 'sync');
 
     return {
       state,

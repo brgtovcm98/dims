@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { dayStart, nextDayStart } from '../time/day.js';
 import { mixNew, sortReviewsByDue } from './mix.js';
 
 describe('new/review mixing', () => {
@@ -53,5 +54,38 @@ describe('review ordering', () => {
       return ids.join(',') !== dueOrder.join(',');
     });
     expect(shuffledSomewhere).toBe(true);
+  });
+
+  it('buckets days once without changing order across days and DST boundaries', () => {
+    const timezone = 'America/New_York';
+    const hour = 4;
+    const ds = (dueAt: number) => dayStart(dueAt, timezone, hour);
+    const nds = (dueAt: number) => nextDayStart(dueAt, timezone, hour);
+    const base = Date.parse('2026-03-07T12:00:00.000Z'); // spans US spring DST change
+    const items = Array.from({ length: 200 }, (_, index) => ({
+      id: `card-${String(index).padStart(3, '0')}`,
+      dueAt: base + (index - 100) * 3 * 60 * 60 * 1000 + (index % 7) * 60_000
+    }));
+
+    const optimized = sortReviewsByDue(items, 123, ds, nds).map((item) => item.id);
+    const perItem = sortReviewsByDue(items, 123, ds).map((item) => item.id);
+    expect(optimized).toEqual(perItem);
+  });
+
+  it('buckets days once without changing order across a fall-back DST boundary', () => {
+    const timezone = 'America/New_York';
+    const hour = 4;
+    const ds = (dueAt: number) => dayStart(dueAt, timezone, hour);
+    const nds = (dueAt: number) => nextDayStart(dueAt, timezone, hour);
+    // 2026-11-01 is the US fall-back transition (25-hour local day).
+    const base = Date.parse('2026-10-31T12:00:00.000Z');
+    const items = Array.from({ length: 200 }, (_, index) => ({
+      id: `card-${String(index).padStart(3, '0')}`,
+      dueAt: base + (index - 100) * 3 * 60 * 60 * 1000 + (index % 7) * 60_000
+    }));
+
+    const optimized = sortReviewsByDue(items, 456, ds, nds).map((item) => item.id);
+    const perItem = sortReviewsByDue(items, 456, ds).map((item) => item.id);
+    expect(optimized).toEqual(perItem);
   });
 });

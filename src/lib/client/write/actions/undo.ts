@@ -47,7 +47,9 @@ export async function undoLastReviewLocally(
     log: target,
     siblings: siblingRows.map(toStudyCard),
     now,
-    undoCountInSession: undoRows.length
+    // Count unique undone reviews; legacy duplicate review_undo rows must not
+    // double-count toward the 10-undo limit (C 8절).
+    undoCountInSession: undone.size
   });
 
   const deviceId = state?.device_id || 'local-device';
@@ -95,7 +97,7 @@ export async function undoLastReviewLocally(
       'undo',
       'card',
       plan.card.id,
-      { card_id: plan.card.id, review_id: target.id },
+      { id: undoId, card_id: plan.card.id, review_id: target.id },
       deviceSeq
     );
   });

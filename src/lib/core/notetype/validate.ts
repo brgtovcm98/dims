@@ -9,7 +9,15 @@
  * Pure TypeScript: no Node, SvelteKit or DB imports.
  */
 import type { NoteTypeDefinition, NoteTypeField, NoteTypeTemplate } from '../../shared/types.js';
-import { analyzeTemplateFace, serializeTemplateHtml, type TemplateFace } from './template.js';
+import { sanitizeCssWithFindings } from '../render/css.js';
+import { isMediaPath } from '../render/media.js';
+import { isAllowedSanitizeAttr, isAllowedSanitizeTag } from '../render/sanitize-rules.js';
+import {
+  analyzeTemplateFace,
+  lineOf,
+  serializeTemplateHtml,
+  type TemplateFace
+} from './template.js';
 
 export const TEMPLATE_FACE_MAX_BYTES = 32 * 1024;
 export const NOTE_TYPE_CSS_MAX_BYTES = 32 * 1024;
@@ -47,6 +55,8 @@ export type NoteTypeValidationCode =
   | 'sanitize_attribute'
   | 'sanitize_url'
   | 'sanitize_css_directive'
+  | 'sanitize_css_selector'
+  | 'sanitize_css_property'
   | 'sanitize_css_url'
   | 'sanitize_css_expression';
 
@@ -66,20 +76,48 @@ export interface NoteTypeValidationResult {
 const FIELD_KINDS = new Set(['markdown', 'image', 'audio']);
 const BLOCK_STYLES = new Set(['title', 'body', 'secondary']);
 const FORBIDDEN_NAME_PREFIXES = ['#', '^', '/', '@'];
-const MEDIA_PATH = /^\/media\/[0-9a-f]{64}$/i;
+
+/**
+ * Validates a field display name against D 1절 rules (trimmed non-empty,
+ * unique among the existing fields, no `{`/`}`, no forbidden prefix). Used by
+ * the D10 field-add dialog before a new field id is allocated.
+ */
+export function validateFieldName(
+  name: string,
+  fields: readonly NoteTypeField[],
+  excludeFieldId?: string
+): NoteTypeValidationIssue[] {
+  const errors: NoteTypeValidationIssue[] = [];
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+
+  if (trimmed.length === 0) {
+    errors.push({ code: 'field_name_empty', message: 'field name must not be empty' });
+    return errors;
+  }
+
+  if (fields.some((field) => field.id !== excludeFieldId && field.name.trim() === trimmed)) {
+    errors.push({
+      code: 'field_name_duplicate',
+      message: `duplicate field name "${trimmed}"`
+    });
+  }
+  if (trimmed.includes('{') || trimmed.includes('}')) {
+    errors.push({
+      code: 'field_name_invalid_character',
+      message: `field name "${trimmed}" must not contain "{" or "}"`
+    });
+  }
+  if (FORBIDDEN_NAME_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
+    errors.push({
+      code: 'field_name_invalid_prefix',
+      message: `field name "${trimmed}" must not start with #, ^, / or @`
+    });
+  }
+  return errors;
+}
 
 function textSize(text: string): number {
   return new TextEncoder().encode(text).length;
-}
-
-function lineOfMatch(text: string, index: number): number {
-  let line = 1;
-  for (let cursor = 0; cursor < index; cursor += 1) {
-    if (text[cursor] === '\n') {
-      line += 1;
-    }
-  }
-  return line;
 }
 
 function validateFields(fields: readonly NoteTypeField[], errors: NoteTypeValidationIssue[]) {
@@ -183,99 +221,191 @@ function validateSortField(
   }
 }
 
-function warnHtml(html: string, templateId: string, warnings: NoteTypeValidationIssue[]) {
-  const tagPatterns: Array<[RegExp, string]> = [
-    [/<script\b/gi, '<script> is removed by sanitizing'],
-    [/<iframe\b/gi, '<iframe> is removed by sanitizing'],
-    [/<object\b/gi, '<object> is removed by sanitizing'],
-    [/<embed\b/gi, '<embed> is removed by sanitizing'],
-    [/<form\b/gi, '<form> is removed by sanitizing'],
-    [/<style\b/gi, '<style> is removed by sanitizing'],
-    [/<link\b/gi, '<link> is removed by sanitizing'],
-    [/<meta\b/gi, '<meta> is removed by sanitizing']
-  ];
-
-  for (const [pattern, message] of tagPatterns) {
-    for (const match of html.matchAll(pattern)) {
-      warnings.push({
-        code: 'sanitize_tag',
-        message,
-        line: lineOfMatch(html, match.index ?? 0),
-        templateId
-      });
-    }
-  }
-
-  for (const match of html.matchAll(/\son[a-z]+\s*=/gi)) {
-    warnings.push({
-      code: 'sanitize_attribute',
-      message: 'event handler attributes are removed by sanitizing',
-      line: lineOfMatch(html, match.index ?? 0),
-      templateId
-    });
-  }
-
-  for (const match of html.matchAll(/\sstyle\s*=/gi)) {
-    warnings.push({
-      code: 'sanitize_attribute',
-      message: 'style attributes are removed by sanitizing',
-      line: lineOfMatch(html, match.index ?? 0),
-      templateId
-    });
-  }
-
-  for (const match of html.matchAll(/javascript\s*:/gi)) {
-    warnings.push({
-      code: 'sanitize_url',
-      message: 'javascript: URLs are removed by sanitizing',
-      line: lineOfMatch(html, match.index ?? 0),
-      templateId
-    });
-  }
-
-  for (const match of html.matchAll(/<(img|audio)\b[^>]*\bsrc\s*=\s*("[^"]*"|'[^']*')/gi)) {
-    const value = match[2].slice(1, -1);
-    if (!MEDIA_PATH.test(value)) {
-      warnings.push({
-        code: 'sanitize_url',
-        message: `<${match[1].toLowerCase()}> src is limited to /media/<sha256>`,
-        line: lineOfMatch(html, match.index ?? 0),
-        templateId
-      });
-    }
-  }
+interface ScannedHtmlAttribute {
+  name: string;
+  lower: string;
+  value: string | null;
+  offset: number;
 }
 
-function warnCss(css: string, warnings: NoteTypeValidationIssue[]) {
-  const directivePatterns: Array<[RegExp, string]> = [
-    [/@import\b/gi, '@import is removed from card CSS'],
-    [/@namespace\b/gi, '@namespace is removed from card CSS'],
-    [/@font-face\b/gi, '@font-face is removed from card CSS'],
-    [/expression\s*\(/gi, 'expression() is removed from card CSS'],
-    [/behavior\s*:/gi, 'behavior is removed from card CSS'],
-    [/-moz-binding\s*:/gi, '-moz-binding is removed from card CSS'],
-    [/javascript\s*:/gi, 'javascript: is removed from card CSS']
-  ];
+interface ScannedHtmlTag {
+  lower: string;
+  offset: number;
+  attributes: ScannedHtmlAttribute[];
+}
 
-  for (const [pattern, message] of directivePatterns) {
-    for (const match of css.matchAll(pattern)) {
-      warnings.push({
-        code: 'sanitize_css_directive',
-        message,
-        line: lineOfMatch(css, match.index ?? 0)
+function scanHtmlTags(html: string): ScannedHtmlTag[] {
+  const tags: ScannedHtmlTag[] = [];
+  let index = 0;
+
+  while (index < html.length) {
+    const open = html.indexOf('<', index);
+    if (open < 0) break;
+    index = open;
+
+    if (html.startsWith('<!--', index)) {
+      const end = html.indexOf('-->', index + 4);
+      index = end < 0 ? html.length : end + 3;
+      continue;
+    }
+    if (html[index + 1] === '!' || html[index + 1] === '?') {
+      const end = html.indexOf('>', index + 2);
+      index = end < 0 ? html.length : end + 1;
+      continue;
+    }
+    if (html[index + 1] === '/') {
+      const end = html.indexOf('>', index + 2);
+      index = end < 0 ? html.length : end + 1;
+      continue;
+    }
+    if (!/[A-Za-z]/.test(html[index + 1] ?? '')) {
+      index += 1;
+      continue;
+    }
+
+    const nameMatch = /^[A-Za-z][A-Za-z0-9:-]*/.exec(html.slice(index + 1));
+    if (!nameMatch) {
+      index += 1;
+      continue;
+    }
+
+    let cursor = index + 1 + nameMatch[0].length;
+    const attributes: ScannedHtmlAttribute[] = [];
+    while (cursor < html.length) {
+      while (cursor < html.length && /\s/.test(html[cursor]!)) cursor += 1;
+      if (cursor >= html.length) break;
+      const char = html[cursor]!;
+      if (char === '>') {
+        cursor += 1;
+        break;
+      }
+      if (char === '/') {
+        cursor += 1;
+        continue;
+      }
+      const attributeStart = cursor;
+      while (cursor < html.length && !/[\s=/>]/.test(html[cursor]!)) cursor += 1;
+      if (cursor === attributeStart) {
+        cursor += 1;
+        continue;
+      }
+      const name = html.slice(attributeStart, cursor);
+      while (cursor < html.length && /\s/.test(html[cursor]!)) cursor += 1;
+      let value: string | null = null;
+      if (html[cursor] === '=') {
+        cursor += 1;
+        while (cursor < html.length && /\s/.test(html[cursor]!)) cursor += 1;
+        if (html[cursor] === '"' || html[cursor] === "'") {
+          const quote = html[cursor]!;
+          cursor += 1;
+          const valueStart = cursor;
+          while (cursor < html.length && html[cursor] !== quote) cursor += 1;
+          value = html.slice(valueStart, cursor);
+          if (cursor < html.length) cursor += 1;
+        } else {
+          const valueStart = cursor;
+          while (cursor < html.length && !/[\s>]/.test(html[cursor]!)) cursor += 1;
+          value = html.slice(valueStart, cursor);
+        }
+      }
+      attributes.push({
+        name,
+        lower: name.toLowerCase(),
+        value,
+        offset: attributeStart
       });
+    }
+
+    tags.push({ lower: nameMatch[0].toLowerCase(), offset: index, attributes });
+    index = cursor;
+  }
+
+  return tags;
+}
+
+function maskHtmlComments(html: string): string {
+  return html.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\r\n]/g, ' '));
+}
+
+/**
+ * D 4절 3단계 정제에서 제거될 HTML 태그·속성·주소를 경고로 돌려준다.
+ * `sanitize.ts`의 DOMPurify 허용 목록(`sanitize-rules.ts`)과 같은 기준을 쓴다.
+ */
+export function htmlSanitizeWarnings(html: string, templateId?: string): NoteTypeValidationIssue[] {
+  const warnings: NoteTypeValidationIssue[] = [];
+  const withTemplate = (issue: NoteTypeValidationIssue): NoteTypeValidationIssue =>
+    templateId === undefined ? issue : { ...issue, templateId };
+  const push = (code: NoteTypeValidationCode, message: string, offset: number) => {
+    warnings.push(withTemplate({ code, message, line: lineOf(html, offset) }));
+  };
+
+  for (const tag of scanHtmlTags(html)) {
+    if (!isAllowedSanitizeTag(tag.lower, 'html')) {
+      push('sanitize_tag', `<${tag.lower}> is removed by sanitizing`, tag.offset);
+    }
+
+    for (const attribute of tag.attributes) {
+      const lower = attribute.lower;
+      if (/^on[a-z]/.test(lower)) {
+        push(
+          'sanitize_attribute',
+          'event handler attributes are removed by sanitizing',
+          attribute.offset
+        );
+        continue;
+      }
+      if (!isAllowedSanitizeAttr(lower, 'html')) {
+        push(
+          'sanitize_attribute',
+          lower === 'style'
+            ? 'style attributes are removed by sanitizing'
+            : `attribute "${lower}" is removed by sanitizing`,
+          attribute.offset
+        );
+        continue;
+      }
+      if (lower === 'src') {
+        if (tag.lower !== 'img' && tag.lower !== 'audio') {
+          push(
+            'sanitize_attribute',
+            `src attribute on <${tag.lower}> is removed by sanitizing`,
+            attribute.offset
+          );
+        } else if (!isMediaPath((attribute.value ?? '').trim())) {
+          push(
+            'sanitize_url',
+            `<${tag.lower}> src is limited to /media/<sha256>`,
+            attribute.offset
+          );
+        }
+      } else if (lower === 'href' && tag.lower !== 'a') {
+        push(
+          'sanitize_attribute',
+          `href attribute on <${tag.lower}> is removed by sanitizing`,
+          attribute.offset
+        );
+      }
     }
   }
 
-  for (const match of css.matchAll(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi)) {
-    if (!MEDIA_PATH.test(match[2].trim())) {
-      warnings.push({
-        code: 'sanitize_css_url',
-        message: 'url() is limited to /media/<sha256> in card CSS',
-        line: lineOfMatch(css, match.index ?? 0)
-      });
-    }
+  const masked = maskHtmlComments(html);
+  for (const match of masked.matchAll(/javascript\s*:/gi)) {
+    push('sanitize_url', 'javascript: URLs are removed by sanitizing', match.index ?? 0);
   }
+
+  return warnings;
+}
+
+/**
+ * D 4절 5단계 CSS 정제에서 제거될 지시어·선택자·선언·외부 url()을 경고로 돌려준다.
+ * `sanitizeCssWithFindings`와 같은 파서/기준을 쓰므로 주석 속 텍스트는 오탐하지 않는다.
+ */
+export function cssSanitizeWarnings(css: string): NoteTypeValidationIssue[] {
+  return sanitizeCssWithFindings(css).findings.map((finding) => ({
+    code: finding.code,
+    message: finding.message,
+    line: lineOf(css, finding.offset)
+  }));
 }
 
 function validateBlocksTemplate(
@@ -383,7 +513,7 @@ function validateHtmlTemplate(
       });
     }
 
-    warnHtml(html, templateId, warnings);
+    warnings.push(...htmlSanitizeWarnings(html, templateId));
   }
 }
 
@@ -449,7 +579,7 @@ export function validateNoteTypeDefinition(
       message: `type CSS exceeds ${NOTE_TYPE_CSS_MAX_BYTES} bytes`
     });
   }
-  warnCss(css, warnings);
+  warnings.push(...cssSanitizeWarnings(css));
 
   return { errors, warnings };
 }

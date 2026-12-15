@@ -5,6 +5,7 @@ import type { DimsDB } from '../db/dexie.js';
 import { getSyncState } from './state.js';
 import type { SyncTransport } from './protocol.js';
 import { PUSH_BATCH_SIZE, SYNC_PROTOCOL } from './protocol.js';
+import { hydrateLegacyOutboxIds } from './legacy-op-ids.js';
 import type { OutboxRow } from '../db/tables.js';
 
 export interface PushOutcome {
@@ -39,13 +40,14 @@ export async function pushOutbox(
   };
 
   for (let batch = 0; batch < 100; batch += 1) {
-    const ops = await db.outbox.orderBy('device_seq').limit(PUSH_BATCH_SIZE).toArray();
-    if (ops.length === 0) break;
+    const rawOps = await db.outbox.orderBy('device_seq').limit(PUSH_BATCH_SIZE).toArray();
+    if (rawOps.length === 0) break;
 
     const state = await getSyncState(db);
     if (!state.device_id) {
       throw new Error('sync state has no device_id; log in before pushing');
     }
+    const ops = await hydrateLegacyOutboxIds(db, rawOps);
     const response = await transport.push({
       protocol: SYNC_PROTOCOL,
       device_id: state.device_id,
@@ -98,6 +100,9 @@ export async function pushOutbox(
           outcome.errors.push(`${op.entity}:${op.entity_id} — ${reason}`);
           if (op.entity === 'note' && isVersionConflict(reason)) {
             outcome.conflicts += 1;
+            // F 5절: keep the original payload in the recovery table, then
+            // remove it from the outbox so it cannot be re-applied over newer
+            // server rows or block sync acknowledgements forever.
             await db.schema_conflict.put({
               device_seq: op.device_seq,
               note_id: String(op.payload.id ?? op.entity_id),
@@ -141,7 +146,7 @@ export async function pushOutbox(
 }
 
 export function isVersionConflict(reason: string): boolean {
-  return /version|conflict/i.test(reason);
+  return /schema_changed|version|conflict/i.test(reason);
 }
 
 /**
@@ -174,8 +179,25 @@ export async function reconcileServerCardIds(
       const row = existingById.get(id);
       const info = meta.get(id);
       if (row) {
-        if (row.deleted_at !== null) {
-          await db.card.put({ ...row, deleted_at: null, deck_id: note.deck_id, updated_at: now });
+        const templateId = info ? info.templateId : row.template_id;
+        const cardOrd = info ? info.cardOrd : row.card_ord;
+        const revive = row.deleted_at !== null;
+        if (
+          revive ||
+          row.deck_id !== note.deck_id ||
+          row.template_id !== templateId ||
+          row.card_ord !== cardOrd
+        ) {
+          // Same card id keeps its schedule; metadata follows the version's
+          // template order and the note's deck cache (F 5절).
+          await db.card.put({
+            ...row,
+            deleted_at: revive ? null : row.deleted_at,
+            deck_id: note.deck_id,
+            template_id: templateId,
+            card_ord: cardOrd,
+            updated_at: now
+          });
         }
         continue;
       }
