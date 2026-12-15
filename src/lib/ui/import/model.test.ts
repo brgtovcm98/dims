@@ -10,6 +10,7 @@ import {
   IMPORT_ERROR_MESSAGES,
   importErrorMessage,
   importRequiredFieldIds,
+  isMappingValidationError,
   normalizeSuggestedMapping,
   openNotesAfterPull,
   parseCommonTags,
@@ -223,6 +224,26 @@ describe('import error messages and local checks', () => {
     expect(importErrorMessage(new ImportApiError({ status: 404, message: 'missing' }))).toContain(
       '파일을 다시 선택'
     );
+    expect(
+      isMappingValidationError(
+        new ImportApiError({
+          status: 422,
+          code: 'invalid_input',
+          message: 'Invalid column mapping',
+          details: { reason: 'invalid_mapping', errors: [{ code: 'mapping_length' }] }
+        })
+      )
+    ).toBe(true);
+    expect(
+      isMappingValidationError(
+        new ImportApiError({
+          status: 422,
+          code: 'invalid_input',
+          message: 'not utf-8',
+          details: { reason: 'encoding' }
+        })
+      )
+    ).toBe(false);
   });
 
   it('rejects files over 10MB locally and parses common tags', () => {
@@ -277,9 +298,18 @@ describe('import error messages and local checks', () => {
     ];
     const versions: NoteTypeVersionRow[] = [
       {
-        id: 'basic@1',
+        id: 'basic@0',
         type_id: 'basic',
         parent_id: null,
+        definition: basicDefinition(),
+        created_at: now,
+        device_id: 'device-a',
+        server_seq: 1
+      },
+      {
+        id: 'basic@1',
+        type_id: 'basic',
+        parent_id: 'basic@0',
         definition: basicDefinition(),
         created_at: now,
         device_id: 'device-a',
@@ -353,6 +383,9 @@ describe('import error messages and local checks', () => {
     const options = buildLocalImportOptions({ types, versions, decks, outbox });
     expect(options.types.map((type) => type.id)).toEqual(['basic', 'local-new', 'pending-rename']);
     expect(options.types.find((type) => type.id === 'basic')?.synced).toBe(true);
+    expect(options.types.find((type) => type.id === 'basic')?.versions).toEqual([
+      expect.objectContaining({ id: 'basic@1', label: 'v2 (현재)', isCurrent: true, synced: true })
+    ]);
     expect(options.types.find((type) => type.id === 'local-new')?.synced).toBe(false);
     expect(options.types.find((type) => type.id === 'pending-rename')?.synced).toBe(false);
     expect(options.decks).toEqual([

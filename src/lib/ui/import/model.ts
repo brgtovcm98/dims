@@ -135,6 +135,16 @@ export function isVersionConflict(error: unknown): boolean {
   return apiError.name === 'ImportApiError' && apiError.status === 409;
 }
 
+/** 422 mapping validation failure (missing/duplicate fields or column count mismatch). */
+export function isMappingValidationError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const apiError = error as ImportApiError;
+  if (apiError.name !== 'ImportApiError' || apiError.status !== 422) return false;
+  const detail = apiError.details;
+  if (!detail) return false;
+  return detail.reason === 'invalid_mapping' || Array.isArray(detail.errors);
+}
+
 export const DELIMITER_OPTIONS: readonly { id: DelimiterChoice; label: string }[] = [
   { id: 'auto', label: '자동 감지' },
   { id: 'tab', label: '탭' },
@@ -213,22 +223,19 @@ export function buildLocalImportOptions(input: {
     .map((row): LocalImportTypeOption => {
       const synced = row.server_seq > 0 && !pendingNoteTypes.has(row.id);
       const typeVersions = input.versions.filter((version) => version.type_id === row.id);
-      const versions = typeVersions
-        .map((version): LocalImportVersionOption => {
-          const number = versionNumber(typeVersions, version.id);
-          const isCurrent = version.id === row.current_version_id;
-          return {
-            id: version.id,
-            label: `v${number}${isCurrent ? ' (현재)' : ''}`,
-            definition: definitionOfVersion(version),
-            isCurrent,
-            synced: synced && version.server_seq > 0
-          };
-        })
-        .sort((left, right) => {
-          if (left.isCurrent !== right.isCurrent) return left.isCurrent ? -1 : 1;
-          return right.label.localeCompare(left.label, 'en', { numeric: true });
-        });
+      // H P06: only the current version can be selected for import.
+      const currentVersion = typeVersions.find((version) => version.id === row.current_version_id);
+      const versions = currentVersion
+        ? [
+            {
+              id: currentVersion.id,
+              label: `v${versionNumber(typeVersions, currentVersion.id)} (현재)`,
+              definition: definitionOfVersion(currentVersion),
+              isCurrent: true,
+              synced: synced && currentVersion.server_seq > 0
+            } satisfies LocalImportVersionOption
+          ]
+        : [];
       return {
         id: row.id,
         name: row.name,
