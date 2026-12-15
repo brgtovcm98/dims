@@ -705,7 +705,7 @@ export async function waitForDeck(page: Page, name: string): Promise<void> {
  * (reported as an app bug). Remounting reads the committed IndexedDB rows.
  */
 export async function remountHome(page: Page): Promise<void> {
-  await page.getByRole('link', { name: '노트', exact: true }).click();
+  await page.getByRole('link', { name: /^노트 \d+건$/ }).click();
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
   await page.getByRole('link', { name: '홈', exact: true }).click();
   await waitForHome(page);
@@ -737,7 +737,11 @@ export async function syncNow(page: Page): Promise<void> {
 export async function waitForSynced(page: Page): Promise<void> {
   const status = page.locator('button.status').first();
   await expect(status).toBeVisible();
-  await expect.poll(async () => status.innerText(), { timeout: 20_000 }).not.toContain('미전송');
+  await expect.poll(async () => status.innerText(), { timeout: 20_000 }).toMatch(/동기화 완료/);
+  await expect.poll(async () => status.innerText(), { timeout: 20_000 }).not.toMatch(/동기화 중/);
+  await expect
+    .poll(async () => status.innerText(), { timeout: 20_000 })
+    .not.toMatch(/미전송 [1-9]/);
 }
 
 export function statusText(page: Page): Promise<string> {
@@ -772,7 +776,9 @@ export async function syncNowAndWait(page: Page): Promise<void> {
     .poll(
       async () => {
         const text = await statusText(page);
-        return text.includes('동기화됨') && !text.includes('미전송') && !text.includes('동기화 중');
+        return (
+          text.includes('동기화 완료') && !text.includes('동기화 중') && !/미전송 [1-9]/.test(text)
+        );
       },
       { timeout: 30_000 }
     )

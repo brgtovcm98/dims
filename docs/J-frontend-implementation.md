@@ -47,6 +47,9 @@ H 8절 경로 구조를 그대로 쓴다. 각 레이아웃이 하는 일:
 | `+error.svelte` | P08. 오프라인이고 캐시에 없는 주소면 `C7` 안내 |
 
 - 학습 화면(`/study/*`)과 폰의 `P09` 편집 하위 화면(`/note-types/[id]`)은 레이아웃에서 탐색 메뉴(`C6`)를 숨긴다. 경로 정보(`page.route.id`)로 판단한다(H 2절, H 8절).
+- 공통 셸: 데스크톱은 `AppNav`(사이드바), 폰은 `AppNav`(하단 탭 4개)와 `MobileHeader`(상단 Dims + 상태 칩)를 `+layout.svelte`에서 배치한다. 사이드바 접기 상태는 `localStorage` 키 `dims.sidebar`에만 저장하고(`dims.sidebar`는 서버에 동기화하지 않는다), 접기 버튼은 `aria-expanded`·`aria-label`을 갖는다. 접었을 때 폭은 64px이고 아이콘만 보이며 노트 배지의 접근 가능한 이름은 유지한다.
+- 노트 건수 배지는 `note` 표에서 `status`가 `active`/`draft`이고 `deleted_at`이 없는 행을 한 번의 Dexie count 쿼리로 세어 `bus`의 `note` 테이블 메시지에 갱신한다. 0이면 숨김, 99 초과는 `99+`, 링크의 접근 가능한 이름은 "노트 N건"이다. 파생 값이므로 별도 저장하지 않는다.
+- 사이드바 하단 `StatusBar`(variant `sidebar`)는 상태 첫 줄 + `오후 2:32 · 미전송 0건` 둘째 줄을 표시하고 클릭 시 수동 동기화한다. 모바일 헤더의 `StatusBar`(variant `header`)는 상태 칩만 표시한다. 정상 상태 문구는 "동기화 완료"를 쓴다. P07 일반 설정에 테마 선택이 있으므로 사이드바 테마 행은 두지 않는다. `/import`에서는 "설정"을 활성으로 강조한다.
 - `(local)` 페이지는 데이터를 `load`가 아니라 컴포넌트 안의 상태 객체(4절)로 읽는다. `load`는 IndexedDB 열기와 로그인 판단만 한다. 다른 탭의 변경을 받아 다시 읽어야 하는데 `load`를 다시 돌리면 화면 전체가 다시 그려지기 때문이다.
 
 ## 3. IndexedDB 사본 (Dexie)
