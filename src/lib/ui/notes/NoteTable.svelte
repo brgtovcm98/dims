@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { formatDue, statusLabel, type NoteListItem } from './model.js';
+  import Icon from '../components/Icon.svelte';
 
   let {
     rows,
@@ -8,7 +9,9 @@
     timezone,
     now,
     onToggle,
-    onActivate
+    onActivate,
+    onEdit,
+    onDelete
   }: {
     rows: NoteListItem[];
     selected?: ReadonlySet<string>;
@@ -16,7 +19,13 @@
     now: number;
     onToggle?: (id: string) => void;
     onActivate?: (id: string, event: MouseEvent) => void;
+    onEdit?: (id: string) => void;
+    onDelete?: (id: string) => void;
   } = $props();
+
+  function closeMenu(event: MouseEvent): void {
+    (event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
+  }
 </script>
 
 <div class="table-wrap">
@@ -28,8 +37,9 @@
         <th class="type" scope="col">유형</th>
         <th class="deck" scope="col">덱</th>
         <th class="tags" scope="col">태그</th>
-        <th scope="col">상태</th>
+        <th class="status-col" scope="col">상태</th>
         <th class="due" scope="col">다음 복습</th>
+        <th class="actions" scope="col"><span class="sr-only">작업</span></th>
       </tr>
     </thead>
     <tbody>
@@ -50,11 +60,18 @@
             >
               {row.sortText || '(빈 노트)'}
             </a>
-            {#if row.leech}
-              <span class="chip leech">거머리</span>
+            {#if row.subtitle}
+              <span class="subtitle">{row.subtitle}</span>
             {/if}
-            {#if row.suspended}
-              <span class="chip suspended">보류</span>
+            {#if row.leech || row.suspended}
+              <span class="chips">
+                {#if row.leech}
+                  <span class="chip leech">거머리</span>
+                {/if}
+                {#if row.suspended}
+                  <span class="chip suspended">보류</span>
+                {/if}
+              </span>
             {/if}
           </td>
           <td class="type">{row.notetypeName}</td>
@@ -66,14 +83,45 @@
               <span class="muted">—</span>
             {/each}
           </td>
-          <td>
-            <span class="status status-{row.status}">{statusLabel(row.status)}</span>
+          <td class="status-col">
+            <span class="status status-{row.status}">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span class="status-label">{statusLabel(row.status)}</span>
+            </span>
           </td>
           <td class="due">{formatDue(row.nextDueAt, now, timezone)}</td>
+          <td class="actions">
+            <details class="row-menu">
+              <summary aria-label={`${row.sortText} 더보기`} title="더보기">
+                <Icon name="more" />
+              </summary>
+              <div class="row-menu-pop">
+                <button
+                  type="button"
+                  onclick={(event) => {
+                    closeMenu(event);
+                    onEdit?.(row.id);
+                  }}
+                >
+                  편집
+                </button>
+                <button
+                  type="button"
+                  class="danger"
+                  onclick={(event) => {
+                    closeMenu(event);
+                    onDelete?.(row.id);
+                  }}
+                >
+                  삭제
+                </button>
+              </div>
+            </details>
+          </td>
         </tr>
       {:else}
         <tr>
-          <td colspan="7" class="empty">조건에 맞는 노트가 없습니다.</td>
+          <td colspan="8" class="empty">조건에 맞는 노트가 없습니다.</td>
         </tr>
       {/each}
     </tbody>
@@ -82,51 +130,73 @@
 
 <style>
   .table-wrap {
+    width: 100%;
     overflow-x: auto;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-lg);
     background: var(--dims-paper);
   }
 
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 14px;
+    font-size: var(--dims-text-sm);
   }
 
   th,
   td {
-    padding: 8px 12px;
+    padding: 12px 14px;
     border-bottom: 1px solid var(--dims-line);
     text-align: left;
-    vertical-align: top;
+    vertical-align: middle;
   }
 
   th {
-    position: sticky;
-    top: 0;
-    background: var(--dims-soft);
+    height: 48px;
+    padding-top: 0;
+    padding-bottom: 0;
+    background: var(--dims-tint);
     color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
     font-weight: 600;
+    white-space: nowrap;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  tbody tr:hover {
+    background: var(--dims-tint);
   }
 
   tr.selected {
     background: var(--dims-active);
   }
 
+  tr.selected:hover {
+    background: var(--dims-active);
+  }
+
   .select {
-    width: 44px;
+    width: 48px;
+    padding-right: 4px;
     text-align: center;
   }
 
   .select input {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--dims-ink);
   }
 
   .note a {
+    display: block;
     color: var(--dims-ink);
-    font-weight: 600;
+    font-size: var(--dims-text-md);
+    font-weight: 650;
+    line-height: 1.35;
     text-decoration: none;
   }
 
@@ -135,14 +205,34 @@
     text-decoration: underline;
   }
 
+  .subtitle {
+    display: block;
+    margin-top: 2px;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    line-height: 1.4;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+  }
+
   .chip {
     display: inline-block;
     margin: 2px 4px 2px 0;
     padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--dims-tint);
-    color: var(--dims-body);
-    font-size: 12px;
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-xs);
+    white-space: nowrap;
+  }
+
+  .chips .chip {
+    margin: 0;
   }
 
   .chip.leech {
@@ -155,26 +245,128 @@
     color: var(--dims-danger);
   }
 
+  .type {
+    white-space: nowrap;
+  }
+
+  .deck {
+    color: var(--dims-body);
+    min-width: 96px;
+  }
+
+  .tags {
+    min-width: 96px;
+  }
+
+  .status-col {
+    white-space: nowrap;
+  }
+
   .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--dims-body);
+    font-size: var(--dims-text-sm);
+  }
+
+  .status-dot {
     display: inline-block;
-    padding: 2px 8px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 600;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--dims-ink-muted);
+    flex: 0 0 auto;
   }
 
-  .status-active {
-    background: var(--dims-surface-success);
-    color: var(--dims-review);
+  .status-active .status-dot {
+    background: var(--dims-review);
   }
 
-  .status-draft {
-    background: var(--dims-active);
+  .status-draft .status-dot {
+    background: var(--dims-learning);
+  }
+
+  .status-pending_delete .status-dot {
+    background: var(--dims-danger);
+  }
+
+  .status-pending_delete .status-label {
+    color: var(--dims-danger);
+  }
+
+  .due {
+    color: var(--dims-ink);
+    white-space: nowrap;
+  }
+
+  .actions {
+    width: 44px;
+    padding-left: 4px;
+    padding-right: 8px;
+    text-align: right;
+  }
+
+  .row-menu {
+    position: relative;
+    display: inline-block;
+  }
+
+  .row-menu summary {
+    list-style: none;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--dims-radius-sm);
+    color: var(--dims-ink-muted);
+    cursor: pointer;
+  }
+
+  .row-menu summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .row-menu summary:hover {
+    background: var(--dims-soft);
     color: var(--dims-ink);
   }
 
-  .status-pending_delete {
-    background: var(--dims-surface-alert);
+  .row-menu-pop {
+    position: absolute;
+    right: 0;
+    top: 34px;
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    min-width: 112px;
+    padding: 6px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    box-shadow: var(--dims-shadow-popover);
+  }
+
+  .row-menu-pop button {
+    min-height: 34px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-body);
+    font: inherit;
+    font-size: var(--dims-text-sm);
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .row-menu-pop button:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .row-menu-pop button.danger {
     color: var(--dims-danger);
   }
 
@@ -195,18 +387,5 @@
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
-  }
-
-  @media (max-width: 767px) {
-    .type,
-    .deck,
-    .due {
-      display: none;
-    }
-
-    th,
-    td {
-      padding: 8px;
-    }
   }
 </style>

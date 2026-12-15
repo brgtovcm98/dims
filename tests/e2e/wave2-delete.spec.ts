@@ -84,7 +84,9 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
 
   await page.goto('/notes');
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
-  await expect(page.locator('tbody tr').filter({ hasText: p04Front })).toBeVisible();
+  await expect(
+    page.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: p04Front })
+  ).toBeVisible();
   await page.goto(`/notes/${p05.noteId}`);
   await expect(page.getByRole('heading', { name: '노트 편집' })).toBeVisible();
   await expect(page.locator('#field-front')).toHaveValue(p05Front);
@@ -104,7 +106,9 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
 
     await expect(page).toHaveURL(/\/notes$/);
     await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
-    await expect(page.locator('tbody tr').filter({ hasText: p05Front })).toHaveCount(0);
+    await expect(
+      page.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: p05Front })
+    ).toHaveCount(0);
   });
 
   await test.step('P04 delete note offline', async () => {
@@ -115,22 +119,14 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
     await expect(page.getByRole('region', { name: '선택한 노트 작업' })).toBeVisible();
     const deleteButton = page.getByRole('button', { name: '삭제', exact: true });
     const dialog = page.getByRole('dialog');
-    if (isPhone) {
-      // On 360px the bulk bar's deck select grows with every deck option and
-      // pushes the controls/dialog into horizontal overflow (reported as a UI
-      // bug); trigger the same button handlers directly on the phone project.
-      await activate(deleteButton);
-      await expect(dialog.getByRole('heading', { name: '노트를 삭제할까요?' })).toBeVisible();
-      await expect(dialog).toContainText('선택한 노트 1개');
-      await activate(dialog.getByRole('button', { name: '노트 삭제', exact: true }));
-    } else {
-      await deleteButton.click();
-      await expect(dialog.getByRole('heading', { name: '노트를 삭제할까요?' })).toBeVisible();
-      await expect(dialog).toContainText('선택한 노트 1개');
-      await dialog.getByRole('button', { name: '노트 삭제', exact: true }).click();
-    }
+    await deleteButton.click();
+    await expect(dialog.getByRole('heading', { name: '노트를 삭제할까요?' })).toBeVisible();
+    await expect(dialog).toContainText('선택한 노트 1개');
+    await dialog.getByRole('button', { name: '노트 삭제', exact: true }).click();
 
-    await expect(page.locator('tbody tr').filter({ hasText: p04Front })).toHaveCount(0);
+    await expect(
+      page.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: p04Front })
+    ).toHaveCount(0);
     await expect(page.getByText('노트를 삭제했습니다')).toBeVisible();
   });
 

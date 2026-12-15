@@ -1,0 +1,184 @@
+import { expect, test } from '@playwright/test';
+import type { NoteRow } from '../../src/lib/client/db/tables.js';
+import {
+  expectNoHorizontalOverflow,
+  localRows,
+  openWithSession,
+  seedDeck,
+  seedNote,
+  unique
+} from './helpers';
+
+test('C6 note list: one-line filter bar opens the remaining filters and uses cards on phone', async ({
+  context
+}, testInfo) => {
+  const deckId = await seedDeck({ name: unique('C6 Filter Deck') });
+  const front = unique('C6 filter note');
+  await seedNote({
+    deckId,
+    notetype: 'basic',
+    fields: { front, back: 'filter back' },
+    tags: ['c6-filter']
+  });
+
+  const isPhone = testInfo.project.name.includes('phone');
+  const page = await openWithSession(context, { path: '/notes' });
+  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+  if (isPhone) {
+    await expect(page.locator('ul.card-list li.note-card').filter({ hasText: front })).toBeVisible({
+      timeout: 20_000
+    });
+    await expect(page.locator('table')).toHaveCount(0);
+  } else {
+    await expect(page.locator('tbody tr').filter({ hasText: front })).toBeVisible({
+      timeout: 20_000
+    });
+    await expect(page.locator('ul.card-list')).toHaveCount(0);
+  }
+
+  await page.getByRole('button', { name: /^필터/ }).click();
+  const panel = page.getByRole('region', { name: '상세 필터' });
+  await expect(panel).toBeVisible();
+  for (const label of ['노트 상태', '카드 상태', '보류']) {
+    await expect(panel.getByLabel(label)).toBeVisible();
+  }
+  await expect(panel.getByRole('checkbox', { name: '거머리만' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: '필터 초기화' })).toBeVisible();
+  await expect(page.getByText(/^\d+ \/ \d+개$/)).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
+test('C6 bulk bar: suspends and moves one selected note through the D08 dialog', async ({
+  context
+}, testInfo) => {
+  const sourceDeckId = await seedDeck({ name: unique('C6 Source Deck') });
+  const targetDeckId = await seedDeck({ name: unique('C6 Target Deck') });
+  const front = unique('C6 bulk note');
+  const { noteId } = await seedNote({
+    deckId: sourceDeckId,
+    notetype: 'basic',
+    fields: { front, back: 'bulk back' }
+  });
+
+  const page = await openWithSession(context, { path: '/notes' });
+  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+  const checkbox = page.getByRole('checkbox', { name: `${front} 선택` });
+  await expect(checkbox).toBeVisible({ timeout: 20_000 });
+  await checkbox.check();
+
+  const bulk = page.getByRole('region', { name: '선택한 노트 작업' });
+  await expect(bulk).toBeVisible();
+  await expect(bulk).toContainText('1개 선택됨');
+  await bulk.getByRole('button', { name: '보류', exact: true }).click();
+  await expect
+    .poll(async () => {
+      const cards = await localRows<{ note_id: string; suspended: number }>(page, 'card');
+      return cards.find((card) => card.note_id === noteId)?.suspended;
+    })
+    .toBe(1);
+  await expect(bulk).toBeHidden();
+  await expect(page.getByText('카드를 보류했습니다')).toBeVisible();
+
+  await checkbox.check();
+  await expect(bulk).toBeVisible();
+  await bulk.getByRole('button', { name: '덱 이동', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '일괄 덱 이동 · 태그 편집' })).toBeVisible();
+  await expect(dialog).toContainText('선택된 노트 1건');
+  await dialog.getByLabel('대상 덱').selectOption(targetDeckId);
+  await dialog.getByRole('button', { name: '1개 노트에 적용', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(async () => {
+      const notes = await localRows<NoteRow>(page, 'note');
+      return notes.find((note) => note.id === noteId)?.deck_id;
+    })
+    .toBe(targetDeckId);
+  await expect(page.getByText('덱을 옮겼습니다')).toBeVisible();
+
+  if (testInfo.project.name.includes('phone')) {
+    await expect(
+      page.locator('ul.card-list li.note-card').filter({ hasText: front })
+    ).toBeVisible();
+  } else {
+    const row = page.locator('tbody tr').filter({ hasText: front });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('보류');
+  }
+  await expectNoHorizontalOverflow(page);
+});
+
+test('C6 detail panel saves edits on desktop and phone opens the full-screen editor', async ({
+  context
+}, testInfo) => {
+  const deckId = await seedDeck({ name: unique('C6 Panel Deck') });
+  const front = unique('C6 panel note');
+  const updated = `${front} edited`;
+  const { noteId } = await seedNote({
+    deckId,
+    notetype: 'basic',
+    fields: { front, back: 'panel back' },
+    tags: ['c6-panel']
+  });
+
+  const isPhone = testInfo.project.name.includes('phone');
+  const page = await openWithSession(context, { path: '/notes' });
+  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+  const item = page.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: front });
+  await expect(item).toBeVisible({ timeout: 20_000 });
+  await item.getByRole('link', { name: front, exact: true }).click();
+
+  if (isPhone) {
+    await expect(page).toHaveURL(new RegExp(`/notes/${noteId}$`));
+    await expect(page.getByRole('heading', { name: '노트 편집', exact: true })).toBeVisible({
+      timeout: 20_000
+    });
+    await expect(page.locator('#field-front')).toHaveValue(front);
+    await page.locator('#field-front').fill(updated);
+    await page.getByRole('button', { name: '저장', exact: true }).click();
+  } else {
+    const panel = page.getByRole('complementary', { name: '노트 편집' });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('heading', { name: '노트 편집', exact: true })).toBeVisible();
+    await expect(panel.getByRole('tab', { name: '편집', exact: true })).toBeVisible();
+    await expect(panel.getByRole('tab', { name: '미리보기', exact: true })).toBeVisible();
+    await expect(panel.getByRole('link', { name: '전체 화면', exact: true })).toHaveAttribute(
+      'href',
+      new RegExp(`/notes/${noteId}$`)
+    );
+    await expect(panel.getByRole('button', { name: '편집 닫기' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: '굵게' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'c6-panel 제거' })).toBeVisible();
+    await expect(panel).toContainText('연결된 카드 1장');
+    await expect(panel).toContainText('오늘 복습 예정');
+
+    await panel.getByRole('tab', { name: '미리보기', exact: true }).click();
+    await expect(panel.getByRole('region', { name: '카드 미리보기' })).toBeVisible();
+    await panel.getByRole('tab', { name: '편집', exact: true }).click();
+    await expect(panel.locator('#field-front')).toHaveValue(front);
+    await panel.locator('#field-front').fill(updated);
+    await panel.getByRole('button', { name: '변경 사항 저장', exact: true }).click();
+  }
+
+  await expect
+    .poll(async () => {
+      const notes = await localRows<NoteRow>(page, 'note');
+      return notes.find((note) => note.id === noteId)?.fields.front;
+    })
+    .toBe(updated);
+  await expect(page.getByText('저장했습니다.', { exact: true })).toBeVisible();
+
+  if (!isPhone) {
+    const panel = page.getByRole('complementary', { name: '노트 편집' });
+    await panel.getByRole('button', { name: '편집 닫기' }).click();
+    await expect(panel).toBeHidden();
+  }
+  await expectNoHorizontalOverflow(page);
+});

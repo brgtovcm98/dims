@@ -9,6 +9,7 @@ const rows: NoteListItem[] = [
   {
     id: 'n1',
     sortText: 'apple',
+    subtitle: '사과',
     notetype: 'basic',
     notetypeName: '기본',
     deckId: 'deck-1',
@@ -26,6 +27,7 @@ const rows: NoteListItem[] = [
   {
     id: 'n2',
     sortText: 'draft note',
+    subtitle: '',
     notetype: 'cloze',
     notetypeName: '빈칸 채우기',
     deckId: 'deck-1',

@@ -47,6 +47,7 @@ export const EMPTY_FILTERS: NoteFilters = {
 export interface NoteListItem {
   id: string;
   sortText: string;
+  subtitle: string;
   notetype: string;
   notetypeName: string;
   deckId: string;
@@ -97,6 +98,27 @@ export function deckLabel(deck: Pick<DeckRow, 'group_name' | 'name'> | undefined
   return deck.group_name ? `${deck.group_name} / ${deck.name}` : deck.name;
 }
 
+function noteSubtitle(fields: Record<string, string> | null | undefined, sortText: string): string {
+  const normalizedSort = normalizeSortText(sortText);
+  for (const value of Object.values(fields ?? {})) {
+    if (typeof value !== 'string') continue;
+    const plain = plainText(value).trim();
+    if (plain.length === 0) continue;
+    if (normalizeSortText(plain) === normalizedSort) continue;
+    return plain;
+  }
+  return '';
+}
+
+export function countAdvancedFilters(filters: NoteFilters): number {
+  return [
+    filters.status !== 'all',
+    filters.cardState !== 'all',
+    filters.suspended !== 'all',
+    filters.leech
+  ].filter(Boolean).length;
+}
+
 export function buildNoteListItems(input: {
   notes: readonly NoteRow[];
   cards: readonly CardRow[];
@@ -138,6 +160,7 @@ export function buildNoteListItems(input: {
       return {
         id: row.id,
         sortText: row.sort_text,
+        subtitle: noteSubtitle(row.fields, row.sort_text),
         notetype: row.notetype,
         notetypeName: typeNameById.get(row.notetype) ?? row.notetype,
         deckId: row.deck_id,
