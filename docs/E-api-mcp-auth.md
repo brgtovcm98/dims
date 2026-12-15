@@ -45,6 +45,7 @@
 | `POST /api/v1/imports/:id/run` + `ImportOptions` | 한 트랜잭션으로 노트·카드·태그·`note_fts` 생성. `200 { id, status: "done", summary: { notes_added, cards_created, skipped, errors }, error_count }`. 이미 `done`이면 이전 결과를 그대로 `200`으로 돌려준다(재실행 안 함). 버전 불일치 `409`, 없는 작업 `404` |
 | `GET /api/v1/imports/:id/errors.csv` | `text/csv; charset=utf-8`, 첫 행 `row_number,reason,<원본 열 순서>`. 오류 행이 없거나 아직 `done`이 아니면 `404` |
 
+- `has_header`는 `1`·`0`(또는 `true`·`false`)이다. 행 수 한도는 헤더를 뺀 데이터 행 기준이다. 헤더가 없는 파일의 열 이름은 `column_1`…로 둔다. 오류 CSV의 `reason`은 `<field_id>:<사유>`를 `;`로 이어 쓴다.
 - 임포트로 만든 노트는 `source = 'import'`, `source_ref = <import_job.id>`, `status = 'active'`다. 사용하는 유형·버전·덱은 서버에 동기화된 것만 허용한다(F 문서 4절 유형 버전).
 - 중복(`duplicate = "skip"`)은 같은 노트 유형 안의 `checksum`(`sort_text` 정규화 해시)이 기존 활성 노트 **또는 같은 파일의 앞선 행**과 같을 때다.
 - 열이 모자란 행은 빈 필드로, 남는 열은 버리고 `warnings`에 남긴다. 필수 필드가 비면 `action = "error"`로 모으고 나머지는 계속한다.

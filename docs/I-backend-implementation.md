@@ -92,7 +92,7 @@ CSP는 SvelteKit `csp` 설정으로 넣고(G 6절), 나머지 보안 헤더(`X-C
 
 | 코드 | 상태 | 쓰는 곳 |
 |---|---|---|
-| `invalid_input` | 400 | zod 검증 실패. `details`에 필드 경로별 사유 |
+| `invalid_input` | 400 | zod 검증 실패. `details`에 필드 경로별 사유. 예외: 임포트의 인코딩·열 매핑 검증 실패는 `422`(E 2절 임포트 API) |
 | `unauthorized` | 401 | 세션·토큰 없음, 만료, 폐기 |
 | `forbidden` | 403 | 폐기된 기기의 동기화, `read` 토큰의 쓰기 도구, 세션 기기와 다른 `device_id` |
 | `not_found` | 404 | |
@@ -267,7 +267,7 @@ kind별 처리기:
 - 다운로드: `Cache-Control: private, max-age=31536000, immutable`, `ETag: "<sha256>"`, `Content-Type`은 저장된 `mime`. 범위 요청(`Range`)은 오디오 탐색에 필요하므로 지원한다.
 
 ### import (`service/import`)
-- `upload(file, query)`: 크기·행 수 확인 → `core/import`로 파싱·구분자 감지 → `import_job(status='previewed')` 저장. 원본 파일은 `/data/imports/<job_id>.csv`에 보관한다(실행·오류 CSV용). 응답에 열 목록, 자동 매핑, 처음 20행의 필드 값, 행별 오류, 예상 결과.
+- `upload(file, query)`: 크기·행 수 확인 → `core/import`로 파싱·구분자 감지 → `import_job(status='previewed')` 저장. 원본 파일은 `/data/imports/<job_id>.csv`에 보관한다(실행·오류 CSV용). 응답은 열 목록·처음 20행 원문(`sample_rows`)·`suggested_mapping`이다. 필드 값 해석, 행별 오류, 예상 결과는 `preview`가 돌려준다(E 2절).
 - `preview(id, options)`: 저장된 원본을 옵션으로 다시 검증해 처음 20행·합계를 돌려준다(저장 상태는 `previewed` 유지, E 2절 형식).
 - `run(id, options)`: 상태가 `done`이면 이전 결과를 그대로 돌려준다(E 2절 재전송 중복). 선택한 버전이 현재 버전과 다르면 `409`(D 5절). 한 트랜잭션에서 노트·카드·태그·`note_fts` 생성 → `status='done'`, `summary`, `error_rows`. 실패하면 전체 롤백.
 - 임포트로 만든 행도 `server_seq`를 받아 다음 풀에서 기기로 간다.
