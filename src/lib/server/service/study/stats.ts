@@ -6,8 +6,8 @@
  * reviews in the last 30 days with `rating != 1`. Deck/group counts use the
  * same `core/queue` as the study screen.
  */
-import { and, eq, gte, isNull, sql } from 'drizzle-orm';
-import { dayStart } from '../../../core/time/day.js';
+import { and, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import { dayStart, nextDayStart } from '../../../core/time/day.js';
 import { card, deck, note, reviewLog, reviewUndo, settings } from '../../db/schema.js';
 import { nextServerSeq } from '../../db/seq.js';
 import { record as recordAudit } from '../audit/index.js';
@@ -48,25 +48,28 @@ export function getStats(ctx: ServiceContext): StudyStats {
   if (!settingsRow) throw new Error('settings row is missing');
 
   const todayStart = dayStart(ctx.now, settingsRow.timezone, settingsRow.dayStartHour);
+  const todayEnd = nextDayStart(ctx.now, settingsRow.timezone, settingsRow.dayStartHour);
   const retentionStart = todayStart - 30 * 86_400_000;
 
   const logs = ctx.db
     .select()
     .from(reviewLog)
-    .where(gte(reviewLog.reviewTime, retentionStart))
+    .where(and(gte(reviewLog.reviewTime, retentionStart), lt(reviewLog.reviewTime, todayEnd)))
     .all();
   const undone = new Set(
     ctx.db
       .select({ id: reviewLog.id })
       .from(reviewUndo)
       .innerJoin(reviewLog, eq(reviewUndo.reviewId, reviewLog.id))
-      .where(gte(reviewLog.reviewTime, retentionStart))
+      .where(and(gte(reviewLog.reviewTime, retentionStart), lt(reviewLog.reviewTime, todayEnd)))
       .all()
       .map((row) => row.id)
   );
 
   const validLogs = logs.filter((log) => !undone.has(log.id));
-  const todayLogs = validLogs.filter((log) => log.reviewTime >= todayStart);
+  const todayLogs = validLogs.filter(
+    (log) => log.reviewTime >= todayStart && log.reviewTime < todayEnd
+  );
   const todayReviews = todayLogs.filter((log) => log.kind === 'review');
   const retentionLogs = validLogs.filter((log) => log.kind === 'review' && log.stateBefore === 2);
   const retention =
