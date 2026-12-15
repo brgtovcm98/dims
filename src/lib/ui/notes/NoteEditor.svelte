@@ -37,7 +37,14 @@
     tagSuggestions,
     wrapCloze
   } from './editor.js';
-  import { cardStateLabel, deckLabel, findDuplicateNote, formatDue, statusLabel } from './model.js';
+  import {
+    cardStateLabel,
+    deckLabel,
+    defaultNoteTypeId,
+    findDuplicateNote,
+    formatDue,
+    statusLabel
+  } from './model.js';
   import { attachEditorFile } from './media.js';
   import { getNoteScreenStore } from './store.js';
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
@@ -176,7 +183,8 @@
           .filter((card) => card.deleted_at === null)
           .toArray();
       } else {
-        const first = types.find((type) => type.archived_at === null);
+        const defaultId = defaultNoteTypeId(types);
+        const first = types.find((type) => type.id === defaultId);
         selectedTypeId = first?.id ?? '';
         deckId = decks[0]?.id ?? '';
         if (first) await loadVersion(first.current_version_id);

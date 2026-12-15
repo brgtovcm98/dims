@@ -97,5 +97,8 @@ export {
   clearLocalCopy,
   clearPendingDeviceChange,
   discardPendingForNewDevice,
+  restoreLocalCopy,
+  snapshotLocalCopy,
+  type LocalCopySnapshot,
   type LoginDeviceResult
 } from './session.js';

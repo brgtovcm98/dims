@@ -92,6 +92,7 @@ beforeEach(async () => {
   await runtime.db.settings.put(defaultSettingsRow(NOW));
   await runtime.db.sync_state.put({ ...INITIAL_SYNC_STATE, device_id: 'device-local' });
   app.online = true;
+  app.toasts = [];
 });
 
 afterEach(async () => {
@@ -565,7 +566,7 @@ describe('P07 settings screen (H P07)', () => {
     });
     const target = mountScreen('general');
     await waitForGeneral(target);
-    await waitFor(() => (target.textContent ?? '').includes('일부 값이 허용 범위를 벗어나 조정됨'));
+    await waitFor(() => (target.textContent ?? '').includes('저장 전에 직접 고쳐 주세요'));
 
     await app.setTheme('dark');
     let row = await runtime.db.settings.get('singleton');
@@ -638,6 +639,112 @@ describe('P07 settings screen (H P07)', () => {
 
     expect(await runtime.db.settings.count()).toBe(1);
     expect(await runtime.db.deck.get('deck-keep')).toBeDefined();
+    expect(currentDialog()).not.toBeNull();
+  });
+
+  it('saves user-corrected legacy values without an adjustment toast', async () => {
+    const runtime = getRuntime();
+    await runtime.db.settings.put({
+      ...defaultSettingsRow(NOW),
+      new_per_day: -5,
+      reviews_per_day: -1,
+      maximum_interval: 0,
+      leech_threshold: 0,
+      learning_steps: '',
+      relearning_steps: '   '
+    });
+    const target = mountScreen('general');
+    await waitForGeneral(target);
+    await waitFor(() => (target.textContent ?? '').includes('저장 전에 직접 고쳐 주세요'));
+    expect((target.textContent ?? '').replace(/\s+/g, ' ')).toContain(
+      '다른 화면에서 설정을 바꾸면 허용 범위를 벗어난 값은 범위 안으로 조정되어 전송됩니다.'
+    );
+
+    fireEvent.input(getByLabelText(target, '일일 신규 한도'), { target: { value: '25' } });
+    fireEvent.input(getByLabelText(target, '일일 복습 한도'), { target: { value: '50' } });
+    fireEvent.input(getByLabelText(target, '최대 간격(일)'), { target: { value: '30' } });
+    fireEvent.input(getByLabelText(target, '거머리 임계값'), { target: { value: '6' } });
+    fireEvent.input(getByLabelText(target, '학습 단계'), { target: { value: '1m 10m' } });
+    fireEvent.input(getByLabelText(target, '재학습 단계'), { target: { value: '10m' } });
+    await flush();
+
+    const form = target.querySelector('form');
+    if (!form) throw new Error('form not mounted');
+    fireEvent.submit(form);
+    let row = await runtime.db.settings.get('singleton');
+    for (let attempt = 0; attempt < 60 && row?.new_per_day !== 25; attempt += 1) {
+      await flush();
+      row = await runtime.db.settings.get('singleton');
+    }
+    expect(row).toMatchObject({
+      new_per_day: 25,
+      reviews_per_day: 50,
+      maximum_interval: 30,
+      leech_threshold: 6,
+      learning_steps: '1m 10m',
+      relearning_steps: '10m'
+    });
+    expect(app.toasts.at(-1)?.message).toBe('설정을 저장했습니다.');
+    expect(app.toasts.some((toast) => toast.message.includes('허용 범위를 벗어나 조정됨'))).toBe(
+      false
+    );
+    await waitFor(() => !(target.textContent ?? '').includes('저장 전에 직접 고쳐 주세요'));
+  });
+
+  it('keeps local data when the reset server sync fails after confirm', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: RequestInfo | URL) => {
+        const value = String(url);
+        if (value === '/api/v1/devices') {
+          return new Response(JSON.stringify({ devices: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        if (value.startsWith('/api/v1/sync/pull')) {
+          return new Response(
+            JSON.stringify({ error: { code: 'internal', message: 'server down' } }),
+            { status: 503, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response('{}', { status: 404 });
+      })
+    );
+    const runtime = getRuntime();
+    await runtime.db.deck.put({
+      id: 'deck-keep',
+      group_name: null,
+      name: 'Keep deck',
+      description: '',
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      device_id: null,
+      server_seq: 1
+    });
+    await runtime.db.outbox.put({
+      device_seq: 1,
+      kind: 'upsert',
+      entity: 'note',
+      entity_id: 'note-keep',
+      payload: {},
+      client_time: NOW
+    });
+    const target = mountScreen('devices');
+    await waitFor(() => (target.textContent ?? '').includes('등록된 기기가 없습니다.'));
+
+    fireEvent.click(getByRole(target, 'button', { name: '이 기기 초기화' }));
+    await waitFor(() => currentDialog() !== null);
+    fireEvent.click(dialogButton('초기화'));
+    await waitFor(() =>
+      (currentDialog()?.textContent ?? '').includes(
+        '서버 동기화에 실패해 초기화하지 않음. 로컬 데이터는 그대로 유지됩니다.'
+      )
+    );
+    expect(await runtime.db.settings.count()).toBe(1);
+    expect(await runtime.db.deck.get('deck-keep')).toBeDefined();
+    expect(await runtime.db.outbox.count()).toBe(1);
     expect(currentDialog()).not.toBeNull();
   });
 });

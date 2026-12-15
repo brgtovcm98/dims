@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { INITIAL_SYNC_STATE } from '#lib/client/index.js';
 import { defaultSettingsRow } from '#lib/client/db/mappers.js';
 import { getRuntime } from '../runtime.js';
@@ -35,6 +35,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   app.online = true;
 });
 
@@ -69,5 +71,65 @@ describe('SettingsState.resetDevice guards (F 6절)', () => {
     expect(await runtime.db.settings.count()).toBe(1);
     expect(await runtime.db.deck.get('deck-keep')).toBeDefined();
     expect(await runtime.db.outbox.count()).toBe(1);
+  });
+
+  it('returns unavailable before clearing when the server preflight fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('server down');
+      })
+    );
+    const runtime = getRuntime();
+    const state = new SettingsState();
+    const outcome = await state.resetDevice({ changes: 0, media: 0 });
+    expect(outcome).toMatchObject({ status: 'unavailable', offline: true });
+    expect(await runtime.db.settings.count()).toBe(1);
+    expect(await runtime.db.deck.get('deck-keep')).toBeDefined();
+  });
+
+  it('restores the local copy when the first full pull fails after clearing', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ devices: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      )
+    );
+    const runtime = getRuntime();
+    await runtime.db.outbox.put({
+      device_seq: 1,
+      kind: 'upsert',
+      entity: 'settings',
+      entity_id: 'singleton',
+      payload: {},
+      client_time: NOW
+    });
+    await runtime.db.media_cache.put({
+      sha256: 'a'.repeat(64),
+      mime: 'image/png',
+      size: 4,
+      blob: new Blob(['data']),
+      uploaded: 0,
+      upload_error: null,
+      last_used_at: NOW
+    });
+    vi.spyOn(runtime.engine, 'request').mockResolvedValue({
+      state: 'offline',
+      pulled: 0,
+      countMismatch: null,
+      errors: ['network'],
+      skipped: false
+    });
+    const state = new SettingsState();
+    const outcome = await state.resetDevice({ changes: 1, media: 1 });
+    expect(outcome).toMatchObject({ status: 'sync_failed', sync: { state: 'offline' } });
+    expect(await runtime.db.settings.count()).toBe(1);
+    expect(await runtime.db.deck.get('deck-keep')).toBeDefined();
+    expect(await runtime.db.outbox.count()).toBe(1);
+    expect(await runtime.db.media_cache.get('a'.repeat(64))).toBeDefined();
   });
 });

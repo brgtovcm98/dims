@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SETTINGS_DEFAULTS,
+  SETTINGS_INTEGER_MAX,
   normalizeSettingsValues,
   settingsNeedsNormalization
 } from './settings.js';
@@ -117,6 +118,44 @@ describe('normalizeSettingsValues (C 2절 lower bounds and defaults)', () => {
       deleted_at: null,
       device_id: null
     });
+  });
+
+  it('clamps unsafe integer legacy values to Number.MAX_SAFE_INTEGER and reports them', () => {
+    for (const unsafe of [9007199254740992, 1e20, Number.MAX_VALUE]) {
+      const result = normalizeSettingsValues({
+        ...validRow(),
+        new_per_day: unsafe,
+        reviews_per_day: unsafe,
+        maximum_interval: unsafe,
+        leech_threshold: unsafe,
+        weights_version: unsafe
+      });
+      expect(result.changed).toBe(true);
+      expect(result.changedFields).toEqual(
+        expect.arrayContaining([
+          'new_per_day',
+          'reviews_per_day',
+          'maximum_interval',
+          'leech_threshold',
+          'weights_version'
+        ])
+      );
+      expect(result.row).toMatchObject({
+        new_per_day: SETTINGS_INTEGER_MAX,
+        reviews_per_day: SETTINGS_INTEGER_MAX,
+        maximum_interval: SETTINGS_INTEGER_MAX,
+        leech_threshold: SETTINGS_INTEGER_MAX,
+        weights_version: 1
+      });
+      expect(Number.isSafeInteger(result.row.new_per_day)).toBe(true);
+    }
+
+    const boundary = normalizeSettingsValues({
+      ...validRow(),
+      new_per_day: SETTINGS_INTEGER_MAX,
+      maximum_interval: SETTINGS_INTEGER_MAX
+    });
+    expect(boundary.changed).toBe(false);
   });
 
   it('normalizes fractional integers to whole numbers at or above the lower bound', () => {

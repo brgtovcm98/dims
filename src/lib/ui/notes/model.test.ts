@@ -13,6 +13,7 @@ import {
   buildNoteListItems,
   countReviewBadge,
   deckLabel,
+  defaultNoteTypeId,
   EMPTY_FILTERS,
   filterNoteItems,
   findDuplicateNote,
@@ -123,6 +124,33 @@ function tags(noteId: string, ...values: string[]): NoteTagRow[] {
     server_seq: 0
   }));
 }
+
+describe('defaultNoteTypeId', () => {
+  it('prefers active basic over UUIDv7 user types regardless of storage order', () => {
+    expect(
+      defaultNoteTypeId([
+        { id: '01900000-0000-7000-8000-000000000001', archived_at: null },
+        { id: 'basic', archived_at: null },
+        { id: 'cloze', archived_at: null }
+      ])
+    ).toBe('basic');
+  });
+
+  it('falls back to the first active type when basic is archived or missing', () => {
+    expect(
+      defaultNoteTypeId([
+        { id: '01900000-0000-7000-8000-000000000001', archived_at: null },
+        { id: 'basic', archived_at: NOW }
+      ])
+    ).toBe('01900000-0000-7000-8000-000000000001');
+    expect(
+      defaultNoteTypeId([
+        { id: 'basic', archived_at: NOW },
+        { id: 'reversed', archived_at: NOW }
+      ])
+    ).toBe('');
+  });
+});
 
 describe('buildNoteListItems', () => {
   it('projects sort text, type, deck, tags, status and due', () => {
