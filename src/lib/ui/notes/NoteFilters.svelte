@@ -402,7 +402,7 @@
     }
 
     .search input {
-      min-height: 38px;
+      min-height: var(--dims-field-h);
       border-radius: var(--dims-radius);
     }
 
@@ -410,7 +410,7 @@
       display: flex;
       flex-wrap: nowrap;
       align-items: center;
-      gap: 4px;
+      gap: var(--dims-space-1);
       width: 100%;
       max-width: 100%;
       overflow-x: auto;
@@ -434,8 +434,32 @@
     }
 
     .filter-chips select {
+      min-height: var(--dims-field-h);
       width: auto;
       padding-right: 18px;
+    }
+
+    .filter-chips button {
+      position: relative;
+    }
+
+    .filter-chips button::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, var(--dims-field-h));
+      height: max(100%, var(--dims-field-h));
+      transform: translate(-50%, -50%);
+    }
+
+    .filter-panel .reset {
+      min-height: var(--dims-field-h);
+    }
+
+    .filter-panel .panel-field select,
+    .filter-panel .check {
+      min-height: var(--dims-field-h);
     }
 
     .deck-filter select {
@@ -456,7 +480,7 @@
     }
 
     .filter-button {
-      min-width: 30px;
+      min-width: var(--dims-field-h);
       min-height: 30px;
       padding: 0 7px;
       gap: 4px;

@@ -40,13 +40,27 @@ class AppState {
   resolvedTheme = $state<ResolvedTheme>('light');
   status = $state<SyncStatus>(initialStatus());
   online = $state(true);
-  toasts = $state<ToastMessage[]>([]);
+  activeToast = $state<ToastMessage | null>(null);
   ready = $state(false);
   upgradeNoticeOpen = $state(false);
 
   private initialized = false;
   private mediaQuery: MediaQueryList | null = null;
   private toastId = 0;
+  private toastQueue: ToastMessage[] = [];
+  private toastTimer: number | null = null;
+
+  /** The visible toast queue (C5: one current toast at a time). */
+  get toasts(): ToastMessage[] {
+    return this.activeToast ? [this.activeToast] : [];
+  }
+
+  set toasts(value: ToastMessage[]) {
+    this.clearToastTimer();
+    this.toastQueue = [];
+    this.activeToast = value.at(-1) ?? null;
+    if (this.activeToast) this.scheduleToastDismiss(this.activeToast.id);
+  }
 
   init(): void {
     if (!browser || this.initialized) return;
@@ -112,13 +126,57 @@ class AppState {
   }
 
   toast(message: string, actionLabel?: string, action?: () => void): void {
-    const id = ++this.toastId;
-    this.toasts = [...this.toasts, { id, message, actionLabel, action }];
-    window.setTimeout(() => this.dismissToast(id), TOAST_MS);
+    const next: ToastMessage = { id: ++this.toastId, message, actionLabel, action };
+    if (this.activeToast?.message === message) {
+      this.activeToast = next;
+      this.scheduleToastDismiss(next.id);
+      return;
+    }
+    const queuedIndex = this.toastQueue.findIndex((toast) => toast.message === message);
+    if (queuedIndex >= 0) {
+      this.toastQueue[queuedIndex] = next;
+      return;
+    }
+    if (!this.activeToast) {
+      this.showToast(next);
+      return;
+    }
+    this.toastQueue.push(next);
   }
 
   dismissToast(id: number): void {
-    this.toasts = this.toasts.filter((toast) => toast.id !== id);
+    if (this.activeToast?.id === id) {
+      this.clearToastTimer();
+      this.showNextToast();
+      return;
+    }
+    const queuedIndex = this.toastQueue.findIndex((toast) => toast.id === id);
+    if (queuedIndex >= 0) this.toastQueue.splice(queuedIndex, 1);
+  }
+
+  private showToast(toast: ToastMessage): void {
+    this.activeToast = toast;
+    this.scheduleToastDismiss(toast.id);
+  }
+
+  private showNextToast(): void {
+    this.activeToast = null;
+    const next = this.toastQueue.shift();
+    if (next) this.showToast(next);
+  }
+
+  private scheduleToastDismiss(id: number): void {
+    this.clearToastTimer();
+    this.toastTimer = window.setTimeout(() => {
+      this.toastTimer = null;
+      if (this.activeToast?.id === id) this.showNextToast();
+    }, TOAST_MS);
+  }
+
+  private clearToastTimer(): void {
+    if (this.toastTimer === null) return;
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = null;
   }
 
   private applyTheme(): void {

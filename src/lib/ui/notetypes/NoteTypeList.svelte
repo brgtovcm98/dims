@@ -28,6 +28,7 @@
   const store = runtime.store;
 
   let loading = $state(true);
+  let showSkeleton = $state(false);
   let error = $state('');
   let notice = $state('');
   let busy = $state(false);
@@ -48,8 +49,10 @@
   const settingsHref = $derived(settingsTabHref(resolve('/(local)/settings'), 'types'));
 
   let unsubscribe: (() => void) | null = null;
+  let skeletonTimer: number | undefined;
 
   onMount(() => {
+    skeletonTimer = window.setTimeout(() => (showSkeleton = true), 300);
     void load();
     unsubscribe = runtime.bus.subscribe((message) => {
       if (
@@ -61,6 +64,7 @@
   });
 
   onDestroy(() => {
+    if (skeletonTimer) window.clearTimeout(skeletonTimer);
     unsubscribe?.();
   });
 
@@ -231,7 +235,13 @@
   {/if}
 
   {#if loading}
-    <p class="muted loading">불러오는 중…</p>
+    {#if showSkeleton}
+      <div class="type-list-skeleton" aria-hidden="true">
+        <div class="skeleton skeleton-heading"></div>
+        <div class="skeleton skeleton-card"></div>
+        <div class="skeleton skeleton-card"></div>
+      </div>
+    {/if}
   {:else}
     <section class="type-section custom-section" aria-label="사용자 정의">
       <div class="section-head">
@@ -498,8 +508,20 @@
     background: var(--dims-surface-success);
   }
 
-  .loading {
+  .type-list-skeleton {
+    display: grid;
+    gap: var(--dims-space-1);
     padding: var(--dims-space-2) 0;
+  }
+
+  .skeleton-heading {
+    width: 120px;
+    height: var(--dims-space-3);
+  }
+
+  .skeleton-card {
+    height: 72px;
+    border-radius: var(--dims-radius-lg);
   }
 
   .type-section {
@@ -618,6 +640,7 @@
   }
 
   .more-menu summary {
+    position: relative;
     list-style: none;
     display: grid;
     place-items: center;
@@ -626,6 +649,16 @@
     border-radius: var(--dims-radius-sm);
     color: var(--dims-ink-muted);
     cursor: pointer;
+  }
+
+  .more-menu summary::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, var(--dims-field-h));
+    height: max(100%, var(--dims-field-h));
+    transform: translate(-50%, -50%);
   }
 
   .more-menu summary::-webkit-details-marker {

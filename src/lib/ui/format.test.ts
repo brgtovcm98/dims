@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   formatInterval,
   formatPercent,
-  formatRelativeFuture,
   formatStudyTime,
   formatStudyTimeDetailed
 } from './format.js';
+
+function formatRelativeFuture(timestamp: number, now: number): string {
+  return formatInterval(Math.max(0, timestamp - now));
+}
 
 describe('format', () => {
   it('formats scheduler intervals', () => {

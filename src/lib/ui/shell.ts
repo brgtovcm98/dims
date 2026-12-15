@@ -5,7 +5,6 @@
 import type { NoteRow } from '../client/db/tables.js';
 
 export const SIDEBAR_STORAGE_KEY = 'dims.sidebar';
-export const SIDEBAR_COLLAPSED_WIDTH = 64;
 
 export interface ShellStorage {
   getItem(key: string): string | null;
@@ -56,16 +55,6 @@ export function noteCountAriaLabel(count: number): string {
 /** Notes counted in the shell badge: alive and not pending_delete (active + draft). */
 export function isCountedNote(note: Pick<NoteRow, 'deleted_at' | 'status'>): boolean {
   return note.deleted_at === null && note.status !== 'pending_delete';
-}
-
-export function countVisibleNotes(
-  notes: readonly Pick<NoteRow, 'deleted_at' | 'status'>[]
-): number {
-  let count = 0;
-  for (const note of notes) {
-    if (isCountedNote(note)) count += 1;
-  }
-  return count;
 }
 
 export interface SyncDisplayInput {

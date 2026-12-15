@@ -145,3 +145,66 @@ describe('NoteList desktop panel breakpoint (H P04, J 8절)', () => {
     }
   });
 });
+
+describe('NoteList delayed skeleton loading (H 2절, J 4절)', () => {
+  it('does not flicker a skeleton when data arrives within 0.3s', async () => {
+    setViewportWidth(1280);
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    let skeletonSeen = false;
+    const observer = new MutationObserver(() => {
+      if (target.querySelector('.skeleton')) skeletonSeen = true;
+    });
+    observer.observe(target, { childList: true, subtree: true });
+    instances.push(mount(NoteList, { target }));
+
+    await waitFor(() => target.querySelector('table .note a') !== null);
+    await new Promise((resolve) => setTimeout(resolve, 340));
+    observer.disconnect();
+
+    expect(skeletonSeen).toBe(false);
+    expect(target.textContent).not.toContain('불러오는 중');
+  });
+
+  it('shows a skeleton after 0.3s while data is still loading', async () => {
+    setViewportWidth(1280);
+    const db = getRuntime().db;
+    const rawOriginal = db.note_type.toArray;
+    const original = rawOriginal.bind(db.note_type);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    Object.defineProperty(db.note_type, 'toArray', {
+      configurable: true,
+      value: async () => {
+        await gate;
+        return original();
+      }
+    });
+
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    try {
+      instances.push(mount(NoteList, { target }));
+      await flush();
+      expect(target.querySelector('.skeleton')).toBeNull();
+      expect(target.textContent).not.toContain('불러오는 중');
+
+      await new Promise((resolve) => setTimeout(resolve, 320));
+      await flush();
+      expect(target.querySelector('.list-skeleton .skeleton')).not.toBeNull();
+
+      release();
+      await waitFor(() => target.querySelector('table .note a') !== null);
+      expect(target.querySelector('.list-skeleton')).toBeNull();
+    } finally {
+      Object.defineProperty(db.note_type, 'toArray', {
+        configurable: true,
+        value: rawOriginal
+      });
+    }
+  });
+});

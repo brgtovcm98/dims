@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import type { NoteRow } from '../../src/lib/client/db/tables.js';
 import {
   expectNoHorizontalOverflow,
@@ -253,4 +253,84 @@ test('C6 detail panel saves edits on desktop and phone opens the full-screen edi
     await expect(panel).toBeHidden();
   }
   await expectNoHorizontalOverflow(page);
+});
+
+async function inspectHitArea(locator: Locator): Promise<{
+  width: number;
+  height: number;
+  hit: boolean;
+  points: string[];
+}> {
+  return locator.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const points = [
+      [cx - 20, cy],
+      [cx + 20, cy],
+      [cx, cy - 20],
+      [cx, cy + 20]
+    ];
+    const results = points.map(([x, y]) => {
+      const hit = document.elementFromPoint(x!, y!);
+      const ok = hit === el || (hit !== null && el.contains(hit));
+      return `${ok ? 'ok' : 'miss'}:${hit ? `${hit.tagName}.${hit.className}` : 'null'}`;
+    });
+    return {
+      width: rect.width,
+      height: rect.height,
+      hit: results.every((result) => result.startsWith('ok:')),
+      points: results
+    };
+  });
+}
+
+test('C6 touch targets expose a 44px hit area on phone and desktop row menus', async ({
+  context
+}, testInfo) => {
+  const deckId = await seedDeck({ name: unique('C6 Touch Deck') });
+  const front = unique('C6 touch note');
+  await seedNote({
+    deckId,
+    notetype: 'basic',
+    fields: { front, back: 'touch back' }
+  });
+
+  const isPhone = testInfo.project.name.includes('phone');
+  const page = await openWithSession(context, { path: '/notes' });
+  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+
+  if (isPhone) {
+    const filterButton = page.locator('.filter-chips .filter-button');
+    await expect(filterButton).toBeVisible();
+    await filterButton.scrollIntoViewIfNeeded();
+    const filterHit = await inspectHitArea(filterButton);
+    expect(filterHit.hit, `filter button hit area ${JSON.stringify(filterHit)}`).toBe(true);
+
+    const deckSelect = page.locator('.filter-chips .deck-filter select');
+    await deckSelect.scrollIntoViewIfNeeded();
+    const selectRect = await deckSelect.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return { width: rect.width, height: rect.height };
+    });
+    expect(selectRect.height).toBeGreaterThanOrEqual(44);
+    expect(selectRect.width).toBeGreaterThanOrEqual(44);
+
+    await page.getByRole('checkbox', { name: `${front} 선택` }).check();
+    const bulk = page.getByRole('region', { name: '선택한 노트 작업' });
+    await expect(bulk).toBeVisible();
+    const clearHit = await inspectHitArea(bulk.getByRole('button', { name: '선택 해제' }));
+    expect(clearHit.hit, `bulk clear hit area ${JSON.stringify(clearHit)}`).toBe(true);
+    const holdHit = await inspectHitArea(bulk.getByRole('button', { name: '보류', exact: true }));
+    expect(holdHit.hit, `bulk action hit area ${JSON.stringify(holdHit)}`).toBe(true);
+    await expectNoHorizontalOverflow(page);
+    return;
+  }
+
+  const rowMenu = page.locator('tbody tr .row-menu summary').first();
+  await expect(rowMenu).toBeVisible();
+  const menuHit = await inspectHitArea(rowMenu);
+  expect(menuHit.hit, 'row menu hit area').toBe(true);
 });
