@@ -255,15 +255,19 @@ test('P07 settings: D05 warns on logout/reset and aborts when another tab writes
 
   const resetDialog = first.getByRole('dialog');
   await expect(resetDialog).toBeVisible();
-  await expect(resetDialog).toContainText('먼저 동기화하세요');
-  await expect(resetDialog).toContainText('미전송 변경 2건');
-  await expect(resetDialog).toContainText('초기화하면 이 미전송 데이터는 버려집니다.');
+  await expect(resetDialog).toContainText('주의 · 미전송 데이터 있음');
+  await expect(resetDialog).toContainText('이 기기를 초기화할까요?');
+  await expect(resetDialog).toContainText(
+    '미전송 변경 2건 · 미디어 0개 (초기화 시 이 기기에서 삭제됨)'
+  );
+  await expect(resetDialog.getByRole('button', { name: '먼저 동기화', exact: true })).toBeVisible();
+  await expect(resetDialog.getByRole('button', { name: '취소', exact: true })).toBeVisible();
 
   await saveOfflineNote(second, deckId, unique('offline-third'), 3);
   await expect(resetDialog).toContainText('미전송 변경 3건', { timeout: 10_000 });
-  await resetDialog.getByRole('button', { name: '초기화', exact: true }).click();
+  await resetDialog.getByRole('button', { name: '그래도 초기화', exact: true }).click();
   await expect(resetDialog).toBeVisible();
-  await expect(resetDialog).toContainText('먼저 동기화하세요');
+  await expect(resetDialog).toContainText('미전송 변경 3건');
   await expect(first).toHaveURL(/\/settings/);
   await expect.poll(async () => localTableCount(first, 'settings')).toBe(1);
 });
