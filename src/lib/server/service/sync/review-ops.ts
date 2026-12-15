@@ -144,15 +144,53 @@ function snapshotMatches(cardValue: StudyCard, payload: ReviewPayload): boolean 
   );
 }
 
+/**
+ * C 5절: only other active cards of the reviewed card's note are siblings.
+ * Invalid/foreign ids from a buggy or malicious client are ignored before they
+ * reach `review_log.buried_card_ids` or card rows.
+ */
+function validSiblingCardIds(
+  tx: SyncExecutor,
+  reviewedCardId: string,
+  cardIds: readonly string[]
+): string[] {
+  if (cardIds.length === 0) return [];
+  const reviewed = tx
+    .select({ noteId: card.noteId })
+    .from(card)
+    .where(eq(card.id, reviewedCardId))
+    .get();
+  if (!reviewed) return [];
+
+  const valid: string[] = [];
+  for (const id of new Set(cardIds)) {
+    if (id === reviewedCardId) continue;
+    const row = tx
+      .select({ noteId: card.noteId, deletedAt: card.deletedAt })
+      .from(card)
+      .where(eq(card.id, id))
+      .get();
+    if (!row || row.deletedAt !== null || row.noteId !== reviewed.noteId) continue;
+    valid.push(id);
+  }
+  return valid;
+}
+
 function buryCards(
   tx: SyncExecutor,
   ctx: SyncContext,
   settingsRow: SettingsRow,
   cardIds: readonly string[],
-  reviewedCardId: string | null,
+  reviewedCardId: string,
   reviewTime: number
 ): void {
   if (cardIds.length === 0) return;
+  const reviewed = tx
+    .select({ noteId: card.noteId })
+    .from(card)
+    .where(eq(card.id, reviewedCardId))
+    .get();
+  if (!reviewed) return;
   // F 5절 5단: the bury horizon follows the review time, not the server
   // receive time, so a late offline review buries siblings exactly as the
   // device did.
@@ -160,7 +198,7 @@ function buryCards(
   for (const id of new Set(cardIds)) {
     if (id === reviewedCardId) continue;
     const row = tx.select().from(card).where(eq(card.id, id)).get();
-    if (!row || row.deletedAt !== null) continue;
+    if (!row || row.deletedAt !== null || row.noteId !== reviewed.noteId) continue;
     const seq = nextServerSeq(tx);
     tx.update(card)
       .set({
@@ -208,6 +246,7 @@ export function handleReview(
   if (idConflict) return idConflict;
   const { row: settingsRow, study: studySettings } = settingsOf(tx);
   const cardRow = tx.select().from(card).where(eq(card.id, payload.card_id)).get();
+  const buriedCardIds = validSiblingCardIds(tx, payload.card_id, payload.buried_card_ids);
 
   // F 5절: a review that arrives after the note was deleted is only logged.
   if (!cardRow || cardRow.deletedAt !== null) {
@@ -232,7 +271,7 @@ export function handleReview(
         durationMs: payload.duration_ms,
         modelVersion: studySettings.model,
         weightsVersion: studySettings.weightsVersion,
-        buriedCardIds: payload.buried_card_ids
+        buriedCardIds
       },
       payload.id
     );
@@ -268,7 +307,7 @@ export function handleReview(
       reviewTime: payload.review_time,
       modelVersion: studySettings.model,
       weightsVersion: studySettings.weightsVersion,
-      buriedCardIds: payload.buried_card_ids
+      buriedCardIds
     };
     resultCard = applied.card;
   } else {
@@ -291,7 +330,7 @@ export function handleReview(
       durationMs: payload.duration_ms,
       modelVersion: studySettings.model,
       weightsVersion: studySettings.weightsVersion,
-      buriedCardIds: payload.buried_card_ids
+      buriedCardIds
     };
 
     insertLog(tx, ctx, deviceSeq, createdLog, payload.id);
@@ -299,13 +338,13 @@ export function handleReview(
       persist: true,
       deviceId: ctx.deviceId
     });
-    buryCards(tx, ctx, settingsRow, payload.buried_card_ids, payload.card_id, payload.review_time);
+    buryCards(tx, ctx, settingsRow, buriedCardIds, payload.card_id, payload.review_time);
     return { status: 'applied' };
   }
 
   insertLog(tx, ctx, deviceSeq, createdLog, payload.id);
   updateCardFromResult(tx, ctx, resultCard);
-  buryCards(tx, ctx, settingsRow, payload.buried_card_ids, payload.card_id, payload.review_time);
+  buryCards(tx, ctx, settingsRow, buriedCardIds, payload.card_id, payload.review_time);
   return { status: 'applied' };
 }
 
@@ -436,7 +475,14 @@ export function handleUndo(
   const unburyIds = new Set(target.buriedCardIds);
   for (const id of unburyIds) {
     const sibling = tx.select().from(card).where(eq(card.id, id)).get();
-    if (!sibling || sibling.deletedAt !== null || sibling.buriedUntil === null) continue;
+    if (
+      !sibling ||
+      sibling.deletedAt !== null ||
+      sibling.buriedUntil === null ||
+      sibling.noteId !== cardRow.noteId
+    ) {
+      continue;
+    }
     const unburySeq = nextServerSeq(tx);
     tx.update(card)
       .set({
