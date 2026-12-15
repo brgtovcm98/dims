@@ -245,11 +245,20 @@ export function handleNoteTypeUpsert(
     existingType && existingType.archivedAt !== null
       ? existingType.archivedAt
       : (payload.archived_at ?? null);
+  // Only a newly created immutable version can move the current pointer.
+  // Replayed/metadata-only upserts carry an existing version and must not
+  // roll the pointer back (e.g. a stale device renaming after another device
+  // saved v2).
+  const isNewVersion = !existingVersion;
   const pointerWins =
-    !existingType ||
-    payload.updated_at > existingType.updatedAt ||
-    (payload.updated_at === existingType.updatedAt &&
-      version.id > (existingType.currentVersionId ?? ''));
+    existingType !== undefined &&
+    isNewVersion &&
+    (payload.updated_at > existingType.updatedAt ||
+      (payload.updated_at === existingType.updatedAt &&
+        version.id > (existingType.currentVersionId ?? '')));
+  const metadataWins =
+    existingType !== undefined &&
+    incomingWins({ updatedAt: payload.updated_at, deviceId: ctx.deviceId }, lwwOf(existingType));
 
   if (!existingType) {
     tx.insert(noteType)
@@ -281,11 +290,11 @@ export function handleNoteTypeUpsert(
       .run();
   }
 
-  if (existingType && pointerWins) {
+  if (existingType && (pointerWins || metadataWins)) {
     tx.update(noteType)
       .set({
         name: payload.name,
-        currentVersionId: version.id,
+        currentVersionId: pointerWins ? version.id : existingType.currentVersionId,
         archivedAt,
         updatedAt: payload.updated_at,
         deletedAt: payload.deleted_at ?? null,

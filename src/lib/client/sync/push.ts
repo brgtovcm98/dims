@@ -76,16 +76,13 @@ export async function pushOutbox(
     const results = new Map(body.results.map((result) => [result.device_seq, result]));
     let contiguousAck = state.ack_seq;
     let processed = 0;
-    let retainedConflict = false;
     const appliedNoteIds: Array<{ noteId: string; cardIds: string[] }> = [];
 
     await db.transaction('rw', db.outbox, db.schema_conflict, db.sync_state, db.deck, async () => {
-      let ackBlocked = false;
       for (const op of ops) {
         const result = results.get(op.device_seq);
         if (!result) break;
 
-        let keepOp = false;
         if (result.status === 'applied' || result.status === 'duplicate') {
           outcome.applied += 1;
         } else if (result.status === 'conflict_resolved') {
@@ -103,6 +100,9 @@ export async function pushOutbox(
           outcome.errors.push(`${op.entity}:${op.entity_id} — ${reason}`);
           if (op.entity === 'note' && isVersionConflict(reason)) {
             outcome.conflicts += 1;
+            // F 5절: keep the original payload in the recovery table, then
+            // remove it from the outbox so it cannot be re-applied over newer
+            // server rows or block sync acknowledgements forever.
             await db.schema_conflict.put({
               device_seq: op.device_seq,
               note_id: String(op.payload.id ?? op.entity_id),
@@ -110,11 +110,6 @@ export async function pushOutbox(
               payload: op.payload,
               reason
             });
-            // F 5절: keep the original outbox op until conflict recovery;
-            // do not acknowledge past it.
-            keepOp = true;
-            retainedConflict = true;
-            ackBlocked = true;
           }
         }
 
@@ -122,10 +117,8 @@ export async function pushOutbox(
           appliedNoteIds.push({ noteId: op.entity_id, cardIds: result.card_ids });
         }
 
-        if (!keepOp) {
-          await db.outbox.delete(op.device_seq);
-          if (!ackBlocked) contiguousAck = op.device_seq;
-        }
+        await db.outbox.delete(op.device_seq);
+        contiguousAck = op.device_seq;
         processed += 1;
       }
 
@@ -146,7 +139,7 @@ export async function pushOutbox(
       await reconcileServerCardIds(db, item.noteId, item.cardIds, nowMs);
     }
 
-    if (retainedConflict || processed < ops.length || ops.length < PUSH_BATCH_SIZE) break;
+    if (processed < ops.length || ops.length < PUSH_BATCH_SIZE) break;
   }
 
   return outcome;

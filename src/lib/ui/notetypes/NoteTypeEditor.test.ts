@@ -245,6 +245,39 @@ describe('NoteTypeEditor fields (P09)', () => {
     expect(nav.goto).toHaveBeenCalledWith('/notes');
   });
 
+  it('uses store.now() for new note type timestamps', async () => {
+    const runtime = getRuntime();
+    const nowSpy = vi.spyOn(runtime.store, 'now').mockReturnValue(NOW);
+    try {
+      nav.goto.mockClear();
+      const target = document.createElement('div');
+      document.body.append(target);
+      targets.push(target);
+      instances.push(mount(NoteTypeEditor, { target }));
+      await waitFor(
+        () =>
+          target.querySelector<HTMLInputElement>('input[placeholder="예: 일본어 단어"]') !== null
+      );
+      await inputValue(
+        target.querySelector<HTMLInputElement>('input[placeholder="예: 일본어 단어"]')!,
+        'Fresh'
+      );
+      buttonByText(target, '저장').click();
+      await waitFor(() => nav.goto.mock.calls.length > 0);
+
+      const created = (await runtime.db.note_type.toArray()).find((row) => row.name === 'Fresh')!;
+      expect(created.created_at).toBe(NOW);
+      expect(created.updated_at).toBe(NOW);
+      const versions = await runtime.db.note_type_version
+        .where('type_id')
+        .equals(created.id)
+        .toArray();
+      expect(versions[0]?.created_at).toBe(NOW);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('does not create a new version when only trimmed field names are unchanged', async () => {
     const runtime = getRuntime();
     await saveNoteTypeLocally(runtime.store, {

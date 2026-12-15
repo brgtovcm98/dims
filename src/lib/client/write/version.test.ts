@@ -273,9 +273,9 @@ describe('note type metadata actions', () => {
     expect(renameOp.entity).toBe('note_type');
     expect(renameOp.payload).toMatchObject({
       id: 'custom',
-      name: '새 이름',
-      current_version_id: 'v1'
+      name: '새 이름'
     });
+    expect(renameOp.payload).not.toHaveProperty('current_version_id');
     expect((renameOp.payload as { version?: { id?: string } }).version?.id).toBe('v1');
     expect(noteTypePayloadSchema.safeParse(renameOp.payload).success).toBe(true);
 

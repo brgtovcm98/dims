@@ -168,7 +168,9 @@ export async function saveNoteTypeLocally(
  * Renames or archives a note type without creating a version (B 3절: deletion
  * is an archive removed from new-note selection). The outbox payload repeats
  * the current immutable version because F 4절 note_type upserts always carry
- * one; the server treats identical version content as idempotent.
+ * one; the server treats identical version content as idempotent. It does not
+ * carry `current_version_id`, so a stale device rename cannot roll the server
+ * pointer back to an older version (F 5절).
  */
 export async function updateNoteTypeMetadataLocally(
   store: ClientStore,
@@ -202,10 +204,12 @@ export async function updateNoteTypeMetadataLocally(
     deleted_at: null
   };
 
+  const { current_version_id: _currentVersionId, ...metadata } = updated;
+
   await store.write(['note_type'], async (write) => {
     await write.put('note_type', updated);
     await write.outbox('upsert', 'note_type', updated.id, {
-      ...updated,
+      ...metadata,
       version: currentVersion
     });
   });

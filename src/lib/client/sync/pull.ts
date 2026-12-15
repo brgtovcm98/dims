@@ -61,6 +61,7 @@ export async function applyPullPage(
       db.review_undo,
       db.media,
       db.schema_inbox,
+      db.schema_conflict,
       db.outbox,
       db.sync_state
     ],
