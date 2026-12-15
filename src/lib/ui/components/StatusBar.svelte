@@ -3,8 +3,9 @@
   import { resolve } from '$app/paths';
   import Icon from './Icon.svelte';
   import { app } from '../state/app.svelte.js';
+  import { openDeviceChangePrompt } from '../state/device-change.svelte.js';
   import { formatInterval } from '../format.js';
-  import { syncDisplay } from '../shell.js';
+  import { loginHrefWithNext, syncDisplay } from '../shell.js';
 
   let {
     compact = false,
@@ -36,12 +37,21 @@
 
   async function activate(): Promise<void> {
     const state = app.status.state;
-    if (state === 'auth_required' || state === 'device_revoked' || state === 'device_changed') {
-      await goto(resolve('/login'));
+    if (state === 'auth_required' || state === 'device_revoked') {
+      const current =
+        typeof window === 'undefined'
+          ? '/'
+          : `${window.location.pathname}${window.location.search}`;
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- query string next
+      await goto(loginHrefWithNext(resolve('/login'), current));
+      return;
+    }
+    if (state === 'device_changed') {
+      await openDeviceChangePrompt();
       return;
     }
     if (state === 'upgrade_required') {
-      window.location.reload();
+      app.showUpgradeNotice();
       return;
     }
     await app.syncNow();

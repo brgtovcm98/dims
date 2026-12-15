@@ -2,29 +2,17 @@
   import { page } from '$app/state';
   import Button from '#lib/ui/components/Button.svelte';
   import TextField from '#lib/ui/components/TextField.svelte';
-  import AlertBanner from '#lib/ui/components/AlertBanner.svelte';
-  import ConfirmDialog from '#lib/ui/components/ConfirmDialog.svelte';
   import Icon from '#lib/ui/components/Icon.svelte';
   import { app } from '#lib/ui/state/app.svelte.js';
+  import { deviceChange, openDeviceChangePrompt } from '#lib/ui/state/device-change.svelte.js';
   import { getRuntime } from '#lib/ui/runtime.js';
   import {
     INITIAL_SYNC_HINT,
     INITIAL_SYNC_TITLE,
     initialSyncCountLabel
   } from '#lib/ui/login-sync.js';
-  import {
-    createHttpLoginTransport,
-    loginErrorMessage,
-    loginLockState,
-    type LoginOutcome
-  } from '#lib/ui/auth.js';
-  import {
-    adoptPendingForNewDevice,
-    applyLoginDevice,
-    discardPendingForNewDevice,
-    getSyncState,
-    type LoginDeviceResult
-  } from '#lib/client/index.js';
+  import { createHttpLoginTransport, loginErrorMessage, loginLockState } from '#lib/ui/auth.js';
+  import { applyLoginDevice, getSyncState } from '#lib/client/index.js';
   import { onDestroy, onMount } from 'svelte';
 
   const transport = createHttpLoginTransport();
@@ -38,14 +26,13 @@
   let lockedUntil = $state<number | null>(null);
   let nowMs = $state(Date.now());
   let lockTimer: ReturnType<typeof setInterval> | null = null;
-  let pendingDevice = $state<(LoginDeviceResult & { outcome: LoginOutcome }) | null>(null);
-  let busyDevice = $state(false);
 
   const lockState = $derived(loginLockState(lockedUntil, nowMs));
   const pullProgress = $derived(app.status.pullProgress ?? { notes: 0, media: 0 });
 
   onMount(() => {
     app.init();
+    void reopenPendingDeviceChange();
   });
 
   onDestroy(clearLockTimer);
@@ -132,21 +119,29 @@
 
       const device = await applyLoginDevice(runtime.db, outcome.deviceId, runtime.engine);
       if (device.changed && (device.pending > 0 || device.mediaPending > 0)) {
-        pendingDevice = { ...device, outcome };
         phase = 'device';
+        deviceChange.show({
+          pending: device.pending,
+          mediaPending: device.mediaPending,
+          onResolved: () => finishStartup(outcome.redirectTo)
+        });
         return;
       }
-      await finishLogin(outcome);
+      await finishStartup(outcome.redirectTo);
     } finally {
       submitting = false;
     }
   }
 
-  async function finishLogin(outcome: LoginOutcome): Promise<void> {
-    if (!outcome.ok) return;
+  async function reopenPendingDeviceChange(): Promise<void> {
+    const opened = await openDeviceChangePrompt(() => finishStartup());
+    if (opened) phase = 'device';
+  }
+
+  async function finishStartup(redirectTo?: string): Promise<void> {
     phase = 'syncing';
     const runtime = getRuntime();
-    runtime.start();
+    await runtime.start();
     const result = await runtime.engine.request('startup', { counts: true });
 
     if (result.state === 'auth_required' || result.state === 'device_revoked') {
@@ -164,35 +159,7 @@
       error = '동기화하지 못했습니다. 연결을 확인한 뒤 다시 시도하세요.';
       return;
     }
-    window.location.assign(safeNext(outcome.redirectTo ?? nextUrl));
-  }
-
-  async function adoptPending(): Promise<void> {
-    if (!pendingDevice) return;
-    busyDevice = true;
-    try {
-      await adoptPendingForNewDevice(getRuntime().db);
-      getRuntime().engine.resume();
-      const outcome = pendingDevice.outcome;
-      pendingDevice = null;
-      await finishLogin(outcome);
-    } finally {
-      busyDevice = false;
-    }
-  }
-
-  async function discardPending(): Promise<void> {
-    if (!pendingDevice) return;
-    busyDevice = true;
-    try {
-      await discardPendingForNewDevice(getRuntime().db);
-      getRuntime().engine.resume();
-      const outcome = pendingDevice.outcome;
-      pendingDevice = null;
-      await finishLogin(outcome);
-    } finally {
-      busyDevice = false;
-    }
+    window.location.assign(safeNext(redirectTo ?? nextUrl));
   }
 </script>
 
@@ -312,28 +279,6 @@
     </div>
   </div>
 </div>
-
-<ConfirmDialog
-  open={phase === 'device' && pendingDevice !== null}
-  title="기기 변경 확인"
-  description="로그인한 기기가 이전과 다릅니다. 이 기기에 남은 미전송 변경을 어떻게 할까요?"
-  confirmLabel="새 기기로 보내기"
-  cancelLabel="버리기"
-  busy={busyDevice}
-  dismissible={false}
-  onconfirm={adoptPending}
-  oncancel={discardPending}
->
-  {#if pendingDevice}
-    <AlertBanner tone="warning" title="미전송 데이터">
-      변경 {pendingDevice.pending}건 · 미업로드 미디어 {pendingDevice.mediaPending}개
-    </AlertBanner>
-    <p class="muted small">
-      "새 기기로 보내기"는 대기 중인 변경을 새 기기 번호로 다시 보냅니다. "버리기"는 이 기기의 로컬
-      사본을 서버 상태로 되돌립니다.
-    </p>
-  {/if}
-</ConfirmDialog>
 
 <style>
   .login-shell {
@@ -551,10 +496,6 @@
   .sync-hint {
     font-size: var(--dims-text-xs);
     color: var(--dims-ink-muted);
-  }
-
-  .small {
-    font-size: var(--dims-text-xs);
   }
 
   @keyframes dims-indeterminate {

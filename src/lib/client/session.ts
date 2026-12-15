@@ -8,9 +8,14 @@ import { getSyncState } from './sync/state.js';
 
 const PENDING_DEVICE_KEY = 'dims-device-change';
 
-interface PendingDeviceChange {
+export interface PendingDeviceChange {
   from: string;
   to: string;
+}
+
+export interface PendingDeviceWork extends PendingDeviceChange {
+  pending: number;
+  mediaPending: number;
 }
 
 function readPendingDeviceChange(): PendingDeviceChange | null {
@@ -45,6 +50,22 @@ export function clearPendingDeviceChange(): void {
 
 export function pendingDeviceChange(): PendingDeviceChange | null {
   return readPendingDeviceChange();
+}
+
+/**
+ * Returns pending work that still requires D12 (F 6절). A stale marker without
+ * outbox or unuploaded media is cleared so normal startup sync can continue.
+ */
+export async function pendingDeviceWork(db: DimsDB): Promise<PendingDeviceWork | null> {
+  const change = readPendingDeviceChange();
+  if (!change) return null;
+  const pending = await db.outbox.count();
+  const mediaPending = await db.media_cache.where('uploaded').equals(0).count();
+  if (pending === 0 && mediaPending === 0) {
+    clearPendingDeviceChange();
+    return null;
+  }
+  return { ...change, pending, mediaPending };
 }
 
 export interface LoginDeviceResult {
