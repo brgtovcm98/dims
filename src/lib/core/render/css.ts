@@ -2,7 +2,9 @@
  * User CSS sanitization for HTML templates (docs/D 4절 5단계).
  *
  * Removes rules that can import resources, execute legacy script, or point at
- * anything other than `/media/<sha256>`, then appends enforced containment on
+ * anything other than `/media/<sha256>`, and removes anything that could undo
+ * the shadow host containment (`:host*`/`::slotted` selectors, containment /
+ * overflow declarations, and `@layer`). Then appends enforced containment on
  * the shadow host so `position: fixed` cannot cover the study controls.
  */
 import { isMediaPath } from './media.js';
@@ -12,57 +14,80 @@ export const HOST_CONTAINMENT_CSS = `:host {
   overflow: hidden !important;
 }`;
 
-const FORBIDDEN_AT_RULES = new Set(['@import', '@namespace', '@font-face', '@charset']);
+export type CssSanitizeFindingCode =
+  'sanitize_css_directive' | 'sanitize_css_selector' | 'sanitize_css_property' | 'sanitize_css_url';
+
+export interface CssSanitizeFinding {
+  code: CssSanitizeFindingCode;
+  message: string;
+  /** Offset in the original CSS string (comment-preserving line numbers). */
+  offset: number;
+}
+
+export interface CssSanitizeResult {
+  css: string;
+  findings: CssSanitizeFinding[];
+}
+
+const FORBIDDEN_AT_RULES: ReadonlyMap<string, string> = new Map([
+  ['@import', '@import is removed from card CSS'],
+  ['@namespace', '@namespace is removed from card CSS'],
+  ['@font-face', '@font-face is removed from card CSS'],
+  ['@charset', '@charset is removed from card CSS'],
+  ['@layer', '@layer is removed from card CSS']
+]);
 
 const STRUCTURAL_AT_RULES = new Set([
   '@media',
   '@supports',
   '@container',
-  '@layer',
   '@scope',
   '@starting-style'
 ]);
 
-const FORBIDDEN_PATTERNS: readonly RegExp[] = [
-  /@import\b/i,
-  /@namespace\b/i,
-  /@font-face\b/i,
-  /expression\s*\(/i,
-  /(?:^|[;{\s])behavior\s*:/i,
-  /-moz-binding\s*:/i,
-  /javascript\s*:/i
+const FORBIDDEN_TEXT_PATTERNS: ReadonlyArray<{ pattern: RegExp; message: string }> = [
+  { pattern: /@import\b/gi, message: '@import is removed from card CSS' },
+  { pattern: /@namespace\b/gi, message: '@namespace is removed from card CSS' },
+  { pattern: /@font-face\b/gi, message: '@font-face is removed from card CSS' },
+  { pattern: /@layer\b/gi, message: '@layer is removed from card CSS' },
+  { pattern: /expression\s*\(/gi, message: 'expression() is removed from card CSS' },
+  {
+    pattern: /(?:^|[;{\s])behavior\s*:/gi,
+    message: 'behavior is removed from card CSS'
+  },
+  { pattern: /-moz-binding\s*:/gi, message: '-moz-binding is removed from card CSS' },
+  { pattern: /javascript\s*:/gi, message: 'javascript: is removed from card CSS' }
 ];
 
 const URL_PATTERN = /url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi;
 
+const FORBIDDEN_SELECTOR = /(?::host(?:-context)?|::slotted)(?![-\w])/i;
+
 export function sanitizeCss(css: string | undefined): string {
-  const stripped = stripComments(css ?? '');
-  const rules = sanitizeRules(stripped, 0).trim();
-  return rules ? `${rules}\n${HOST_CONTAINMENT_CSS}` : HOST_CONTAINMENT_CSS;
+  return sanitizeCssWithFindings(css).css;
 }
 
-function containsForbidden(text: string): boolean {
-  if (FORBIDDEN_PATTERNS.some((pattern) => pattern.test(text))) return true;
-  return hasDisallowedUrl(text);
+export function sanitizeCssWithFindings(css: string | undefined): CssSanitizeResult {
+  const source = maskCssComments(css ?? '');
+  const { css: rules, findings } = sanitizeRuleList(source, 0, source.length, 0);
+  const trimmed = rules.trim();
+  return {
+    css: trimmed ? `${trimmed}\n${HOST_CONTAINMENT_CSS}` : HOST_CONTAINMENT_CSS,
+    findings
+  };
 }
 
-function hasDisallowedUrl(text: string): boolean {
-  URL_PATTERN.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = URL_PATTERN.exec(text)) !== null) {
-    const value = (match[1] ?? match[2] ?? match[3] ?? '').trim();
-    if (!isMediaPath(value)) return true;
-  }
-  return false;
-}
-
-function stripComments(css: string): string {
+/**
+ * Replaces CSS comments with spaces while preserving newlines and length, so
+ * warning offsets and line numbers stay aligned with the original input.
+ */
+export function maskCssComments(css: string): string {
   let output = '';
   let index = 0;
   let quote: string | null = null;
 
   while (index < css.length) {
-    const char = css[index];
+    const char = css[index]!;
 
     if (quote) {
       output += char;
@@ -85,7 +110,12 @@ function stripComments(css: string): string {
 
     if (char === '/' && css[index + 1] === '*') {
       const end = css.indexOf('*/', index + 2);
-      index = end < 0 ? css.length : end + 2;
+      const stop = end < 0 ? css.length : end + 2;
+      for (let cursor = index; cursor < stop; cursor += 1) {
+        const commentChar = css[cursor]!;
+        output += commentChar === '\n' || commentChar === '\r' ? commentChar : ' ';
+      }
+      index = stop;
       continue;
     }
 
@@ -96,27 +126,114 @@ function stripComments(css: string): string {
   return output;
 }
 
-function sanitizeRules(css: string, depth: number): string {
-  if (depth > 20) return '';
+export function decodeCssEscapes(text: string): string {
+  return text.replace(
+    /\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|\\([^\r\n\f])/g,
+    (_match, hex: string | undefined, escaped: string | undefined) => {
+      if (hex !== undefined) {
+        const code = Number.parseInt(hex, 16);
+        if (code === 0 || code > 0x10ffff) return '\uFFFD';
+        return String.fromCodePoint(code);
+      }
+      return escaped ?? '';
+    }
+  );
+}
 
-  let output = '';
-  let index = 0;
+export function isForbiddenCssSelector(prelude: string): boolean {
+  return FORBIDDEN_SELECTOR.test(decodeCssEscapes(prelude));
+}
 
-  while (index < css.length) {
-    while (index < css.length && /\s/.test(css[index])) index += 1;
-    if (index >= css.length) break;
+export function isContainmentProperty(name: string): boolean {
+  const decoded = decodeCssEscapes(name).trim().toLowerCase();
+  return (
+    /^contain(?:-|$)/.test(decoded) ||
+    /^container(?:-|$)/.test(decoded) ||
+    /^overflow(?:$|-(?:x|y|block|inline|clip-margin)$)/.test(decoded)
+  );
+}
 
-    if (css[index] === '}') {
+function atRuleName(prelude: string): string {
+  const decoded = decodeCssEscapes(prelude);
+  return (decoded.match(/^@[-\w]+/) ?? [''])[0].toLowerCase();
+}
+
+function selectorFinding(prelude: string, offset: number): CssSanitizeFinding {
+  const decoded = decodeCssEscapes(prelude).toLowerCase();
+  const match = FORBIDDEN_SELECTOR.exec(decoded);
+  const selector = match?.[0] ?? ':host';
+  return {
+    code: 'sanitize_css_selector',
+    message: `${selector} selectors are removed from card CSS`,
+    offset
+  };
+}
+
+function collectForbiddenTextFindings(
+  source: string,
+  start: number,
+  end: number,
+  findings: CssSanitizeFinding[]
+): boolean {
+  const text = source.slice(start, end);
+  const before = findings.length;
+
+  for (const { pattern, message } of FORBIDDEN_TEXT_PATTERNS) {
+    pattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text)) !== null) {
+      findings.push({
+        code: 'sanitize_css_directive',
+        message,
+        offset: start + (match.index ?? 0)
+      });
+      if (match[0].length === 0) pattern.lastIndex += 1;
+    }
+  }
+
+  URL_PATTERN.lastIndex = 0;
+  let urlMatch: RegExpExecArray | null;
+  while ((urlMatch = URL_PATTERN.exec(text)) !== null) {
+    const value = (urlMatch[1] ?? urlMatch[2] ?? urlMatch[3] ?? '').trim();
+    if (!isMediaPath(value)) {
+      findings.push({
+        code: 'sanitize_css_url',
+        message: 'url() is limited to /media/<sha256> in card CSS',
+        offset: start + (urlMatch.index ?? 0)
+      });
+    }
+  }
+
+  return findings.length > before;
+}
+
+function sanitizeRuleList(
+  source: string,
+  start: number,
+  end: number,
+  depth: number
+): CssSanitizeResult {
+  if (depth > 20) return { css: '', findings: [] };
+
+  const findings: CssSanitizeFinding[] = [];
+  const output: string[] = [];
+  let index = start;
+
+  while (index < end) {
+    while (index < end && /\s/.test(source[index]!)) index += 1;
+    if (index >= end) break;
+
+    if (source[index] === '}') {
       index += 1;
       continue;
     }
 
-    const start = index;
+    const ruleStart = index;
     let cursor = index;
     let quote: string | null = null;
 
-    while (cursor < css.length) {
-      const char = css[cursor];
+    while (cursor < end) {
+      const char = source[cursor]!;
       if (quote) {
         if (char === '\\') {
           cursor += 2;
@@ -135,54 +252,159 @@ function sanitizeRules(css: string, depth: number): string {
       cursor += 1;
     }
 
-    const prelude = css.slice(start, cursor).trim();
-    if (cursor >= css.length) break;
+    if (cursor >= end) break;
+    const prelude = source.slice(ruleStart, cursor).trim();
 
-    if (css[cursor] === ';') {
-      // Top-level statements (`@charset`, `@import`, …) are not kept.
+    if (source[cursor] === ';') {
+      if (prelude.startsWith('@')) {
+        const name = atRuleName(prelude);
+        const forbidden = FORBIDDEN_AT_RULES.get(name);
+        if (forbidden) {
+          findings.push({ code: 'sanitize_css_directive', message: forbidden, offset: ruleStart });
+        } else if (isForbiddenCssSelector(prelude)) {
+          findings.push(selectorFinding(prelude, ruleStart));
+        }
+      }
       index = cursor + 1;
       continue;
     }
-    if (css[cursor] === '}') {
+    if (source[cursor] === '}') {
       index = cursor + 1;
       continue;
     }
 
-    const close = findMatchingBrace(css, cursor);
-    const inner = css.slice(cursor + 1, close);
-    index = close + 1;
-
+    const close = findMatchingBrace(source, cursor, end);
+    const innerStart = cursor + 1;
+    const innerEnd = close;
+    index = Math.min(close + 1, end);
     if (!prelude) continue;
 
     if (prelude.startsWith('@')) {
-      const name = (prelude.match(/^@[-\w]+/) ?? [''])[0].toLowerCase();
-      if (FORBIDDEN_AT_RULES.has(name)) continue;
-      if (containsForbidden(prelude)) continue;
+      const name = atRuleName(prelude);
+      const forbidden = FORBIDDEN_AT_RULES.get(name);
+      if (forbidden) {
+        findings.push({ code: 'sanitize_css_directive', message: forbidden, offset: ruleStart });
+        continue;
+      }
+      if (isForbiddenCssSelector(prelude)) {
+        findings.push(selectorFinding(prelude, ruleStart));
+        continue;
+      }
+      if (collectForbiddenTextFindings(source, ruleStart, cursor, findings)) continue;
 
       if (STRUCTURAL_AT_RULES.has(name)) {
-        const child = sanitizeRules(inner, depth + 1);
-        if (child.trim()) output += `${prelude}{\n${child}}\n`;
+        const child = sanitizeRuleList(source, innerStart, innerEnd, depth + 1);
+        findings.push(...child.findings);
+        if (child.css.trim()) output.push(`${prelude}{\n${child.css}}\n`);
+        continue;
+      }
+
+      const innerText = source.slice(innerStart, innerEnd);
+      if (innerText.includes('{') || innerText.includes('}')) {
+        const child = sanitizeRuleList(source, innerStart, innerEnd, depth + 1);
+        findings.push(...child.findings);
+        if (child.css.trim()) output.push(`${prelude}{\n${child.css}}\n`);
       } else {
-        if (containsForbidden(inner)) continue;
-        output += `${prelude}{\n${inner.trim()}\n}\n`;
+        if (collectForbiddenTextFindings(source, innerStart, innerEnd, findings)) continue;
+        const declarations = sanitizeDeclarations(source, innerStart, innerEnd, findings);
+        if (declarations) output.push(`${prelude}{\n${declarations}\n}\n`);
       }
       continue;
     }
 
-    if (containsForbidden(prelude) || containsForbidden(inner)) continue;
-    output += `${prelude}{\n${inner.trim()}\n}\n`;
+    if (isForbiddenCssSelector(prelude)) {
+      findings.push(selectorFinding(prelude, ruleStart));
+      continue;
+    }
+    if (collectForbiddenTextFindings(source, ruleStart, cursor, findings)) continue;
+
+    const innerText = source.slice(innerStart, innerEnd);
+    if (innerText.includes('{') || innerText.includes('}')) {
+      findings.push({
+        code: 'sanitize_css_directive',
+        message: 'nested CSS rules are removed from card CSS',
+        offset: ruleStart
+      });
+      continue;
+    }
+    if (collectForbiddenTextFindings(source, innerStart, innerEnd, findings)) continue;
+
+    const declarations = sanitizeDeclarations(source, innerStart, innerEnd, findings);
+    if (declarations) output.push(`${prelude}{\n${declarations}\n}\n`);
   }
 
-  return output;
+  return { css: output.join(''), findings };
 }
 
-function findMatchingBrace(css: string, open: number): number {
+function sanitizeDeclarations(
+  source: string,
+  start: number,
+  end: number,
+  findings: CssSanitizeFinding[]
+): string {
+  const kept: string[] = [];
+  let segmentStart = start;
+  let index = start;
+  let quote: string | null = null;
+
+  const processSegment = (segment: string, offset: number) => {
+    const trimmed = segment.trim();
+    if (!trimmed) return;
+    const colon = trimmed.indexOf(':');
+    if (colon < 0) {
+      kept.push(trimmed);
+      return;
+    }
+    const rawProperty = trimmed.slice(0, colon);
+    const property = rawProperty.trim();
+    const leading = segment.indexOf(trimmed) + trimmed.indexOf(property);
+    if (isContainmentProperty(property)) {
+      findings.push({
+        code: 'sanitize_css_property',
+        message: `"${decodeCssEscapes(property)}" declarations are removed from card CSS`,
+        offset: offset + Math.max(0, leading)
+      });
+      return;
+    }
+    kept.push(trimmed);
+  };
+
+  while (index < end) {
+    const char = source[index]!;
+    if (quote) {
+      if (char === '\\') {
+        index += 2;
+        continue;
+      }
+      if (char === quote) quote = null;
+      index += 1;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      index += 1;
+      continue;
+    }
+    if (char === ';') {
+      processSegment(source.slice(segmentStart, index), segmentStart);
+      segmentStart = index + 1;
+      index += 1;
+      continue;
+    }
+    index += 1;
+  }
+  processSegment(source.slice(segmentStart, end), segmentStart);
+
+  return kept.map((declaration) => `${declaration};`).join('\n');
+}
+
+function findMatchingBrace(css: string, open: number, end: number): number {
   let depth = 1;
   let index = open + 1;
   let quote: string | null = null;
 
-  while (index < css.length) {
-    const char = css[index];
+  while (index < end) {
+    const char = css[index]!;
 
     if (quote) {
       if (char === '\\') {
@@ -208,5 +430,5 @@ function findMatchingBrace(css: string, open: number): number {
     index += 1;
   }
 
-  return css.length;
+  return end;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOST_CONTAINMENT_CSS, sanitizeCss } from './css.js';
+import { HOST_CONTAINMENT_CSS, sanitizeCss, sanitizeCssWithFindings } from './css.js';
 
 const MEDIA = `/media/${'a'.repeat(64)}`;
 
@@ -64,14 +64,84 @@ describe('CSS sanitization', () => {
     expect(output).toContain('.b');
   });
 
-  it('always appends host containment last', () => {
-    const output = sanitizeCss(':host { contain: none; } .card { color: red; }');
+  it('removes :host, :host-context and ::slotted selectors before appending containment', () => {
+    const output = sanitizeCss(
+      ':host { contain: none !important; overflow: visible !important; }' +
+        ':host(.card-host) { contain: none !important; overflow: visible !important; }' +
+        ':host-context(body) { contain: none !important; }' +
+        '::slotted(*) { color: red; }' +
+        '.card { color: blue; }'
+    );
     expect(output).toContain('contain: layout paint !important');
     expect(output).toContain('overflow: hidden !important');
     expect(output.endsWith(HOST_CONTAINMENT_CSS)).toBe(true);
-    expect(output.indexOf(':host { contain: none; }')).toBeLessThan(
-      output.indexOf(HOST_CONTAINMENT_CSS)
+    expect(output).toContain('.card');
+    expect(output).not.toContain('contain: none');
+    expect(output).not.toContain('overflow: visible');
+    expect(output).not.toContain('::slotted');
+    expect(output).not.toContain(':host(.card-host)');
+  });
+
+  it('removes containment, container and overflow declarations but keeps safe ones', () => {
+    const { css, findings } = sanitizeCssWithFindings(
+      '.card { color: red; contain: none; container-type: inline-size; overflow-x: auto; overflow-wrap: anywhere; }'
     );
+    const userCss = css.slice(0, css.lastIndexOf(HOST_CONTAINMENT_CSS));
+    expect(userCss).toContain('color: red');
+    expect(userCss).toContain('overflow-wrap: anywhere');
+    expect(userCss).not.toContain('contain: none');
+    expect(userCss).not.toContain('container-type');
+    expect(userCss).not.toContain('overflow-x');
+    expect(findings.map((finding) => finding.code)).toEqual(
+      expect.arrayContaining(['sanitize_css_property'])
+    );
+  });
+
+  it('removes escaped :host selectors and escaped containment properties', () => {
+    const output = sanitizeCss(
+      ':h\\6fst(.card-host) { contain: none !important; }' +
+        '.card { c\\6fntain: none; overflow: hidden; color: blue; }'
+    );
+    const userCss = output.slice(0, output.lastIndexOf(HOST_CONTAINMENT_CSS));
+    expect(userCss).not.toContain('card-host');
+    expect(userCss).not.toContain('contain: none');
+    expect(userCss).not.toContain('overflow: hidden');
+    expect(userCss).toContain('color: blue');
+  });
+
+  it('removes @layer rules so cascade layers cannot undo containment', () => {
+    const output = sanitizeCss(
+      '@layer evil { :host(.card-host) { contain: none !important; } .card { color: red; } }' +
+        '.card { color: blue; }'
+    );
+    expect(output).not.toContain('@layer');
+    expect(output).not.toContain('evil');
+    expect(output).not.toContain('color: red');
+    expect(output).toContain('color: blue');
+
+    const escaped = sanitizeCss('@l\\61yer evil { .card { color: red; } } .card { color: blue; }');
+    expect(escaped).not.toContain('@l');
+    expect(escaped).not.toContain('color: red');
+    expect(escaped).toContain('color: blue');
+  });
+
+  it('reports removed selectors, declarations and at-rules with source lines', () => {
+    const css =
+      ':host(.card-host) { contain: none !important; }\n' +
+      '/* :host { contain: none; } @import url(x); */\n' +
+      '@layer evil { .x { color: red; } }\n' +
+      '.card { overflow: visible; color: blue; }';
+    const result = sanitizeCssWithFindings(css);
+    expect(result.findings.map((finding) => finding.code)).toEqual([
+      'sanitize_css_selector',
+      'sanitize_css_directive',
+      'sanitize_css_property'
+    ]);
+    expect(result.findings.map((finding) => finding.offset)).toEqual([
+      css.indexOf(':host'),
+      css.indexOf('@layer'),
+      css.indexOf('overflow')
+    ]);
   });
 
   it('returns containment even when the user CSS is empty or fully removed', () => {

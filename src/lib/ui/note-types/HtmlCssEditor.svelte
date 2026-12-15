@@ -13,6 +13,7 @@
     analyzeTemplateCode,
     insertFieldReference,
     insertTextAtSelection,
+    lineStartOffset,
     starterTemplate,
     type TemplateCodeIssue,
     type TemplateCodeSection
@@ -341,18 +342,6 @@
     const nextCss: string | undefined = starter ? starter.css : code.css;
     if (nextCss !== undefined) css = nextCss;
     emitChange();
-  }
-
-  function lineStartOffset(text: string, line: number): number {
-    if (line <= 1) return 0;
-    let currentLine = 1;
-    for (let index = 0; index < text.length; index += 1) {
-      if (text[index] === '\n') {
-        currentLine += 1;
-        if (currentLine === line) return index + 1;
-      }
-    }
-    return text.length;
   }
 
   function jumpToIssue(issue: TemplateCodeIssue): void {

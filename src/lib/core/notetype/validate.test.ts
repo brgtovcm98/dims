@@ -3,6 +3,8 @@ import type { NoteTypeDefinition, NoteTypeField } from '../../shared/types.js';
 import {
   NOTE_TYPE_CSS_MAX_BYTES,
   TEMPLATE_FACE_MAX_BYTES,
+  cssSanitizeWarnings,
+  htmlSanitizeWarnings,
   toStoredNoteTypeDefinition,
   validateNoteTypeDefinition
 } from './validate.js';
@@ -366,6 +368,61 @@ describe('validateNoteTypeDefinition — sanitizing warnings', () => {
       })
     );
     expect(result.warnings).toEqual([]);
+  });
+});
+
+describe('sanitizing warnings — shared allow-list and CSS comments', () => {
+  it('warns about unquoted src, disallowed tags and disallowed attributes', () => {
+    const warnings = htmlSanitizeWarnings(
+      '<img src=https://evil.test/a.png alt="ok">\n' +
+        '<marquee>hi</marquee>\n' +
+        '<svg></svg>\n' +
+        '<video></video>\n' +
+        '<div id="x" target="_blank" aria-label="ok" data-foo="bar">{{f:f1}}</div>'
+    );
+    expect(warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'sanitize_url', line: 1 }),
+        expect.objectContaining({ code: 'sanitize_tag', line: 2 }),
+        expect.objectContaining({ code: 'sanitize_tag', line: 3 }),
+        expect.objectContaining({ code: 'sanitize_tag', line: 4 }),
+        expect.objectContaining({ code: 'sanitize_attribute', line: 5 })
+      ])
+    );
+    const line5 = warnings
+      .filter((issue) => issue.line === 5)
+      .map((issue) => issue.message)
+      .join(' ');
+    expect(line5).toContain('"id"');
+    expect(line5).toContain('"target"');
+    expect(line5).toContain('"data-foo"');
+    expect(line5).not.toContain('aria-label');
+  });
+
+  it('does not warn about @import or url() inside CSS comments', () => {
+    expect(
+      cssSanitizeWarnings(
+        '/* @import url(https://evil.test/a.css);\n' +
+          ' * background: url(https://evil.test/x.png);\n' +
+          ' */\n' +
+          '.card { color: red; }'
+      )
+    ).toEqual([]);
+  });
+
+  it('warns about removed :host selectors, containment declarations and @layer rules', () => {
+    const warnings = cssSanitizeWarnings(
+      ':host(.card-host) { contain: none !important; }\n' +
+        '@layer evil { .x { color: red; } }\n' +
+        '.card { overflow: visible; color: blue; }'
+    );
+    expect(warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'sanitize_css_selector', line: 1 }),
+        expect.objectContaining({ code: 'sanitize_css_directive', line: 2 }),
+        expect.objectContaining({ code: 'sanitize_css_property', line: 3 })
+      ])
+    );
   });
 });
 
