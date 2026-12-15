@@ -11,6 +11,7 @@
     cancelLabel = '취소',
     tone = 'primary',
     busy = false,
+    confirmDisabled = false,
     dismissible = true,
     onconfirm,
     oncancel,
@@ -23,6 +24,7 @@
     cancelLabel?: string;
     tone?: 'primary' | 'danger';
     busy?: boolean;
+    confirmDisabled?: boolean;
     dismissible?: boolean;
     onconfirm: () => void | Promise<void>;
     oncancel: () => void;
@@ -90,6 +92,7 @@
           variant={tone === 'danger' ? 'danger' : 'primary'}
           onclick={() => void onconfirm()}
           loading={busy}
+          disabled={confirmDisabled}
           ariaLabel={confirmLabel}
         >
           {confirmLabel}

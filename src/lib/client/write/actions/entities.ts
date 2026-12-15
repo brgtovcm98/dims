@@ -5,6 +5,7 @@ import {
   validateNoteTypeDefinition
 } from '../../../core/notetype/index.js';
 import { normalizeGroupName } from '../../../core/text/normalize.js';
+import { normalizeSettingsValues } from '../../../shared/settings.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import { defaultSettingsRow } from '../../db/mappers.js';
 import type { DeckRow, NoteTypeRow, NoteTypeVersionRow, SettingsRow } from '../../db/tables.js';
@@ -32,13 +33,16 @@ export async function upsertSettingsLocally(
   now = store.now()
 ): Promise<SettingsRow> {
   const existing = (await store.db.settings.get('singleton')) ?? defaultSettingsRow(now);
-  const row: SettingsRow = {
+  const candidate: SettingsRow = {
     ...existing,
     ...patch,
     id: 'singleton',
     created_at: existing.created_at,
     updated_at: now
   };
+  // Normalize legacy rows before building the outbox payload so P07 saves and
+  // sidebar/theme writes both pass the unchanged server schema (C 2절).
+  const { row } = normalizeSettingsValues(candidate);
 
   await store.write(['settings'], async (write) => {
     await write.put('settings', row);

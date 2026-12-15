@@ -12,6 +12,7 @@ import {
   type SyncRunResult,
   type SyncStatus
 } from '#lib/client/index.js';
+import { settingsNeedsNormalization } from '#lib/shared/settings.js';
 import { getRuntime } from '../runtime.js';
 import { app } from '../state/app.svelte.js';
 import {
@@ -28,11 +29,17 @@ export interface FailedMediaItem {
   error: string;
 }
 
+export type ResetDeviceResult =
+  | { status: 'reset'; sync: SyncRunResult }
+  | { status: 'offline' }
+  | { status: 'pending_changed'; pendingChanges: number; pendingMedia: number };
+
 export class SettingsState {
   loading = $state(true);
   loadedAt = $state(0);
   error = $state('');
   row = $state<SettingsRow | null>(null);
+  legacyValuesAdjusted = $state(false);
 
   deviceId = $state('');
   deviceName = $state(
@@ -93,6 +100,7 @@ export class SettingsState {
         db.sync_state.get('singleton')
       ]);
       this.row = row ?? null;
+      this.legacyValuesAdjusted = row ? settingsNeedsNormalization(row) : false;
       this.pendingChanges = pending;
       this.pendingMedia = mediaRows.filter((item) => item.uploaded === 0).length;
       this.mediaCacheBytes = mediaRows.reduce((total, item) => total + item.size, 0);
@@ -180,14 +188,35 @@ export class SettingsState {
     return result;
   }
 
-  async resetDevice(): Promise<SyncRunResult> {
+  async resetDevice(expectedPending?: {
+    changes: number;
+    media: number;
+  }): Promise<ResetDeviceResult> {
+    if (!app.online) {
+      await this.refreshPending();
+      return { status: 'offline' };
+    }
+    const pending = await this.refreshPending();
+    if (!app.online) return { status: 'offline' };
+    if (
+      expectedPending &&
+      (pending.changes !== expectedPending.changes || pending.media !== expectedPending.media)
+    ) {
+      return {
+        status: 'pending_changed',
+        pendingChanges: pending.changes,
+        pendingMedia: pending.media
+      };
+    }
+    if (!app.online) return { status: 'offline' };
+
     const runtime = getRuntime();
     await discardPendingForNewDevice(runtime.db);
     runtime.engine.resume();
     const result = await runtime.engine.request('startup', { counts: true });
     await this.reload();
     void this.refreshStorage();
-    return result;
+    return { status: 'reset', sync: result };
   }
 
   clearDevicesOffline(): void {
