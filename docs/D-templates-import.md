@@ -90,7 +90,7 @@
 4. 미디어 주소 해석(오프라인 대응): 정제된 HTML의 `/media/<sha256>` 참조에 대해, 기기의 `media_cache`에 Blob이 있으면 `URL.createObjectURL(blob)`로 바꿔 오프라인에서도 즉시 표시한다(컴포넌트 언마운트 시 `revokeObjectURL` 호출). 캐시에 없으면 온라인 상태에서 `/media/<sha256>`(세션 쿠키 자동 포함)을 불러와 표시하고 백그라운드로 `media_cache`에 저장한다. 오프라인이고 캐시에도 없으면 "미디어 없음" 자리 표시를 보여 준다.
 
 5. HTML 방식의 CSS: `core/render`가 아래 규칙으로 정제한 뒤, `CardView`가 카드의 Shadow DOM에 `adoptedStyleSheets`로 붙인다.
-   - 제거: `@import`, `@namespace`, `@font-face`, `/media/<sha256>`이 아닌 `url()`, `expression(`, `behavior`, `-moz-binding`, `javascript:`가 들어간 규칙.
+   - 제거: `@import`, `@namespace`, `@font-face`, `/media/<sha256>`이 아닌 `url()`(CSS 이스케이프로 감춘 함수 이름 포함), `image-set()`·`image()`·`cross-fade()`·`src()`(접두사 포함, 문자열 주소로 외부를 불러올 수 있어 `/media` 참조도 함께 제거한다. 배경 이미지는 `url(/media/<sha256>)`로 쓴다), `expression(`, `behavior`, `-moz-binding`, `javascript:`가 들어간 규칙.
    - 카드 바깥 상자(`:host`)에 `contain: layout paint`와 `overflow: hidden`을 걸어 `position: fixed`나 큰 음수 여백으로 학습 버튼을 가리지 못하게 한다.
    - 카드 뿌리 요소는 `<div class="card front">` 또는 `<div class="card back">`이다. 앱 테마 변수(`--dims-*`)는 Shadow DOM 안으로 이어지므로 다크 모드는 이 변수로만 맞춘다. 사용자 CSS의 `:host`·`:host(...)`·`:host-context`·`::slotted` 선택자 규칙, `contain`·`container*`와 `overflow`·`overflow-x`·`overflow-y`·`overflow-block`·`overflow-inline`·`overflow-clip-margin` 선언(줄바꿈용 `overflow-wrap`은 허용), `@layer`와 중첩 규칙은 격리를 뒤집을 수 있어 제거하고 편집기에서 경고로 보여 준다. 정제 허용 목록은 `aria-*` 속성을 포함한다.
 
