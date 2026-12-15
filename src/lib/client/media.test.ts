@@ -57,6 +57,45 @@ describe('media cache', () => {
     expect(await db.media_cache.count()).toBe(1);
   });
 
+  it('reuses already uploaded media without turning it back into a pending upload', async () => {
+    const blob = new Blob(['uploaded-bytes'], { type: 'image/png' });
+    const first = await attachMedia(store, { blob, mime: 'image/png', now: NOW });
+    await db.media_cache.put({
+      ...(await db.media_cache.get(first.sha256))!,
+      uploaded: 1,
+      last_used_at: NOW
+    });
+
+    const again = await attachMedia(store, { blob, mime: 'image/png', now: NOW + 50 });
+    const row = await db.media_cache.get(first.sha256);
+    expect(again).toMatchObject({
+      sha256: first.sha256,
+      alreadyCached: true
+    });
+    expect(row?.uploaded).toBe(1);
+    expect(await db.media_cache.where('uploaded').equals(0).count()).toBe(0);
+  });
+
+  it('still enforces the 200MB pending limit for a new attachment', async () => {
+    await db.media_cache.put({
+      sha256: 'e'.repeat(64),
+      mime: 'image/png',
+      size: 200 * 1024 * 1024,
+      blob: new Blob(['big']),
+      uploaded: 0,
+      upload_error: null,
+      last_used_at: NOW
+    });
+
+    await expect(
+      attachMedia(store, {
+        blob: new Blob(['new'], { type: 'image/png' }),
+        mime: 'image/png',
+        now: NOW + 1
+      })
+    ).rejects.toThrow('200MB');
+  });
+
   it('marks used time and evicts least-recently-used downloads only', async () => {
     const blob = new Blob(['x']);
     await db.media_cache.bulkPut([
