@@ -199,6 +199,11 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 
 ## 8. 화면별 구현 메모
 
+### 오류·공통 상태 (P08, C3·C4·C7·C9)
+- `+error.svelte`와 `OnlineRequired.svelte`는 같은 카드 스타일(폭 480px, `--dims-line` 테두리, `--dims-radius-lg`, 왼쪽 정렬)과 `StatusPill` 칩을 쓴다. 404는 neutral 칩과 요청 경로, 500은 danger 칩·도움말 한 줄, C7은 warning 칩·하단 도움말을 둔다. C7 모바일은 상단 오프라인 띠(`app.status.pending`, `formatSyncAge(lastSyncedAt, now)`)와 전폭 세로 버튼을 쓴다.
+- `AlertBanner`에 `inline`·`icon` 옵션을 추가해 상단 한 줄 배너에 재사용한다. 기본 스택형 모양은 다른 화면에서 그대로 쓴다. C3는 경고 톤·시계 아이콘·`동기화 상태` 링크(`/settings?tab=devices`), C9는 중립 톤·알림 아이콘·`학습 설정` 링크(`/settings?tab=general`)다. C9는 홈 경로에서만 `homeState.limitWarning`을 읽어 C3와 같은 `.global-banner` 묶음에 8px 간격으로 쌓는다.
+- `UpgradeRequiredModal`은 화면 위 어두운 덮개와 480px 모달로 칩·제목·안내문·보존 데이터 요약·전폭 버튼을 그린다. 요약 문자열은 `ui/states.ts`의 `preservedDataSummary(pendingChanges, pendingMedia)`가 만들고 값은 `app.status.pending`·`mediaPending`(로컬 아웃박스·`media_cache`에서 센 실제 수)이다. 버튼은 새로고침만 하고 로컬 데이터를 지우지 않는다(F 4절).
+
 ### 학습 (P03) — `StudySession`
 - 진입 시 `requestSync('study')`를 기다리지 않고 로컬 큐로 시작한다.
 - 큐 계산: 대상 덱(또는 그룹의 덱 목록)의 카드를 `[deck_id+suspended+state+due_at]` 인덱스로 거른 뒤 `core/queue.build`에 넣는다. 홈의 활성 덱 8개 이상 일괄 요약은 표 1회 스캔 예외다(I 3절). 입력은 카드 ID 오름차순으로 고정한다. 오늘 로그 요약은 `review_log`의 `review_time ≥ dayStart`로 센다.
@@ -250,14 +255,14 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 | 요소 | 구현 |
 |---|---|
 | C1 `StatusBar` | 동기화 엔진 상태, 아웃박스 건수, `media_cache`의 `uploaded=false` 수, 마지막 동기화 시각. 클릭하면 `requestSync('manual')`, `auth_required`·`device_revoked`면 `/login?next=현재 주소`, `device_changed`면 `D12` |
-| C2 업데이트 배너 | 서비스 워커 `waiting` 상태 감지(11절). 아웃박스가 비어 있지 않으면 "먼저 동기화" 문구 추가 |
-| C3 시계 오차 | `sync_state.clock_offset_ms` 절댓값 > 5분 |
-| C4 업데이트 필요 | 엔진 `upgrade_required`일 때 레이아웃 최상단에 전체 화면으로 |
+| C2 업데이트 배너 | 서비스 워커 `waiting` 상태 감지(11절, M6). 아웃박스가 비어 있지 않으면 "먼저 동기화" 문구 추가 |
+| C3 시계 오차 | `sync_state.clock_offset_ms` 절댓값 > 5분. 레이아웃 상단 `AlertBanner inline`(경고 톤, 시계 아이콘)으로 표시하고 우측 `동기화 상태` 링크는 `/settings?tab=devices`로 보낸다 |
+| C4 업데이트 필요 | 엔진 `upgrade_required`일 때 레이아웃이 `UpgradeRequiredModal`을 띄운다. 보존 데이터 요약의 미전송 변경·미디어 수는 엔진이 `refreshPending()`에서 읽은 `app.status.pending`·`mediaPending`(아웃박스·`media_cache uploaded=0`의 실제 값)을 쓴다. 버튼은 `window.location.reload()`만 호출하며 로컬 사본·아웃박스를 지우지 않는다(F 4절) |
 | C5 `Toast` | 큐 하나, 4초. 거머리 토스트는 "편집" 동작 버튼 포함 |
 | C6 탐색 메뉴 | 10절 기기 판정으로 사이드바 또는 아래쪽 탭 |
-| C7 온라인 필요 | `(online)` 레이아웃과 오류 페이지 |
-| C8 백업 경고 | `sync_state.last_backup_at`이 36시간보다 오래됨 |
-| C9 신규 멈춤 | 홈 계산 결과 |
+| C7 온라인 필요 | `(online)` 레이아웃과 오류 페이지. `OnlineRequired`가 오류 카드와 같은 칩·제목·안내·버튼·하단 도움말을 그리고, 모바일 폭에서는 `app.status.pending`·`lastSyncedAt`으로 상단 오프라인 띠와 전폭 세로 버튼을 표시한다. `연결 다시 확인`은 `recheckOnline()`으로 온라인이면 새로고침, 아니면 상태만 갱신한다 |
+| C8 백업 경고 | `sync_state.last_backup_at`이 36시간보다 오래됨(M6) |
+| C9 신규 멈춤 | 홈 계산 결과(`homeState.limitWarning`). 레이아웃이 홈 경로에서 `AlertBanner inline`(중립 톤, 알림 아이콘)으로 C3 배너와 같은 묶음에 표시하고 우측 `학습 설정` 링크는 `/settings?tab=general`로 보낸다 |
 
 ## 10. 스타일·테마
 
@@ -270,7 +275,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 | `--dims-canvas`, `--dims-paper`, `--dims-soft`, `--dims-tint`, `--dims-active`, `--dims-border`, `--dims-line`, `--dims-border-danger`, `--dims-border-strong`, `--dims-focus` | 배경·테두리·포커스 |
 | `--dims-surface-warning`, `--dims-surface-success`, `--dims-surface-alert`, `--dims-on-primary` | 상태 배경·주요 버튼 글자 |
 | `--dims-space-1`~`--dims-space-5`(8px 기반 5단) | 간격 |
-| `--dims-radius`, `--dims-radius-sm`, `--dims-button-h`, `--dims-field-h`·`filter`·`compact`, `--dims-rating-w`·`h`, `--dims-sidebar-w`, `--dims-icon`, `--dims-focus-ring`·`offset`, `--dims-font`, `--dims-font-mono` | 모양·규격 |
+| `--dims-radius`, `--dims-radius-sm`, `--dims-radius-lg`, `--dims-button-h`, `--dims-field-h`·`filter`·`compact`, `--dims-rating-w`·`h`, `--dims-sidebar-w`, `--dims-icon`, `--dims-focus-ring`·`offset`, `--dims-font`, `--dims-font-mono` | 모양·규격 |
 
 - `styles/tokens.css`에 `:root`(밝게)와 `:root[data-theme="dark"]`(어둡게) 두 벌을 둔다. 값은 Figma에서 내보내 손으로 고치지 않는다. 옮기는 방법은 M3 시작 때 정해 G 1절에 적는다.
 - 컴포넌트 CSS는 색·간격 값을 직접 쓰지 않고 이 변수만 쓴다. 정의되지 않은 변수 이름이나 `var(--x, #hex)` 같은 하드코딩 폴백을 쓰지 않는다(폴백이 렌더되면 다크 테마와 Figma 값이 어긋난다).
