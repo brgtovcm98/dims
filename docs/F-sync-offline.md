@@ -141,8 +141,9 @@
 - 설정 화면의 다른 기기 목록(온라인 시 `GET /api/v1/devices` 호출)에서 잃어버린 기기를 폐기(`POST /api/v1/devices/:id/revoke`)할 수 있다.
 
 ## 7. 플랫폼 제약
-- iPhone: 홈 화면에 추가해야 PWA로 동작하고, 저장소가 더 안정적으로 유지된다. 오래 쓰지 않으면 저장소가 지워질 수 있으므로 서버가 원본이라는 점이 중요하다. 설치 후 `navigator.storage.persist()`를 요청한다.
-- Android·PC Chrome: 설치 프롬프트 제공. 지속 저장소 요청.
+- iPhone: 홈 화면에 추가해야 PWA로 동작하고, 저장소가 더 안정적으로 유지된다. 오래 쓰지 않으면 저장소가 지워질 수 있으므로 서버가 원본이라는 점이 중요하다. 설치 후 `navigator.storage.persist()`를 요청한다. iPhone/iPad에는 공유 → 홈 화면에 추가 안내를 보여 준다.
+- Android·PC Chrome: 설치 프롬프트 제공(`beforeinstallprompt`). 지속 저장소 요청.
+- `navigator.storage.persist()`를 지원하지 않는 환경에서는 요청·결과 표시를 조용히 생략한다. 지원 환경에서는 앱 설치 직후·홈 화면 앱 시작 때 한 번 요청하고, 설정 기기·동기화에서 현재 상태·요청 버튼·결과를 보여 준다.
 - PWA와 `crypto.subtle`(미디어 `sha256`, 카드 UUIDv5 계산), 지속 저장 요청은 HTTPS(또는 `localhost`)에서만 동작한다. 공개 전(M2~M5)에는 Tailscale Serve 같은 사설 HTTPS 주소로, 공개 뒤에는 Cloudflare Tunnel로 접속한다(A 문서 5절, G 문서).
 
 ## 8. 테스트 (M2 완료 기준)

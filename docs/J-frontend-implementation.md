@@ -280,6 +280,8 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 - 연결 안내는 `window.location.origin` 기준 MCP 주소·헤더 예시·Claude Code 명령을 보여 주고 복사 버튼을 둔다. 토큰 자리는 `<토큰>`·`<발급한 토큰>` 플레이스홀더이고 실제 토큰을 URL·로그·저장소에 넣지 않는다.
 - 토큰 발급 결과(D03)의 원문은 대화상자 컴포넌트의 지역 상태에만 두고, 닫을 때 지운다. 저장소나 로그에 남기지 않는다. 대화상자는 이름·범위 입력 단계와 원문 표시 단계로 나뉘고, 다시 열면 항상 입력 단계부터 시작한다.
 - 활동 기록은 시각·주체(UI, MCP·토큰 이름, 동기화)·동작·요약 표로 보여 준다. 주체·동작 필터를 바꾸면 커서를 비우고 첫 페이지를 다시 읽으며, "더 보기"는 이전 `next_cursor`로 다음 페이지를 이어 붙인다.
+- 데이터·백업(`?tab=data`, `DataBackupSection`)은 온라인일 때만 `GET /api/v1/ops/status`를 불러 마지막 백업 시각·크기, 마지막 백업 시도·실패 시각, 마지막 정리·실패 시각, DB·미디어·백업 용량을 표시하고 36시간 초과·백업 기록 없음은 경고 배너로 알린다. 전체 JSON 내보내기는 `GET /api/v1/export` 다운로드 링크, 서버 복구 절차는 안내문으로 보여 준다. 오프라인이면 API를 부르지 않고 "인터넷 연결 시 표시" 안내와 CSV/TSV 임포트 안내를 보여 준다. 모든 표시는 읽기 전용이며 서버 쓰기 API를 두지 않는다.
+- 기기·동기화의 앱 설치 안내(D09) 카드는 iPhone/iPad에 "공유 → 홈 화면에 추가" 안내를, 그 밖의 기기에 `beforeinstallprompt`를 붙잡아 둔 설치 버튼(프롬프트를 제공하지 않으면 브라우저 설치 안내)을 표시한다. 이미 홈 화면 앱으로 실행 중이면 실행 중임을 보여 준다. `navigator.storage.persist()`가 지원되면 현재 지속 저장 상태와 요청 버튼·요청 결과를 표시하고, 앱 설치 직후·홈 화면 앱 실행 시작 때 한 번 요청한다. 지원하지 않는 환경에서는 버튼과 결과 표시를 조용히 생략한다.
 - 로그아웃: 미전송 변경·미디어가 있으면 D05 → 온라인이면 `POST /api/v1/auth/logout` → IndexedDB 데이터베이스 삭제 → `/login`.
 
 ### 임포트 (P06)
@@ -290,14 +292,14 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 
 | 요소 | 구현 |
 |---|---|
-| C1 `StatusBar` | 동기화 엔진 상태, 아웃박스 건수, `media_cache`의 `uploaded=false` 수, 마지막 동기화 시각. `device_changed`는 경고 톤, `upgrade_required`는 위험 톤으로 표시한다. 클릭하면 `manual` 동기화 요청, `auth_required`·`device_revoked`면 `/login?next=현재 주소`, `device_changed`면 닫힌 D12 재열기, `upgrade_required`면 C4 업데이트 안내 모달 표시 |
-| C2 업데이트 배너 | 서비스 워커 `waiting` 상태 감지(11절, M6). 아웃박스가 비어 있지 않으면 "먼저 동기화" 문구 추가 |
+| C1 `StatusBar` | 동기화 엔진 상태, 아웃박스 건수, `media_cache`의 `uploaded=false` 수, 마지막 동기화 시각. `device_changed`는 경고 톤, `upgrade_required`는 위험 톤으로 표시한다. 클릭하면 `manual` 동기화 요청, `auth_required`·`device_revoked`면 `/login?next=현재 주소`, `device_changed`면 닫힌 D12 재열기, `upgrade_required`면 C4 업데이트 안내 모달 표시. 홈 화면 앱으로 실행 중이 아니면 설정 기기·동기화의 설치 안내(D09)로 가는 `설치 안내` 링크를 함께 표시한다 |
+| C2 업데이트 배너 | 서비스 워커 `waiting` 상태 감지(11절, M6). 레이아웃 상단 배너 묶음에 `AlertBanner inline`(중립 톤)으로 제목 "새 버전이 있습니다", 버튼 "새로고침하여 업데이트"를 표시한다. 아웃박스·미디어 미전송이 있으면 "미전송 변경이 있습니다. 먼저 동기화하세요." 문구를 함께 표시하되 적용 버튼은 막지 않는다 |
 | C3 시계 오차 | `sync_state.clock_offset_ms` 절댓값 > 5분. 레이아웃 상단 `AlertBanner inline`(경고 톤, 시계 아이콘)으로 표시하고 우측 `동기화 상태` 링크는 `/settings?tab=devices`로 보낸다 |
 | C4 업데이트 필요 | 엔진 `upgrade_required`일 때 레이아웃이 `UpgradeRequiredModal`을 띄운다. 보존 데이터 요약의 미전송 변경·미디어 수는 엔진이 `refreshPending()`에서 읽은 `app.status.pending`·`mediaPending`(아웃박스·`media_cache uploaded=0`의 실제 값)을 쓴다. 버튼은 `window.location.reload()`만 호출하며 로컬 사본·아웃박스를 지우지 않는다(F 4절) |
 | C5 `Toast` | 큐 하나, 4초: 현재 표시 1개와 대기열로 처리하고, 같은 문구가 반복되면 중복으로 쌓지 않고 현재 토스트를 갱신한다. 거머리 토스트는 "편집" 동작 버튼 포함 |
 | C6 탐색 메뉴 | 10절 기기 판정으로 사이드바 또는 아래쪽 탭 |
 | C7 온라인 필요 | `(online)` 레이아웃과 오류 페이지. `OnlineRequired`가 오류 카드와 같은 칩·제목·안내·버튼·하단 도움말을 그리고, 모바일 폭에서는 `app.status.pending`·`lastSyncedAt`으로 상단 오프라인 띠와 전폭 세로 버튼을 표시한다. `연결 다시 확인`은 `recheckOnline()`으로 온라인이면 새로고침, 아니면 상태만 갱신한다 |
-| C8 백업 경고 | `sync_state.last_backup_at`이 36시간보다 오래됨(M6) |
+| C8 백업 경고 | `sync_state.last_backup_at`이 `null`이거나 `now - last_backup_at > 36시간`이고 온라인일 때 레이아웃 상단 배너 묶음에 `AlertBanner inline`(경고 톤, 알림 아이콘)으로 표시한다. 제목 "백업을 확인하세요", 문구는 기록 없음 "아직 백업 기록이 없습니다." 또는 오래됨 "마지막 백업이 36시간 넘게 지났습니다.", 우측 링크 `데이터·백업` → `/settings?tab=data`. 36시간 정각은 경고하지 않고 오프라인이면 표시하지 않는다. 판정은 `now`를 인자로 받는 순수 함수로 두고 1분마다 다시 계산한다 |
 | C9 신규 멈춤 | 홈 계산 결과(`homeState.limitWarning`). 레이아웃이 홈 경로에서 `AlertBanner inline`(중립 톤, 알림 아이콘)으로 C3 배너와 같은 묶음에 표시하고 우측 `학습 설정` 링크는 `/settings?tab=general`로 보낸다 |
 
 - 대화상자 공통 포커스: `components/ConfirmDialog.svelte`와 D05 경고 모달·`UpgradeRequiredModal`은 같은 공용 포커스 헬퍼를 쓴다. 열 때 초기 포커스, Tab/Shift+Tab 순환 가두기, Esc 처리(닫을 수 있는 창만), 닫거나 언마운트할 때 이전 포커스 복귀를 담당한다. `ConfirmDialog`는 `tone="danger"`일 때 취소 버튼(없으면 닫기 버튼)에 먼저 포커스를 두고, 일반 확인은 기존처럼 주 동작(확인) 버튼에 둔다. `notes/ConfirmDialog.svelte` 중복 구현은 두지 않는다.
@@ -339,15 +341,18 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 
 ## 11. 서비스 워커 (M6)
 
-- `src/service-worker/index.ts`는 `$app/manifest`의 빌드 산출물·정적 자산 목록과 `$app/env`의 `version`으로 캐시 이름을 정한다(F 2절, A 2절).
-- 설치: 산출물, 정적 자산(글꼴 포함), `(local)` 껍데기 HTML을 미리 캐시한다.
-- 요청 처리:
-  - 탐색 요청 중 `(local)` 주소 → 캐시한 껍데기 HTML(네트워크 우선 없이 캐시 우선). 오프라인에서도 열린다.
-  - `(online)` 주소·`/login` → 네트워크. 실패하면 `C7`을 그릴 껍데기를 돌려준다.
-  - `/api/*`, `/mcp` → 서비스 워커가 건드리지 않는다.
+- `src/service-worker/index.ts`는 `$app/manifest`의 빌드 산출물·정적 자산 목록과 `$app/env`의 `version`으로 캐시 이름을 정한다(F 2절, A 2절). 캐시 이름은 `dims-shell-<version>`이고 `src/service-worker/tsconfig.json`은 `$app/tsconfig/service-worker`를 확장한다. SvelteKit이 모듈 워커로 자동 등록한다.
+- 설치: `$app/manifest`의 `immutable` 빌드 산출물, `assets` 정적 자산(글꼴·아이콘·웹 매니페스트 포함), `(local)` 껍데기 HTML(`/` 응답)을 미리 캐시한다.
+- 요청 처리(GET만 처리하고 그 밖의 메서드는 그대로 둔다):
+  - 탐색 요청 중 `(local)` 주소(`/`, `/study/*`, `/notes/*`, `/note-types/*`, `/settings`) → 캐시한 껍데기 HTML(네트워크 우선 없이 캐시 우선). 오프라인에서도 열린다.
+  - `(online)` 주소(`/import`)·`/login` → 네트워크. 실패하면 같은 캐시 껍데기를 돌려주어 클라이언트가 `C7`을 그린다.
+  - `/api/*`, `/mcp` → 서비스 워커가 건드리지 않는다. 동기화 push·pull, 미디어 업로드·인증 요청은 캐시하지 않는다.
   - `/media/<sha256>` → 건드리지 않는다. 미디어 캐시는 IndexedDB `media_cache` 하나로 관리한다(F 2절). 두 곳에 두면 상한 정리가 어긋난다.
-- 갱신: 새 워커가 `waiting`이면 C2를 띄우고, 사용자가 누르면 `skipWaiting` 메시지 → `controllerchange`에서 새로고침. 자동으로 `skipWaiting`하지 않는다(학습 중 새로고침 방지).
+  - 그 밖의 정적 자산 요청은 캐시 우선, 없으면 네트워크로 받고 성공한 GET 응답만 같은 캐시에 저장한다.
+- 활성화(`activate`): 현재 `dims-shell-<version>`이 아닌 `dims-shell-*` 캐시를 지운다. `clients.claim()`이나 자동 `skipWaiting()`은 하지 않는다.
+- 갱신: 새 워커가 `waiting`이면 C2를 띄우고, 사용자가 누르면 `{ type: 'SKIP_WAITING' }` 메시지 → 워커가 `skipWaiting()` → `controllerchange`에서 한 번 새로고침. 자동으로 `skipWaiting`하지 않는다(학습 중 새로고침 방지).
 - 설치 안내(D09)와 지속 저장 요청(`navigator.storage.persist()`)은 설치 직후와 설정 기기 섹션에서 한다(F 7절).
+- 웹 매니페스트는 `static/manifest.webmanifest`, 아이콘은 `static/icons/`의 192·512 PNG와 maskable 192·512 PNG 정적 파일이다(생성 스크립트를 두지 않는다). 이름·짧은 이름은 `Dims`, `display: standalone`, `start_url`·`scope`는 `/`, 배경·테마 색은 토큰 값(밝게 `--dims-canvas`/`--dims-paper` 계열)을 쓴다. `app.html`에서 매니페스트를 연결하고 밝게·어둡게 `theme-color` 메타를 둔다.
 
 ## 12. 테스트 배치
 
