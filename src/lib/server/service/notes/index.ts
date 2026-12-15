@@ -20,8 +20,8 @@ import { isBuiltinNoteTypeId } from '../../../core/notetype/builtins.js';
 import { checksum, normalizeTag } from '../../../core/text/normalize.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
 import type { DbExecutor } from '../../db/client.js';
-import { card, deck, note, noteTag, noteTypeVersion } from '../../db/schema.js';
-import { nextServerSeq } from '../../db/seq.js';
+import { card, deck, note, noteTag, noteTypeVersion, serverSyncState } from '../../db/schema.js';
+import { SERVER_SYNC_STATE_ID, nextServerSeq } from '../../db/seq.js';
 import type { ServiceContext } from '../context.js';
 import { DomainError } from '../errors.js';
 
@@ -173,18 +173,26 @@ function noteFtsBody(fields: Record<string, string>): string {
     .join('\n');
 }
 
+function insertNoteFts(
+  tx: DbExecutor & RawExecutor,
+  noteId: string,
+  fields: Record<string, string>
+) {
+  tx.run(sql`INSERT INTO note_fts (note_id, body) VALUES (${noteId}, ${noteFtsBody(fields)})`);
+}
+
 function replaceNoteFts(
   tx: DbExecutor & RawExecutor,
   noteId: string,
   fields: Record<string, string>
 ) {
   tx.run(sql`DELETE FROM note_fts WHERE note_id = ${noteId}`);
-  tx.run(sql`INSERT INTO note_fts (note_id, body) VALUES (${noteId}, ${noteFtsBody(fields)})`);
+  insertNoteFts(tx, noteId, fields);
 }
 
 function cardInsertValues(
   ctx: ServiceContext,
-  tx: DbExecutor,
+  serverSeq: number,
   noteId: string,
   deckId: string,
   computed: ComputedCard
@@ -195,7 +203,7 @@ function cardInsertValues(
     updatedAt: ctx.now,
     deletedAt: null,
     deviceId: ctx.deviceId ?? null,
-    serverSeq: nextServerSeq(tx),
+    serverSeq,
     noteId,
     templateId: computed.templateId,
     cardOrd: computed.cardOrd,
@@ -217,11 +225,10 @@ function cardInsertValues(
 
 export interface PreparedNote {
   index: number;
-  input: AddNoteInput;
   id: string;
   deckId: string;
   notetype: string;
-  version: ResolvedVersion;
+  versionId: string;
   fields: Record<string, string>;
   status: NoteStatus;
   source: 'ui' | 'import' | 'mcp';
@@ -235,10 +242,59 @@ export interface PreparedNote {
   deviceId: string | null;
 }
 
+interface PrepareCaches {
+  versionCache: Map<string, ResolvedVersion | null>;
+  deckErrors: Map<string, DomainError | null>;
+}
+
+function requireActiveDeckCached(
+  db: DbExecutor,
+  deckId: string,
+  cache: PrepareCaches | undefined
+): void {
+  if (!cache) {
+    requireActiveDeck(db, deckId);
+    return;
+  }
+  if (cache.deckErrors.has(deckId)) {
+    const cached = cache.deckErrors.get(deckId);
+    if (cached) throw cached;
+    return;
+  }
+  try {
+    requireActiveDeck(db, deckId);
+    cache.deckErrors.set(deckId, null);
+  } catch (error) {
+    if (error instanceof DomainError) {
+      cache.deckErrors.set(deckId, error);
+    }
+    throw error;
+  }
+}
+
+function resolveVersionCached(
+  db: DbExecutor,
+  notetype: string,
+  versionId: string | undefined,
+  cache: PrepareCaches | undefined
+): ResolvedVersion | null {
+  if (!cache) {
+    return resolveVersion(db, notetype, versionId);
+  }
+  const key = `${notetype}\u0000${versionId ?? ''}`;
+  if (cache.versionCache.has(key)) {
+    return cache.versionCache.get(key) ?? null;
+  }
+  const resolved = resolveVersion(db, notetype, versionId);
+  cache.versionCache.set(key, resolved);
+  return resolved;
+}
+
 async function prepareNote(
   ctx: ServiceContext,
   input: AddNoteInput,
-  index: number
+  index: number,
+  caches?: PrepareCaches
 ): Promise<{ ok: true; prepared: PreparedNote } | { ok: false; error: NoteInputError }> {
   const fail = (message: string, details: unknown): { ok: false; error: NoteInputError } => ({
     ok: false,
@@ -266,7 +322,7 @@ async function prepareNote(
   }
 
   try {
-    requireActiveDeck(ctx.db, deckId);
+    requireActiveDeckCached(ctx.db, deckId, caches);
   } catch (error) {
     if (error instanceof DomainError) {
       return fail(error.message, error.details);
@@ -274,7 +330,7 @@ async function prepareNote(
     throw error;
   }
 
-  const version = resolveVersion(ctx.db, notetype, input.versionId);
+  const version = resolveVersionCached(ctx.db, notetype, input.versionId, caches);
   if (!version) {
     return fail(`unknown note type version for "${notetype}"`, {
       reason: 'unknown_version',
@@ -343,11 +399,10 @@ async function prepareNote(
     ok: true,
     prepared: {
       index,
-      input,
       id,
       deckId,
       notetype,
-      version,
+      versionId: version.row.id,
       fields,
       status,
       source,
@@ -375,8 +430,12 @@ export async function prepareAddNotes(
   const prepared: PreparedNote[] = [];
   const errors: NoteInputError[] = [];
 
+  const caches: PrepareCaches = {
+    versionCache: new Map(),
+    deckErrors: new Map()
+  };
   for (const [index, input] of inputs.entries()) {
-    const result = await prepareNote(ctx, input, index);
+    const result = await prepareNote(ctx, input, index, caches);
     if (result.ok) {
       prepared.push(result.prepared);
     } else {
@@ -396,6 +455,26 @@ export function insertPreparedNotes(
   ctx: ServiceContext,
   prepared: readonly PreparedNote[]
 ): void {
+  if (prepared.length === 0) {
+    return;
+  }
+
+  // Allocate the server_seq block in memory and persist the counter once at
+  // the end instead of re-reading/updating the singleton for every row/card/tag.
+  const state = tx
+    .select({ lastSeq: serverSyncState.lastSeq })
+    .from(serverSyncState)
+    .where(eq(serverSyncState.id, SERVER_SYNC_STATE_ID))
+    .get();
+  if (!state) {
+    throw new Error('server_sync_state is not initialized');
+  }
+  let lastSeq = state.lastSeq;
+  const nextSeq = () => {
+    lastSeq += 1;
+    return lastSeq;
+  };
+
   for (const item of prepared) {
     tx.insert(note)
       .values({
@@ -404,10 +483,10 @@ export function insertPreparedNotes(
         updatedAt: item.updatedAt,
         deletedAt: null,
         deviceId: item.deviceId,
-        serverSeq: nextServerSeq(tx),
+        serverSeq: nextSeq(),
         deckId: item.deckId,
         notetype: item.notetype,
-        versionId: item.version.row.id,
+        versionId: item.versionId,
         fields: item.fields,
         sortText: item.sortText,
         checksum: item.checksum,
@@ -419,7 +498,7 @@ export function insertPreparedNotes(
 
     for (const computed of item.cards) {
       tx.insert(card)
-        .values(cardInsertValues(ctx, tx, item.id, item.deckId, computed))
+        .values(cardInsertValues(ctx, nextSeq(), item.id, item.deckId, computed))
         .run();
     }
 
@@ -432,13 +511,20 @@ export function insertPreparedNotes(
           updatedAt: ctx.now,
           deletedAt: null,
           deviceId: item.deviceId,
-          serverSeq: nextServerSeq(tx)
+          serverSeq: nextSeq()
         })
         .run();
     }
 
-    replaceNoteFts(tx, item.id, item.fields);
+    // New notes never have an FTS row yet; deleting by UNINDEXED note_id
+    // scans the whole FTS5 table and made large imports quadratic.
+    insertNoteFts(tx, item.id, item.fields);
   }
+
+  tx.update(serverSyncState)
+    .set({ lastSeq })
+    .where(eq(serverSyncState.id, SERVER_SYNC_STATE_ID))
+    .run();
 }
 
 /**
@@ -618,7 +704,7 @@ export async function update(
       const item = computedById.get(id);
       if (!item) continue;
       tx.insert(card)
-        .values(cardInsertValues(ctx, tx, noteId, deckId, item))
+        .values(cardInsertValues(ctx, nextServerSeq(tx), noteId, deckId, item))
         .run();
     }
 

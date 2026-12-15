@@ -501,6 +501,7 @@ async function run(
     definition,
     noteIdForRow: () => uuidv7(ctx.now)
   });
+  document.rows.length = 0;
 
   const inputs: AddNoteInput[] = [];
 
@@ -528,6 +529,7 @@ async function run(
   });
 
   const { prepared, errors } = await prepareAddNotes(ctx, inputs);
+  inputs.length = 0;
   if (errors.length > 0) {
     throw invalidImport('Import rows failed note validation', {
       reason: 'note_validation',
