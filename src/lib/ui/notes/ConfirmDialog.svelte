@@ -40,7 +40,7 @@
     z-index: 55;
     display: grid;
     place-items: center;
-    padding: 16px;
+    padding: var(--dims-space-2);
     background: color-mix(in srgb, var(--dims-ink) 48%, transparent);
   }
 
@@ -52,29 +52,29 @@
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
     color: var(--dims-body);
-    padding: 24px;
+    padding: var(--dims-space-3);
     box-shadow: var(--dims-shadow-popover);
   }
 
   h2 {
-    margin: 0 0 8px;
+    margin: 0 0 var(--dims-space-1);
     font-size: 18px;
   }
 
   p {
-    margin: 0 0 24px;
+    margin: 0 0 var(--dims-space-3);
     line-height: 1.5;
   }
 
   .actions {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--dims-space-1);
   }
 
   button {
     min-height: 40px;
-    padding: 0 16px;
+    padding: 0 var(--dims-space-2);
     border: 1px solid transparent;
     border-radius: var(--dims-radius);
     font: inherit;

@@ -814,7 +814,7 @@
   }
 
   .tag {
-    padding: 2px 8px;
+    padding: 2px var(--dims-space-1);
     border-radius: 999px;
     background: var(--dims-soft);
     color: var(--dims-body);

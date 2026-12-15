@@ -1916,7 +1916,7 @@
     display: inline-flex;
     align-items: center;
     min-height: 20px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border-radius: 999px;
     background: var(--dims-surface-success);
     color: var(--dims-review);
@@ -1998,7 +1998,7 @@
   }
 
   .warning-summary {
-    margin-top: -8px;
+    margin-top: calc(var(--dims-space-1) * -1);
   }
 
   .preview-table {

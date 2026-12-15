@@ -105,12 +105,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--dims-space-2);
     width: max-content;
     max-width: calc(100vw - 32px);
     min-width: 0;
     min-height: 56px;
-    padding: 10px 16px;
+    padding: 10px var(--dims-space-2);
     border-radius: 12px;
     background: var(--dims-ink);
     color: var(--dims-on-primary);
@@ -195,7 +195,7 @@
 
   .bulk .more-button {
     min-width: 34px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
   }
 
   .more-pop {
@@ -237,7 +237,7 @@
       width: auto;
       max-width: none;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: var(--dims-space-1);
       padding: 10px 12px;
     }
 

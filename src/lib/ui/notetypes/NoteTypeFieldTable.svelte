@@ -306,7 +306,7 @@
     width: 100%;
     min-width: 0;
     min-height: var(--dims-field-compact-h);
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);
@@ -317,7 +317,7 @@
     width: 100%;
     min-width: 0;
     min-height: var(--dims-field-compact-h);
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);

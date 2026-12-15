@@ -707,7 +707,7 @@
   .template-select select {
     width: 100%;
     min-height: 42px;
-    padding: 0 32px 0 12px;
+    padding: 0 var(--dims-space-4) 0 12px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
@@ -851,7 +851,7 @@
   .menu-pop button {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     width: 100%;
     min-height: 38px;
     padding: 0 10px;
@@ -898,7 +898,7 @@
 
   .menu-name-field input {
     min-height: 34px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);
@@ -986,7 +986,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px var(--dims-space-2);
+    padding: var(--dims-space-1) var(--dims-space-2);
     border-top: 1px solid var(--dims-line);
   }
 
@@ -1021,7 +1021,7 @@
 
   .field-add-actions button {
     min-height: 28px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);
@@ -1104,7 +1104,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--dims-space-1);
     font-size: var(--dims-text-sm);
   }
 
@@ -1176,7 +1176,7 @@
 
   .status {
     margin: 0;
-    padding: 8px 10px;
+    padding: var(--dims-space-1) 10px;
     border-radius: var(--dims-radius-sm);
     background: var(--dims-surface-success);
     color: var(--dims-review);
@@ -1280,7 +1280,7 @@
 
     .block-row {
       min-height: 34px;
-      padding: 2px 2px 2px 8px;
+      padding: 2px 2px 2px var(--dims-space-1);
     }
 
     .block-main {

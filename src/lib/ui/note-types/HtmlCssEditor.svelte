@@ -683,7 +683,7 @@
     border: 0;
     border-bottom: 2px solid transparent;
     background: transparent;
-    padding: 8px 10px;
+    padding: var(--dims-space-1) 10px;
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-sm);
     font-weight: 600;
@@ -697,7 +697,7 @@
 
   .scope-note {
     margin: 0;
-    padding: 8px 10px;
+    padding: var(--dims-space-1) 10px;
     border-radius: var(--dims-radius-sm);
     background: var(--dims-surface-warning);
     color: var(--dims-learning);
@@ -730,7 +730,7 @@
     left: 0;
     z-index: 1;
     width: 44px;
-    padding: 12px 8px 12px 0;
+    padding: 12px var(--dims-space-1) 12px 0;
     background: var(--dims-soft);
     border-right: 1px solid var(--dims-border);
     color: var(--dims-ink-muted);
@@ -786,7 +786,7 @@
     align-items: center;
     gap: 5px;
     min-height: 30px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);
@@ -812,7 +812,7 @@
 
   .syntax-help {
     margin-top: var(--dims-space-1);
-    padding: 8px 10px;
+    padding: var(--dims-space-1) 10px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-soft);
@@ -827,7 +827,7 @@
   }
 
   .syntax-help ul {
-    margin: 8px 0;
+    margin: var(--dims-space-1) 0;
     padding-left: 18px;
     display: flex;
     flex-direction: column;
@@ -880,7 +880,7 @@
 
   .issues ul {
     list-style: none;
-    margin: 8px 0 0;
+    margin: var(--dims-space-1) 0 0;
     padding: 0;
     display: flex;
     flex-direction: column;

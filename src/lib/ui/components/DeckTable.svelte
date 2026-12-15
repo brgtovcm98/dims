@@ -193,7 +193,7 @@
   }
 
   .deck-table thead th:first-child {
-    padding-left: 24px;
+    padding-left: var(--dims-space-3);
     border-top-left-radius: var(--dims-radius);
   }
 
@@ -248,14 +248,14 @@
 
   .name-cell {
     padding-left: 20px !important;
-    padding-right: 8px !important;
+    padding-right: var(--dims-space-1) !important;
     overflow: hidden;
   }
 
   .group-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     max-width: 100%;
     min-height: 40px;
     padding: 0;
@@ -293,13 +293,13 @@
   .deck-link {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     max-width: 100%;
     min-height: 40px;
   }
 
   .deck-row.nested .deck-link {
-    padding-left: 24px;
+    padding-left: var(--dims-space-3);
   }
 
   .deck-icon {
@@ -344,14 +344,14 @@
   }
 
   .actions-cell {
-    padding: 0 8px 0 0 !important;
+    padding: 0 var(--dims-space-1) 0 0 !important;
   }
 
   .row-actions {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--dims-space-1);
     min-height: 40px;
   }
 
@@ -496,7 +496,7 @@
     }
 
     .deck-row.nested .deck-link {
-      padding-left: 32px;
+      padding-left: var(--dims-space-4);
     }
 
     .count-cell {

@@ -19,7 +19,7 @@
 
 <style>
   .missing {
-    padding: 32px;
+    padding: var(--dims-space-4);
     text-align: center;
   }
 </style>
