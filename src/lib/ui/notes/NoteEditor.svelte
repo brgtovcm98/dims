@@ -235,6 +235,7 @@
       }
     }
     if (previewTimer) clearTimeout(previewTimer);
+    previewSeq += 1;
     revokeFieldMediaUrls();
   });
 
@@ -564,27 +565,35 @@
     fieldMediaUrls = [];
   }
 
-  function cardLabel(input: { cardOrd: number; templateId: string | null }): string {
-    if (selectedTypeId === 'reversed') {
+  function cardLabel(
+    input: { cardOrd: number; templateId: string | null },
+    typeId = selectedTypeId,
+    def = definition
+  ): string {
+    if (typeId === 'reversed') {
       return input.cardOrd === 1 ? '뒤 → 앞' : '앞 → 뒤';
     }
-    if (selectedTypeId === 'cloze') return `빈칸 ${input.cardOrd}`;
-    if (selectedTypeId === 'type') return '입력형';
-    if (definition && input.templateId) {
-      const template = definition.templates.find((row) => row.id === input.templateId);
+    if (typeId === 'cloze') return `빈칸 ${input.cardOrd}`;
+    if (typeId === 'type') return '입력형';
+    if (def && input.templateId) {
+      const template = def.templates.find((row) => row.id === input.templateId);
       return template?.name ?? input.templateId;
     }
     return `카드 ${input.cardOrd + 1}`;
   }
 
-  function cardDirection(input: { cardOrd: number; templateId: string | null }): string {
-    if (selectedTypeId === 'reversed') {
+  function cardDirection(
+    input: { cardOrd: number; templateId: string | null },
+    typeId = selectedTypeId,
+    def = definition
+  ): string {
+    if (typeId === 'reversed') {
       return input.cardOrd === 1 ? '뒷면 → 앞면' : '앞면 → 뒷면';
     }
-    if (selectedTypeId === 'cloze') return `빈칸 c${input.cardOrd}`;
-    if (selectedTypeId === 'basic' || selectedTypeId === 'type') return '앞면 → 뒷면';
-    if (definition && input.templateId) {
-      const template = definition.templates.find((row) => row.id === input.templateId);
+    if (typeId === 'cloze') return `빈칸 c${input.cardOrd}`;
+    if (typeId === 'basic' || typeId === 'type') return '앞면 → 뒷면';
+    if (def && input.templateId) {
+      const template = def.templates.find((row) => row.id === input.templateId);
       return template?.name ?? input.templateId;
     }
     return `카드 ${input.cardOrd + 1}`;
@@ -597,7 +606,14 @@
 
   async function refreshPreview() {
     const seq = ++previewSeq;
-    if (!definition || !loadedVersionId) {
+    const def = definition;
+    const versionId = loadedVersionId;
+    const typeId = selectedTypeId;
+    const currentFields = fields;
+    const currentTags = tags;
+    const deckName = deckLabelValue;
+    const originalId = original?.id ?? null;
+    if (!def || !versionId) {
       previewCards = [];
       missing = [];
       nested = [];
@@ -605,24 +621,24 @@
       return;
     }
 
-    missing = missingRequiredFields(selectedTypeId, definition, fields);
-    nested = nestedClozeFields(definition, fields);
+    missing = missingRequiredFields(typeId, def, currentFields);
+    nested = nestedClozeFields(def, currentFields);
     duplicate = null;
 
-    const draftId = original?.id ?? 'draft-note';
+    const draftId = originalId ?? 'draft-note';
     const computed = await computeCards(
-      { id: draftId, notetype: selectedTypeId, fields },
-      { id: loadedVersionId, typeId: selectedTypeId, definition }
+      { id: draftId, notetype: typeId, fields: currentFields },
+      { id: versionId, typeId, definition: def }
     );
 
     const sortText = extractSortText(
-      { id: draftId, notetype: selectedTypeId, fields },
-      { id: loadedVersionId, typeId: selectedTypeId, definition }
+      { id: draftId, notetype: typeId, fields: currentFields },
+      { id: versionId, typeId, definition: def }
     );
     const value = await checksum(sortText);
-    const sameType = await store.db.note.filter((row) => row.notetype === selectedTypeId).toArray();
+    const sameType = await store.db.note.filter((row) => row.notetype === typeId).toArray();
     const foundDuplicate =
-      findDuplicateNote(sameType, selectedTypeId, value, original?.id ?? draftId) ?? null;
+      findDuplicateNote(sameType, typeId, value, originalId ?? draftId) ?? null;
 
     if (seq !== previewSeq) return;
     noCards = computed.length === 0;
@@ -630,21 +646,21 @@
 
     const next: PreviewCard[] = [];
     for (const card of computed) {
-      const input = isBuiltinNoteTypeId(selectedTypeId)
+      const input = isBuiltinNoteTypeId(typeId)
         ? {
-            noteType: selectedTypeId as BuiltinNoteTypeId,
+            noteType: typeId as BuiltinNoteTypeId,
             cardOrd: card.cardOrd,
-            fields,
-            deckName: deckLabelValue,
-            tags
+            fields: currentFields,
+            deckName,
+            tags: currentTags
           }
         : {
-            noteType: selectedTypeId,
-            definition,
+            noteType: typeId,
+            definition: def,
             templateId: card.templateId ?? '',
-            fields,
-            deckName: deckLabelValue,
-            tags
+            fields: currentFields,
+            deckName,
+            tags: currentTags
           };
       // CardView sanitizes and isolates both modes (D 4절, J 7절), so the
       // preview renders exactly like the study screen — Shadow DOM and type
@@ -652,13 +668,13 @@
       const rendered = renderFaces(input);
       next.push({
         key: card.id,
-        label: cardLabel(card),
-        direction: cardDirection(card),
+        label: cardLabel(card, typeId, def),
+        direction: cardDirection(card, typeId, def),
         front: rendered.front,
         back: rendered.back,
         mode: rendered.mode,
         // Type CSS applies to custom types only (StudyScreen does the same).
-        css: isBuiltinNoteTypeId(selectedTypeId) ? '' : definition.css
+        css: isBuiltinNoteTypeId(typeId) ? '' : def.css
       });
     }
 
