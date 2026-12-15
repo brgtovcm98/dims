@@ -66,7 +66,7 @@
 - 다음 두 경우 서버는 `410`을 돌려주고, 클라이언트는 6절 복구(미전송 푸시 → 로컬 비움 → 전체 풀)를 한다.
   - `since`가 0이 아니고 `server_sync_state.purged_through_seq`(B 문서)보다 작음: 영구 삭제된 톰스톤을 놓친 오래된 기기(30일 이상 미동기화).
   - 요청의 `epoch`가 서버의 `server_sync_state.epoch`와 다름: 서버를 백업에서 복원함(G 문서 3절).
-- 풀 응답에는 항상 서버의 `epoch`와 **`last_backup_at`**(마지막 백업 시각, C8 백업 경고 배너용)을 넣고, 기기는 `sync_state`에 저장한다. `last_backup_at`은 일간 백업 `srs-YYYYMMDD.db`만 기준으로 하며 마이그레이션 직전 백업(`pre-migrate-*.db`)은 세지 않는다. 첫 풀(`since=0`)은 `epoch`를 비교하지 않는다.
+- 풀 응답에는 항상 서버의 `epoch`와 **`last_backup_at`**(마지막 백업 시각, C8 백업 경고 배너용)을 넣고, 기기는 `sync_state`에 저장한다. `last_backup_at`은 일간 백업 `srs-YYYYMMDD.db`만 기준으로 하며 마이그레이션 직전 백업(`pre-migrate-*.db`)은 세지 않는다. 첫 풀(`since=0`)은 `epoch`를 비교하지 않으며, 클라이언트는 저장된 `epoch`가 없으면 `epoch` 쿼리를 보내지 않는다.
 - 클라이언트는 한 응답(최대 2,000행)의 적용, 아래 아웃박스 재적용, `server_seq` 저장을 **한 IndexedDB 트랜잭션**으로 한다. 중간에 탭이 닫히면 전부 되돌아가고, 다음 풀이 저장된 `server_seq`부터 다시 받는다.
 - 아웃박스에 아직 남은 op가 있는 행은 풀로 덮어쓴 뒤 그 op들을 `device_seq` 순서로 로컬에서 다시 적용한다. 푸시와 풀 사이에 방금 평가한 카드가 옛 상태로 돌아가 큐에 다시 나오는 일을 막는다.
 
