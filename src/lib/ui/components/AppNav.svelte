@@ -356,7 +356,7 @@
     padding: 0 6px;
     border-radius: 999px;
     background: var(--dims-danger);
-    color: var(--dims-on-primary);
+    color: var(--dims-on-danger);
     font-size: 11px;
     line-height: 20px;
     text-align: center;

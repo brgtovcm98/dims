@@ -95,3 +95,62 @@ describe('design tokens', () => {
     expect(fallbacks).toEqual([]);
   });
 });
+
+function themeBlock(theme: 'light' | 'dark'): string {
+  if (theme === 'dark') {
+    return css.slice(css.indexOf(":root[data-theme='dark']"));
+  }
+  return css.slice(0, css.indexOf(":root[data-theme='dark']"));
+}
+
+function themeColor(theme: 'light' | 'dark', token: string): string {
+  const match = themeBlock(theme).match(
+    new RegExp(`${token}\\s*:\\s*(#[0-9a-fA-F]{6})\\s*;`)
+  );
+  if (!match) throw new Error(`missing ${token} in ${theme} theme`);
+  return match[1]!;
+}
+
+function srgbLuminance(hex: string): number {
+  const channels = [1, 3, 5].map((start) => {
+    const value = Number.parseInt(hex.slice(start, start + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const lighter = Math.max(srgbLuminance(foreground), srgbLuminance(background));
+  const darker = Math.min(srgbLuminance(foreground), srgbLuminance(background));
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+describe('design token contrast', () => {
+  it('keeps button fills and semantic status text at WCAG AA (4.5:1) in light and dark', () => {
+    const pairs = [
+      ['--dims-ink', '--dims-on-primary'],
+      ['--dims-danger', '--dims-on-danger'],
+      ['--dims-learning', '--dims-surface-warning'],
+      ['--dims-review', '--dims-surface-success'],
+      ['--dims-danger', '--dims-surface-alert']
+    ] as const;
+
+    for (const theme of ['light', 'dark'] as const) {
+      for (const [foreground, background] of pairs) {
+        const ratio = contrastRatio(
+          themeColor(theme, foreground),
+          themeColor(theme, background)
+        );
+        expect(
+          ratio,
+          `${theme} ${foreground} on ${background} is ${ratio.toFixed(2)}:1`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('uses the Figma content-inverse values for danger button text', () => {
+    expect(themeColor('light', '--dims-on-danger')).toBe('#ffffff');
+    expect(themeColor('dark', '--dims-on-danger')).toBe('#111113');
+  });
+});

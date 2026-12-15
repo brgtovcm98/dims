@@ -182,7 +182,7 @@
   .bulk .danger {
     border-color: var(--dims-danger);
     background: var(--dims-danger);
-    color: var(--dims-paper);
+    color: var(--dims-on-danger);
   }
 
   .bulk .danger:hover:not(:disabled) {

@@ -91,6 +91,7 @@
 
   button.danger {
     background: var(--dims-danger);
+    color: var(--dims-on-danger);
   }
 
   @media (max-width: 767px) {
