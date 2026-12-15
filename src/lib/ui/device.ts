@@ -23,7 +23,3 @@ export function detectDevice(environment?: Partial<DeviceEnvironment>): 'phone' 
   // the 224px sidebar never squeezes page content below 768px.
   return (coarsePointer && shortSide < 768) || viewportWidth < 768 ? 'phone' : 'desktop';
 }
-
-export function isPhoneViewport(): boolean {
-  return detectDevice() === 'phone';
-}

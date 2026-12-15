@@ -6,7 +6,6 @@ import { getSyncState } from './state.js';
 import type { SyncTransport } from './protocol.js';
 import { PUSH_BATCH_SIZE, SYNC_PROTOCOL } from './protocol.js';
 import { hydrateLegacyOutboxIds } from './legacy-op-ids.js';
-import type { OutboxRow } from '../db/tables.js';
 
 export interface PushOutcome {
   httpStatus: number;
@@ -266,15 +265,4 @@ export async function reconcileServerCardIds(
       }
     }
   });
-}
-
-export function outboxWireOp(op: OutboxRow) {
-  return {
-    device_seq: op.device_seq,
-    kind: op.kind,
-    entity: op.entity,
-    entity_id: op.entity_id,
-    payload: op.payload,
-    client_time: op.client_time
-  };
 }

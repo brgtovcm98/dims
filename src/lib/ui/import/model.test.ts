@@ -12,7 +12,6 @@ import {
   IMPORT_LIMIT_LABELS,
   importErrorMessage,
   importRequiredFieldIds,
-  isAlreadyDoneError,
   isMappingValidationError,
   isVersionConflict,
   normalizeSuggestedMapping,
@@ -24,6 +23,16 @@ import {
   validateLocalFile,
   validateMapping
 } from './model.js';
+
+function isAlreadyDoneError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const apiError = error as ImportApiError;
+  return (
+    apiError.name === 'ImportApiError' &&
+    apiError.status === 409 &&
+    apiError.details?.reason === 'already_done'
+  );
+}
 
 const NOW = 1_700_000_000_000;
 

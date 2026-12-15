@@ -127,4 +127,29 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(onlineRequired).toContain("href={resolve('/(local)')}>홈으로</a>");
     expect(onlineRequired).toContain('연결 다시 확인');
   });
+
+  it('keeps phone touch targets at 44px with hit-area expansion', () => {
+    expect(bulkActionBar).toContain('.bulk .bulk-actions > button::after');
+    expect(bulkActionBar).toContain('height: max(100%, var(--dims-field-h));');
+    expect(noteFilters).toMatch(
+      /\.filter-chips button::after\s*\{[^}]*width:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
+    );
+    expect(noteFilters).toMatch(
+      /\.filter-chips select\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+    expect(noteFilters).toMatch(
+      /\.filter-panel \.panel-field select,\s*\.filter-panel \.check\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+    const noteTable = read('notes/NoteTable.svelte');
+    expect(noteTable).toMatch(
+      /\.row-menu summary::after\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
+    );
+    const noteTypeList = read('notetypes/NoteTypeList.svelte');
+    expect(noteTypeList).toMatch(
+      /\.more-menu summary::after\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
+    );
+    expect(settings).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.tabs button\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+  });
 });

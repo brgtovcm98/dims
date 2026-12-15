@@ -192,8 +192,3 @@ export async function mergeDuplicateLocalReviewData(db: DimsDB): Promise<ReviewM
   if (changedOutbox) changedTables.push('outbox');
   return { mergedLogs, mergedUndos, changedTables };
 }
-
-/** Backwards-compatible helper: returns the number of merged review_log rows. */
-export async function mergeDuplicateLocalReviewLogs(db: DimsDB): Promise<number> {
-  return (await mergeDuplicateLocalReviewData(db)).mergedLogs;
-}

@@ -139,6 +139,7 @@
   }
 
   .bulk button {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -237,7 +238,7 @@
       width: auto;
       max-width: none;
       flex-wrap: wrap;
-      gap: var(--dims-space-1);
+      gap: var(--dims-space-2);
       padding: 10px 12px;
     }
 
@@ -249,13 +250,30 @@
     .bulk-actions {
       flex-wrap: wrap;
       width: 100%;
-      gap: 4px;
+      row-gap: var(--dims-space-2);
+      column-gap: var(--dims-space-1);
     }
 
     .bulk button {
       min-height: 32px;
       padding: 0 7px;
       font-size: 11px;
+    }
+
+    .bulk .clear::after,
+    .bulk .bulk-actions > button::after,
+    .bulk .more-button::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, var(--dims-field-h));
+      height: max(100%, var(--dims-field-h));
+      transform: translate(-50%, -50%);
+    }
+
+    .bulk .more-pop button {
+      min-height: var(--dims-field-h);
     }
 
     .bulk .more-button {

@@ -45,6 +45,7 @@
   const deleteReady = noteDeleteAvailable();
 
   let loading = $state(true);
+  let showSkeleton = $state(false);
   let error = $state('');
   let notice = $state('');
   let isPhone = $state(false);
@@ -95,6 +96,7 @@
 
   onMount(() => {
     app.init();
+    const skeletonTimer = window.setTimeout(() => (showSkeleton = true), 300);
     void load();
     const media = window.matchMedia(NOTE_LIST_PHONE_QUERY);
     const updateDevice = () => (isPhone = media.matches);
@@ -114,6 +116,7 @@
       }
     });
     return () => {
+      window.clearTimeout(skeletonTimer);
       unsubscribe();
       media.removeEventListener('change', updateDevice);
       panelMedia.removeEventListener('change', updatePanelLayout);
@@ -415,7 +418,14 @@
     <div class="body">
       <div class="list">
         {#if loading}
-          <p class="empty">불러오는 중…</p>
+          {#if showSkeleton}
+            <div class="list-skeleton" aria-hidden="true">
+              <div class="skeleton skeleton-toolbar"></div>
+              <div class="skeleton skeleton-row"></div>
+              <div class="skeleton skeleton-row"></div>
+              <div class="skeleton skeleton-row"></div>
+            </div>
+          {/if}
         {:else if notes.length === 0}
           <div class="empty">
             <p>노트가 없습니다.</p>
@@ -696,6 +706,22 @@
     padding: var(--dims-space-4) 12px;
     text-align: center;
     color: var(--dims-ink-muted);
+  }
+
+  .list-skeleton {
+    display: grid;
+    gap: var(--dims-space-1);
+    padding: var(--dims-space-1) 0;
+  }
+
+  .skeleton-toolbar {
+    height: var(--dims-field-filter-h);
+    border-radius: var(--dims-radius);
+  }
+
+  .skeleton-row {
+    height: var(--dims-field-h);
+    border-radius: var(--dims-radius);
   }
 
   .notes-screen.panel-layout .panel {

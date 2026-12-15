@@ -89,6 +89,7 @@
     'image/png,image/jpeg,image/webp,image/gif,audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/webm';
 
   let loading = $state(true);
+  let showSkeleton = $state(false);
   let saving = $state(false);
   let error = $state('');
   let previewError = $state('');
@@ -133,6 +134,7 @@
   let textareas = $state<Record<string, HTMLTextAreaElement | undefined>>({});
   let fieldMediaUrls: string[] = [];
   let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  let skeletonTimer: number | undefined;
   let previewSeq = 0;
   let studyDialogEl = $state<HTMLElement>();
   let previousFocus: HTMLElement | null = null;
@@ -215,6 +217,7 @@
   });
 
   onMount(() => {
+    skeletonTimer = window.setTimeout(() => (showSkeleton = true), 300);
     window.addEventListener('beforeunload', onBeforeUnload);
     if (mode === 'study') {
       previousFocus =
@@ -235,6 +238,7 @@
       }
     }
     previewSeq += 1;
+    if (skeletonTimer) window.clearTimeout(skeletonTimer);
     if (previewTimer) clearTimeout(previewTimer);
     revokeFieldMediaUrls();
   });
@@ -1121,7 +1125,13 @@
   </header>
 
   {#if loading}
-    <p class="empty">불러오는 중…</p>
+    {#if showSkeleton}
+      <div class="editor-loading-skeleton" aria-hidden="true">
+        <div class="skeleton skeleton-field"></div>
+        <div class="skeleton skeleton-field"></div>
+        <div class="skeleton skeleton-preview"></div>
+      </div>
+    {/if}
   {:else if error && !definition}
     <AlertBanner tone="alert">{error}</AlertBanner>
   {:else}
@@ -2756,6 +2766,22 @@
     text-align: center;
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-sm);
+  }
+
+  .editor-loading-skeleton {
+    display: grid;
+    gap: var(--dims-space-2);
+    padding: var(--dims-space-2);
+  }
+
+  .skeleton-field {
+    height: var(--dims-field-h);
+    border-radius: var(--dims-radius);
+  }
+
+  .skeleton-preview {
+    height: 180px;
+    border-radius: var(--dims-radius-lg);
   }
 
   .apply-lead,

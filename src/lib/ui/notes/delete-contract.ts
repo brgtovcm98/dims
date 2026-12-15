@@ -17,7 +17,7 @@ export function registerNoteDeleteContract(implementation: NoteDeleteContract): 
   contract = implementation;
 }
 
-/** Test/integration reset. */
+/** Test-only reset to isolate the module registry between delete-contract.test.ts cases. */
 export function clearNoteDeleteContract(): void {
   contract = null;
 }
