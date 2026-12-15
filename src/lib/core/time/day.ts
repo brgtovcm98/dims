@@ -140,6 +140,23 @@ export function dayEnd(now: number, timezone: string, dayStartHour: number): num
   return nextDayStart(now, timezone, dayStartHour);
 }
 
+/**
+ * Next UTC ms strictly after `now` at local wall-clock `hour:minute` in
+ * `timezone` (I 3절, scheduler). Uses the local calendar date, never +24h.
+ */
+export function nextLocalTime(now: number, timezone: string, hour: number, minute = 0): number {
+  const local = zonedParts(now, timezone);
+  let candidate = zonedTimeToUtc(
+    { year: local.year, month: local.month, day: local.day, hour, minute },
+    timezone
+  );
+  if (candidate <= now) {
+    const next = addCalendarDays(local, 1);
+    candidate = zonedTimeToUtc({ ...next, hour, minute }, timezone);
+  }
+  return candidate;
+}
+
 /** Stable local date key `YYYY-MM-DD` for the day containing `now`. */
 export function dayKey(now: number, timezone: string, dayStartHour: number): string {
   const local = zonedParts(dayStart(now, timezone, dayStartHour), timezone);

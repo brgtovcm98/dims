@@ -9,7 +9,7 @@
 | ID | 모든 행의 기본 키는 기기에서 만드는 UUIDv7 문자열. 같은 밀리초 안에서도 값이 증가하는 단조 생성기를 서버와 기기 모두에서 쓴다(임포트처럼 한꺼번에 만든 노트의 순서가 신규 카드 순서가 되므로, C 문서 4절). 예외: 기본 유형과 버전은 예약 문자열, 카드 ID는 계산값(`card` 표 참고), `media`는 `sha256`, `note_tag`는 `(note_id, tag)` 복합 키 | 오프라인에서 만든 행도 서버에서 충돌 없이 합쳐진다. 시간순 정렬이 가능하다 |
 | 동기화 열 | 편집 가능한 테이블에 `created_at`, `updated_at`, `deleted_at`, `device_id`, `server_seq` | F 문서의 push/pull과 삭제 전파 |
 | 시각 | 모든 시각은 UTC 밀리초 정수 | 시간대 변환은 표시 단계에서만 |
-| 삭제 | `deleted_at`을 채우는 소프트 삭제(톰스톤). 30일 뒤 서버 정리 작업이 영구 삭제하고, 지운 행의 가장 큰 `server_seq`를 `server_sync_state.purged_through_seq`에 기록 | 다른 기기로 삭제가 전파된다. 영구 삭제 뒤의 오래된 기기는 F 문서 4절 풀 규칙으로 전체를 다시 받음 |
+| 삭제 | `deleted_at`을 채우는 소프트 삭제(톰스톤). 30일 뒤 서버 정리 작업이 `note_tag`·`card`·`note`·`deck`의 톰스톤 행만 영구 삭제하고, 지운 행의 가장 큰 `server_seq`를 `server_sync_state.purged_through_seq`에 기록. `media` 파일·행과 `review_log`·`review_undo`·`audit_log`·`session`·`api_token`·`device`는 지우지 않음 | 다른 기기로 삭제가 전파된다. 영구 삭제 뒤의 오래된 기기는 F 문서 4절 풀 규칙으로 전체를 다시 받음 |
 | 추가 전용 | `review_log`, `review_undo`, `audit_log`는 수정·삭제하지 않는다 | 스케줄 재계산과 통계, 감사의 원본 |
 | JSON 열 | 유형 정의, 노트 필드 값, FSRS 가중치, 작업별 옵션·결과는 JSON | 나머지는 정규 열 |
 
@@ -171,7 +171,7 @@ deck (group_name, name) 1─N note (deck_id, notetype, version_id)
 ### server_sync_state (서버 전용, 단일 행)
 | 열 | 설명 |
 |---|---|
-| id(`singleton`), last_seq, purged_through_seq, epoch | `last_seq`: 마지막으로 부여한 `server_seq`(1절). `purged_through_seq`: 정리 작업이 영구 삭제한 행 가운데 가장 큰 `server_seq`. 이보다 작은 `since`로 온 풀은 삭제를 놓치므로 410으로 거부한다. `epoch`: 무작위 값. 백업 복원 명령이 새 값으로 바꾼다. 풀 응답에 넣어 기기가 복원을 알아차리게 한다 (F 문서 4절 풀). 이 표의 행 자체는 풀로 보내지 않는다 |
+| id(`singleton`), last_seq, purged_through_seq, epoch | `last_seq`: 마지막으로 부여한 `server_seq`(1절). `purged_through_seq`: 정리 작업이 영구 삭제한 행 가운데 가장 큰 `server_seq`(지운 행이 없으면 이전 값 유지, 같은 트랜잭션에서 갱신). 이보다 작은 `since`로 온 풀은 삭제를 놓치므로 410으로 거부한다. `epoch`: 무작위 값. 백업 복원 명령이 새 값으로 바꾼다. 풀 응답에 넣어 기기가 복원을 알아차리게 한다 (F 문서 4절 풀). 이 표의 행 자체는 풀로 보내지 않는다 |
 
 ### note_fts (서버 전용, 파생 표)
 | 열 | 설명 |
