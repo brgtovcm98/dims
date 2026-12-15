@@ -40,6 +40,47 @@ import type {
   SettingsPayload
 } from '../../../shared/schema/sync.js';
 
+/**
+ * Shared tombstone paths for delete ops and upsert payloads that carry
+ * `deleted_at` (B 4절, F 5절).
+ */
+function cascadeAndStampNote(
+  tx: SyncExecutor,
+  ctx: SyncContext,
+  noteId: string,
+  deletedAt: number
+): void {
+  // Cascade first: planCascade skips notes already marked deleted.
+  cascadeDeleteNote(tx, noteId, { now: ctx.now, deviceId: ctx.deviceId, deletedAt });
+  tx.update(note)
+    .set({
+      deletedAt,
+      updatedAt: ctx.now,
+      deviceId: ctx.deviceId,
+      serverSeq: nextServerSeq(tx)
+    })
+    .where(eq(note.id, noteId))
+    .run();
+}
+
+function cascadeAndStampDeck(
+  tx: SyncExecutor,
+  ctx: SyncContext,
+  deckId: string,
+  deletedAt: number
+): void {
+  tx.update(deck)
+    .set({
+      deletedAt,
+      updatedAt: ctx.now,
+      deviceId: ctx.deviceId,
+      serverSeq: nextServerSeq(tx)
+    })
+    .where(eq(deck.id, deckId))
+    .run();
+  cascadeDeleteDeck(tx, deckId, { now: ctx.now, deviceId: ctx.deviceId, deletedAt });
+}
+
 function lwwOf(row: { updatedAt: number; deviceId: string | null }): LwwRow {
   return { updatedAt: row.updatedAt, deviceId: row.deviceId };
 }
@@ -131,8 +172,14 @@ export function handleDeckUpsert(
     return { status: 'rejected', reason: 'invalid_input' };
   }
   let renamed = false;
+  const deletedAt = payload.deleted_at ?? null;
 
-  if ((payload.deleted_at ?? null) === null) {
+  if (existing && deletedAt !== null) {
+    cascadeAndStampDeck(tx, ctx, payload.id, deletedAt);
+    return { status: 'applied' };
+  }
+
+  if (deletedAt === null) {
     const family = tx
       .select()
       .from(deck)
@@ -164,7 +211,7 @@ export function handleDeckUpsert(
     description: payload.description,
     createdAt: payload.created_at,
     updatedAt: payload.updated_at,
-    deletedAt: payload.deleted_at ?? null,
+    deletedAt,
     deviceId: ctx.deviceId,
     serverSeq: nextServerSeq(tx)
   };
@@ -178,6 +225,11 @@ export function handleDeckUpsert(
     tx.insert(deck)
       .values({ id: payload.id, ...values })
       .run();
+  }
+
+  if (deletedAt !== null) {
+    cascadeDeleteDeck(tx, payload.id, { now: ctx.now, deviceId: ctx.deviceId, deletedAt });
+    return { status: 'applied' };
   }
 
   if (renamed) {
@@ -372,6 +424,36 @@ export function handleNoteUpsert(
   if (existing && !incomingWins(incoming, lwwOf(existing))) {
     return { status: 'applied' };
   }
+
+  const deletedAt = payload.deleted_at ?? null;
+  if (deletedAt !== null) {
+    if (existing) {
+      cascadeAndStampNote(tx, ctx, payload.id, deletedAt);
+    } else {
+      tx.insert(note)
+        .values({
+          id: payload.id,
+          deckId: payload.deck_id,
+          notetype: payload.notetype,
+          versionId: payload.version_id,
+          fields: payload.fields,
+          sortText: prepared?.sortText ?? '',
+          checksum: prepared?.checksum ?? 0,
+          status: payload.status,
+          source: payload.source,
+          sourceRef: payload.source_ref ?? null,
+          createdAt: payload.created_at,
+          updatedAt: payload.updated_at,
+          deletedAt: null,
+          deviceId: ctx.deviceId,
+          serverSeq: nextServerSeq(tx)
+        })
+        .run();
+      cascadeAndStampNote(tx, ctx, payload.id, deletedAt);
+    }
+    return { status: 'applied' };
+  }
+
   if (!prepared) {
     return { status: 'rejected', reason: 'cardgen_failed' };
   }
@@ -388,7 +470,7 @@ export function handleNoteUpsert(
     sourceRef: payload.source_ref ?? null,
     createdAt: payload.created_at,
     updatedAt: payload.updated_at,
-    deletedAt: payload.deleted_at ?? null,
+    deletedAt: null,
     deviceId: ctx.deviceId,
     serverSeq: nextServerSeq(tx)
   };
@@ -646,19 +728,9 @@ export function handleDeleteNote(
   const deletedAt = payload.deleted_at ?? payload.updated_at ?? ctx.now;
 
   // The cascade must run while the note row is still active: `planCascade`
-  // skips already-deleted notes, and the note stamp below would hide its
-  // cards and tags from the plan.
-  cascadeDeleteNote(tx, noteId, { now: ctx.now, deviceId: ctx.deviceId, deletedAt });
-
-  tx.update(note)
-    .set({
-      deletedAt,
-      updatedAt: ctx.now,
-      deviceId: ctx.deviceId,
-      serverSeq: nextServerSeq(tx)
-    })
-    .where(eq(note.id, noteId))
-    .run();
+  // skips already-deleted notes, and the note stamp would hide its cards and
+  // tags from the plan.
+  cascadeAndStampNote(tx, ctx, noteId, deletedAt);
 
   // E 5절 / I 12절: deleting a pending_delete note is a human confirmation.
   if (existing.status === 'pending_delete') {
@@ -680,16 +752,6 @@ export function handleDeleteDeck(
   }
 
   const deletedAt = payload.deleted_at ?? payload.updated_at ?? ctx.now;
-  tx.update(deck)
-    .set({
-      deletedAt,
-      updatedAt: ctx.now,
-      deviceId: ctx.deviceId,
-      serverSeq: nextServerSeq(tx)
-    })
-    .where(eq(deck.id, deckId))
-    .run();
-
-  cascadeDeleteDeck(tx, deckId, { now: ctx.now, deviceId: ctx.deviceId, deletedAt });
+  cascadeAndStampDeck(tx, ctx, deckId, deletedAt);
   return { status: 'applied' };
 }

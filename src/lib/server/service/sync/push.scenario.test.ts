@@ -276,6 +276,134 @@ describe('sync push scenarios (F 8절, server side)', () => {
     ).not.toBeNull();
   });
 
+  it('cascades a note upsert tombstone to cards, tags and note_fts only within that note (B 4절)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [
+      deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' }),
+      noteOp(nextSeq(), {
+        id: 'note-1',
+        deckId: 'deck-1',
+        fields: { front: 'first front', back: 'first back' }
+      }),
+      noteOp(nextSeq(), {
+        id: 'note-2',
+        deckId: 'deck-1',
+        fields: { front: 'second front', back: 'second back' }
+      })
+    ]);
+    await push(db, 'device-1', [
+      {
+        device_seq: nextSeq(),
+        kind: 'upsert',
+        entity: 'note_tag',
+        entity_id: 'note-1:tag',
+        client_time: SYNC_NOW,
+        payload: {
+          note_id: 'note-1',
+          tag: 'tag',
+          created_at: SYNC_NOW,
+          updated_at: SYNC_NOW
+        }
+      }
+    ]);
+    const ftsCount = (noteId: string) =>
+      db.sqlite.prepare('SELECT note_id FROM note_fts WHERE note_id = ?').get(noteId);
+    expect(ftsCount('note-1')).toBeDefined();
+    expect(ftsCount('note-2')).toBeDefined();
+
+    const tombstone = noteOp(nextSeq(), {
+      id: 'note-1',
+      deckId: 'deck-1',
+      fields: { front: 'first front', back: 'first back' },
+      updatedAt: SYNC_NOW + 1_000
+    });
+    tombstone.payload = { ...tombstone.payload, deleted_at: SYNC_NOW + 1_000 };
+    const response = await push(db, 'device-1', [tombstone]);
+    expect(response.results[0].status).toBe('applied');
+
+    expect(db.db.select().from(note).where(eq(note.id, 'note-1')).get()?.deletedAt).not.toBeNull();
+    expect(
+      db.db.select().from(card).where(eq(card.noteId, 'note-1')).get()?.deletedAt
+    ).not.toBeNull();
+    expect(
+      db.db
+        .select()
+        .from(noteTag)
+        .where(and(eq(noteTag.noteId, 'note-1'), eq(noteTag.tag, 'tag')))
+        .get()?.deletedAt
+    ).not.toBeNull();
+    expect(ftsCount('note-1')).toBeUndefined();
+
+    expect(db.db.select().from(note).where(eq(note.id, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(db.db.select().from(card).where(eq(card.noteId, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(ftsCount('note-2')).toBeDefined();
+  });
+
+  it('cascades a deck upsert tombstone to its notes, cards, tags and note_fts without touching other decks (B 4절)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [
+      deckOp(nextSeq(), { id: 'deck-1', name: 'Deck one' }),
+      deckOp(nextSeq(), { id: 'deck-2', name: 'Deck two' }),
+      noteOp(nextSeq(), {
+        id: 'note-1',
+        deckId: 'deck-1',
+        fields: { front: 'deck one front', back: 'deck one back' }
+      }),
+      noteOp(nextSeq(), {
+        id: 'note-2',
+        deckId: 'deck-2',
+        fields: { front: 'deck two front', back: 'deck two back' }
+      })
+    ]);
+    await push(db, 'device-1', [
+      {
+        device_seq: nextSeq(),
+        kind: 'upsert',
+        entity: 'note_tag',
+        entity_id: 'note-1:tag',
+        client_time: SYNC_NOW,
+        payload: {
+          note_id: 'note-1',
+          tag: 'tag',
+          created_at: SYNC_NOW,
+          updated_at: SYNC_NOW
+        }
+      }
+    ]);
+    const ftsCount = (noteId: string) =>
+      db.sqlite.prepare('SELECT note_id FROM note_fts WHERE note_id = ?').get(noteId);
+    expect(ftsCount('note-1')).toBeDefined();
+    expect(ftsCount('note-2')).toBeDefined();
+
+    const tombstone = deckOp(nextSeq(), {
+      id: 'deck-1',
+      name: 'Deck one',
+      updatedAt: SYNC_NOW + 1_000
+    });
+    tombstone.payload = { ...tombstone.payload, deleted_at: SYNC_NOW + 1_000 };
+    const response = await push(db, 'device-1', [tombstone]);
+    expect(response.results[0].status).toBe('applied');
+
+    expect(deckRowOf(db, 'deck-1').deletedAt).not.toBeNull();
+    expect(db.db.select().from(note).where(eq(note.id, 'note-1')).get()?.deletedAt).not.toBeNull();
+    expect(
+      db.db.select().from(card).where(eq(card.noteId, 'note-1')).get()?.deletedAt
+    ).not.toBeNull();
+    expect(
+      db.db
+        .select()
+        .from(noteTag)
+        .where(and(eq(noteTag.noteId, 'note-1'), eq(noteTag.tag, 'tag')))
+        .get()?.deletedAt
+    ).not.toBeNull();
+    expect(ftsCount('note-1')).toBeUndefined();
+
+    expect(deckRowOf(db, 'deck-2').deletedAt).toBeNull();
+    expect(db.db.select().from(note).where(eq(note.id, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(db.db.select().from(card).where(eq(card.noteId, 'note-2')).get()?.deletedAt).toBeNull();
+    expect(ftsCount('note-2')).toBeDefined();
+  });
+
   it('merges the same normalized tag from two devices (F 8.7)', async () => {
     const db = setup();
     const { deck, note: noteCreate } = baseOps(db);
