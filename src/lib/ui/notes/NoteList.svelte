@@ -31,7 +31,6 @@
   import { getNoteScreenStore } from './store.js';
   import BulkActionBar from './BulkActionBar.svelte';
   import BulkActionDialog from './BulkActionDialog.svelte';
-  import NoteConfirmDialog from './ConfirmDialog.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import NoteCardList from './NoteCardList.svelte';
   import NoteEditor from './NoteEditor.svelte';
@@ -483,12 +482,12 @@
   {/if}
 </div>
 
-<NoteConfirmDialog
+<ConfirmDialog
   open={confirmState !== null}
   title={confirmState?.title ?? ''}
-  message={confirmState?.message ?? ''}
+  description={confirmState?.message ?? ''}
   confirmLabel={confirmState?.confirmLabel ?? '확인'}
-  danger
+  tone="danger"
   onconfirm={runConfirm}
   oncancel={() => (confirmState = null)}
 />

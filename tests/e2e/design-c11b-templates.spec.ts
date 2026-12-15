@@ -151,8 +151,9 @@ test('C11b templates: HTML/CSS edit updates the CardView preview and diagnostics
   await expect(page.locator('.gutter span')).toHaveCount(1);
 
   const issues = page.getByRole('region', { name: '오류와 경고' });
-  await expect(issues).toContainText('문제 0 · 경고 1');
-  await expect(issues).toContainText('style attributes are removed by sanitizing');
+  await expect(issues).toContainText('오류 0 · 경고 1');
+  await expect(issues).toContainText('앞면 HTML 1행');
+  await expect(issues).toContainText('style 속성은 제거됩니다');
 
   if (isPhone) {
     await page

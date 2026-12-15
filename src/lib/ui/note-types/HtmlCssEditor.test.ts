@@ -137,10 +137,11 @@ describe('HtmlCssEditor', () => {
     expect(target.querySelector('.gutter')?.textContent).toContain('2');
     expect(target.querySelector('.gutter')?.querySelectorAll('span')).toHaveLength(2);
     const issueText = target.querySelector('.issues')?.textContent ?? '';
-    expect(issueText).toContain('앞면 HTML 2번째 줄');
+    expect(issueText).toContain('앞면 HTML 2행');
     expect(issueText).toContain('오류');
+    expect(issueText).toContain('알 수 없는 필드 참조');
     expect(target.querySelector('.issues-summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      `문제 ${target.querySelectorAll('.issues li.error').length} · 경고 0`
+      `오류 ${target.querySelectorAll('.issues li.error').length} · 경고 0`
     );
     expect(target.querySelectorAll('.issues li.error').length).toBeGreaterThan(0);
     expect(
@@ -150,10 +151,10 @@ describe('HtmlCssEditor', () => {
     typeInto(textarea(target, '앞면 HTML'), '{{단어}}');
     await new Promise((resolve) => setTimeout(resolve, 200));
     await flush();
-    expect(target.querySelector('.issues')?.textContent ?? '').toContain('문제가 없습니다');
+    expect(target.querySelector('.issues')?.textContent ?? '').toContain('오류나 경고가 없습니다');
   });
 
-  it('shows CSS sanitizing warnings with line numbers', async () => {
+  it('shows CSS sanitizing warnings with line numbers in Korean', async () => {
     const target = render({
       frontHtml: '{{단어}}',
       backHtml: '{{뜻}}',
@@ -162,13 +163,30 @@ describe('HtmlCssEditor', () => {
     await flush();
 
     const issueText = target.querySelector('.issues')?.textContent ?? '';
-    expect(issueText).toContain('CSS 2번째 줄');
+    expect(issueText).toContain('CSS 2행');
     expect(issueText).toContain('경고');
+    expect(issueText).toContain('@import 규칙은 제거됩니다');
+    expect(issueText).not.toContain('is removed from card CSS');
     expect(
       target.querySelector('.issues-summary')?.textContent?.replace(/\s+/g, ' ').trim()
-    ).toMatch(/^문제 0 · 경고 \d+$/);
+    ).toMatch(/^오류 0 · 경고 \d+$/);
     expect(target.querySelectorAll('.issues li.error')).toHaveLength(0);
     expect(target.querySelectorAll('.issues li.warning').length).toBeGreaterThan(0);
+  });
+
+  it('shows Korean style-attribute warning at the reported line', async () => {
+    const target = render({
+      frontHtml: '<div style="color: red">{{단어}}</div>',
+      backHtml: '{{뜻}}',
+      css: ''
+    });
+    await flush();
+
+    const issue = target.querySelector('.issues li.warning');
+    expect(issue?.querySelector('.issue-location')?.textContent).toContain('앞면 HTML 1행');
+    expect(issue?.querySelector('.issue-message')?.textContent?.trim()).toBe(
+      'style 속성은 제거됩니다'
+    );
   });
 
   it('renders the actual sample values through CardView only', async () => {

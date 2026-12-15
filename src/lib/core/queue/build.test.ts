@@ -101,6 +101,30 @@ describe('study queue', () => {
     expect(nextDay.counts.new).toBe(20);
   });
 
+  it('reports due Review cards before the daily limit for C9', () => {
+    const cards = Array.from({ length: 201 }, (_, index) => {
+      const suffix = index.toString().padStart(3, '0');
+      return card(`card-${suffix}`, `note-${suffix}`, 'deck-1', {
+        state: State.Review,
+        dueAt: NOW - 2 * DAY
+      });
+    });
+    cards.push(
+      card('card-suspended', 'note-suspended', 'deck-1', {
+        state: State.Review,
+        dueAt: NOW - 2 * DAY,
+        suspended: true
+      })
+    );
+    const notes = Array.from({ length: 202 }, (_, index) =>
+      note(`note-${index.toString().padStart(3, '0')}`, 'deck-1')
+    );
+    const result = buildQueue(input({ cards, notes }));
+
+    expect(result.counts.reviews).toBe(200);
+    expect(result.dueReviews).toBe(201);
+  });
+
   it('does not show new cards when the review limit is reached (test 5)', () => {
     const cards = [
       card('card-new-1', 'note-new-1', 'deck-1'),

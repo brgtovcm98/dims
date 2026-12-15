@@ -91,7 +91,7 @@ export {
 export { createSyncTriggers, type SyncTriggers, type TimerApi } from './sync/triggers.js';
 export { applyPullPage, type ApplyPullOptions, type PullApplyResult } from './sync/pull.js';
 export { pushOutbox, reconcileServerCardIds } from './sync/push.js';
-export { uploadPendingMedia } from './sync/media-upload.js';
+export { mediaUploadErrorMessage, uploadPendingMedia } from './sync/media-upload.js';
 export { applyOutboxOpLocally } from './sync/reapply.js';
 export { getSyncState, patchSyncState } from './sync/state.js';
 export {
@@ -100,8 +100,12 @@ export {
   clearLocalCopy,
   clearPendingDeviceChange,
   discardPendingForNewDevice,
+  pendingDeviceChange,
+  pendingDeviceWork,
   restoreLocalCopy,
   snapshotLocalCopy,
   type LocalCopySnapshot,
-  type LoginDeviceResult
+  type LoginDeviceResult,
+  type PendingDeviceChange,
+  type PendingDeviceWork
 } from './session.js';

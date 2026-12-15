@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from './Button.svelte';
+  import { dialogFocus } from './dialog-focus.js';
   import StatusPill from './StatusPill.svelte';
   import { preservedDataSummary } from '../states.js';
 
@@ -32,6 +33,7 @@
     aria-modal="true"
     aria-labelledby="upgrade-title"
     aria-describedby="upgrade-body"
+    use:dialogFocus
   >
     <StatusPill class="chip" label="426 · 프로토콜 업데이트 필요" tone="neutral" />
     <h2 id="upgrade-title">앱 업데이트가 필요합니다</h2>

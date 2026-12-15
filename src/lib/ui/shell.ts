@@ -102,6 +102,12 @@ export function formatSyncMeta(
   return `${time} · 미전송 ${pendingCount}건`;
 }
 
+/** P01 redirect keeping the current app location as a safe internal `next`. */
+export function loginHrefWithNext(loginPath: string, current: string): string {
+  const next = current.startsWith('/') ? current : '/';
+  return `${loginPath}?next=${encodeURIComponent(next)}`;
+}
+
 export function syncDisplay(input: SyncDisplayInput): SyncDisplay {
   const { state, online, pending, mediaPending, lastSyncedAt, timeZone } = input;
   let title: string;
@@ -118,8 +124,15 @@ export function syncDisplay(input: SyncDisplayInput): SyncDisplay {
   } else title = '동기화 완료';
 
   let tone: SyncTone = 'review';
-  if (state === 'auth_required' || state === 'device_revoked' || state === 'error') {
+  if (
+    state === 'auth_required' ||
+    state === 'device_revoked' ||
+    state === 'error' ||
+    state === 'upgrade_required'
+  ) {
     tone = 'danger';
+  } else if (state === 'device_changed') {
+    tone = 'warning';
   } else if (state === 'syncing') {
     tone = 'learning';
   } else if (!online || state === 'offline') {

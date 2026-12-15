@@ -9,8 +9,10 @@
   import MobileHeader from '#lib/ui/components/MobileHeader.svelte';
   import AlertBanner from '#lib/ui/components/AlertBanner.svelte';
   import UpgradeRequiredModal from '#lib/ui/components/UpgradeRequiredModal.svelte';
+  import DeviceChangeDialog from '#lib/ui/components/DeviceChangeDialog.svelte';
   import Toast from '#lib/ui/components/Toast.svelte';
   import { app } from '#lib/ui/state/app.svelte.js';
+  import { deviceChange } from '#lib/ui/state/device-change.svelte.js';
   import { homeState } from '#lib/ui/state/home.svelte.js';
   import { getRuntime } from '#lib/ui/runtime.js';
   import { detectDevice } from '#lib/ui/device.js';
@@ -45,7 +47,13 @@
     updateDevice();
     app.init();
     if (!isLogin) {
-      getRuntime().start();
+      void getRuntime()
+        .start()
+        .then((work) => {
+          if (work) {
+            deviceChange.show({ pending: work.pending, mediaPending: work.mediaPending });
+          }
+        });
     }
     window.addEventListener('resize', updateDevice);
     return () => window.removeEventListener('resize', updateDevice);
@@ -115,8 +123,9 @@
 </div>
 
 <Toast />
+<DeviceChangeDialog />
 
-{#if mounted && !isLogin && app.status.state === 'upgrade_required'}
+{#if mounted && !isLogin && (app.status.state === 'upgrade_required' || app.upgradeNoticeOpen)}
   <UpgradeRequiredModal
     pendingChanges={app.status.pending}
     pendingMedia={app.status.mediaPending}

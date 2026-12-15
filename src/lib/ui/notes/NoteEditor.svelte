@@ -54,7 +54,6 @@
   import Icon from '../components/Icon.svelte';
   import CardView from '../components/CardView.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
-  import NoteDeleteConfirmDialog from './ConfirmDialog.svelte';
 
   let {
     noteId = null,
@@ -92,6 +91,7 @@
   let loading = $state(true);
   let saving = $state(false);
   let error = $state('');
+  let previewError = $state('');
   let notice = $state('');
   let dirty = $state(false);
 
@@ -234,8 +234,8 @@
         });
       }
     }
-    if (previewTimer) clearTimeout(previewTimer);
     previewSeq += 1;
+    if (previewTimer) clearTimeout(previewTimer);
     revokeFieldMediaUrls();
   });
 
@@ -567,15 +567,15 @@
 
   function cardLabel(
     input: { cardOrd: number; templateId: string | null },
-    typeId = selectedTypeId,
-    def = definition
+    typeId: string,
+    def: NoteTypeDefinition
   ): string {
     if (typeId === 'reversed') {
       return input.cardOrd === 1 ? '뒤 → 앞' : '앞 → 뒤';
     }
     if (typeId === 'cloze') return `빈칸 ${input.cardOrd}`;
     if (typeId === 'type') return '입력형';
-    if (def && input.templateId) {
+    if (input.templateId) {
       const template = def.templates.find((row) => row.id === input.templateId);
       return template?.name ?? input.templateId;
     }
@@ -584,15 +584,15 @@
 
   function cardDirection(
     input: { cardOrd: number; templateId: string | null },
-    typeId = selectedTypeId,
-    def = definition
+    typeId: string,
+    def: NoteTypeDefinition
   ): string {
     if (typeId === 'reversed') {
       return input.cardOrd === 1 ? '뒷면 → 앞면' : '앞면 → 뒷면';
     }
     if (typeId === 'cloze') return `빈칸 c${input.cardOrd}`;
     if (typeId === 'basic' || typeId === 'type') return '앞면 → 뒷면';
-    if (def && input.templateId) {
+    if (input.templateId) {
       const template = def.templates.find((row) => row.id === input.templateId);
       return template?.name ?? input.templateId;
     }
@@ -606,80 +606,95 @@
 
   async function refreshPreview() {
     const seq = ++previewSeq;
-    const def = definition;
-    const versionId = loadedVersionId;
-    const typeId = selectedTypeId;
-    const currentFields = fields;
-    const currentTags = tags;
-    const deckName = deckLabelValue;
+    const snapshotDefinition = definition;
+    const snapshotVersionId = loadedVersionId;
+    const snapshotTypeId = selectedTypeId;
+    const snapshotFields = { ...fields };
+    const snapshotTags = [...tags];
+    const snapshotDeckLabel = deckLabelValue;
     const originalId = original?.id ?? null;
-    if (!def || !versionId) {
+    const draftId = originalId ?? 'draft-note';
+
+    if (!snapshotDefinition || !snapshotVersionId) {
       previewCards = [];
       missing = [];
       nested = [];
       noCards = false;
+      duplicate = null;
+      previewError = '';
       return;
     }
 
-    missing = missingRequiredFields(typeId, def, currentFields);
-    nested = nestedClozeFields(def, currentFields);
-    duplicate = null;
+    try {
+      const nextMissing = missingRequiredFields(snapshotTypeId, snapshotDefinition, snapshotFields);
+      const nextNested = nestedClozeFields(snapshotDefinition, snapshotFields);
+      const computed = await computeCards(
+        { id: draftId, notetype: snapshotTypeId, fields: snapshotFields },
+        { id: snapshotVersionId, typeId: snapshotTypeId, definition: snapshotDefinition }
+      );
+      if (seq !== previewSeq) return;
 
-    const draftId = originalId ?? 'draft-note';
-    const computed = await computeCards(
-      { id: draftId, notetype: typeId, fields: currentFields },
-      { id: versionId, typeId, definition: def }
-    );
+      const sortText = extractSortText(
+        { id: draftId, notetype: snapshotTypeId, fields: snapshotFields },
+        { id: snapshotVersionId, typeId: snapshotTypeId, definition: snapshotDefinition }
+      );
+      const value = await checksum(sortText);
+      if (seq !== previewSeq) return;
 
-    const sortText = extractSortText(
-      { id: draftId, notetype: typeId, fields: currentFields },
-      { id: versionId, typeId, definition: def }
-    );
-    const value = await checksum(sortText);
-    const sameType = await store.db.note.filter((row) => row.notetype === typeId).toArray();
-    const foundDuplicate =
-      findDuplicateNote(sameType, typeId, value, originalId ?? draftId) ?? null;
+      const sameType = await store.db.note
+        .filter((row) => row.notetype === snapshotTypeId)
+        .toArray();
+      if (seq !== previewSeq) return;
+      const foundDuplicate =
+        findDuplicateNote(sameType, snapshotTypeId, value, originalId ?? draftId) ?? null;
 
-    if (seq !== previewSeq) return;
-    noCards = computed.length === 0;
-    duplicate = foundDuplicate;
+      const builtin = isBuiltinNoteTypeId(snapshotTypeId);
+      const next: PreviewCard[] = [];
+      for (const card of computed) {
+        const input = builtin
+          ? {
+              noteType: snapshotTypeId as BuiltinNoteTypeId,
+              cardOrd: card.cardOrd,
+              fields: snapshotFields,
+              deckName: snapshotDeckLabel,
+              tags: snapshotTags
+            }
+          : {
+              noteType: snapshotTypeId,
+              definition: snapshotDefinition,
+              templateId: card.templateId ?? '',
+              fields: snapshotFields,
+              deckName: snapshotDeckLabel,
+              tags: snapshotTags
+            };
+        // CardView sanitizes and isolates both modes (D 4절, J 7절), so the
+        // preview renders exactly like the study screen — Shadow DOM and type
+        // CSS included.
+        const rendered = renderFaces(input);
+        next.push({
+          key: card.id,
+          label: cardLabel(card, snapshotTypeId, snapshotDefinition),
+          direction: cardDirection(card, snapshotTypeId, snapshotDefinition),
+          front: rendered.front,
+          back: rendered.back,
+          mode: rendered.mode,
+          // Type CSS applies to custom types only (StudyScreen does the same).
+          css: builtin ? '' : snapshotDefinition.css
+        });
+      }
 
-    const next: PreviewCard[] = [];
-    for (const card of computed) {
-      const input = isBuiltinNoteTypeId(typeId)
-        ? {
-            noteType: typeId as BuiltinNoteTypeId,
-            cardOrd: card.cardOrd,
-            fields: currentFields,
-            deckName,
-            tags: currentTags
-          }
-        : {
-            noteType: typeId,
-            definition: def,
-            templateId: card.templateId ?? '',
-            fields: currentFields,
-            deckName,
-            tags: currentTags
-          };
-      // CardView sanitizes and isolates both modes (D 4절, J 7절), so the
-      // preview renders exactly like the study screen — Shadow DOM and type
-      // CSS included.
-      const rendered = renderFaces(input);
-      next.push({
-        key: card.id,
-        label: cardLabel(card, typeId, def),
-        direction: cardDirection(card, typeId, def),
-        front: rendered.front,
-        back: rendered.back,
-        mode: rendered.mode,
-        // Type CSS applies to custom types only (StudyScreen does the same).
-        css: isBuiltinNoteTypeId(typeId) ? '' : def.css
-      });
+      if (seq !== previewSeq) return;
+      missing = nextMissing;
+      nested = nextNested;
+      noCards = computed.length === 0;
+      duplicate = foundDuplicate;
+      activePreview = Math.min(activePreview, Math.max(next.length - 1, 0));
+      previewCards = next;
+      previewError = '';
+    } catch (cause) {
+      if (seq !== previewSeq) return;
+      previewError = cause instanceof Error ? cause.message : '카드 미리보기를 만들지 못했습니다.';
     }
-
-    activePreview = Math.min(activePreview, Math.max(next.length - 1, 0));
-    previewCards = next;
   }
 
   async function startVersionApply() {
@@ -1402,7 +1417,7 @@
             <p class="persist-note">저장 후에도 덱, 노트 유형, 태그는 유지됩니다.</p>
           {/if}
 
-          {#if missing.length > 0 || nested.length > 0 || noCards || duplicate || (error && definition) || notice}
+          {#if missing.length > 0 || nested.length > 0 || noCards || duplicate || previewError || (error && definition) || notice}
             <div class="messages">
               {#if missing.length > 0}
                 <AlertBanner tone="warning">
@@ -1427,6 +1442,9 @@
                 <AlertBanner tone="warning">
                   같은 유형에 정렬 값이 같은 노트가 있습니다. 중복일 수 있습니다(저장 가능).
                 </AlertBanner>
+              {/if}
+              {#if previewError}
+                <AlertBanner tone="alert">{previewError}</AlertBanner>
               {/if}
               {#if error && definition}
                 <AlertBanner tone="alert">{error}</AlertBanner>
@@ -1630,12 +1648,12 @@
   {/if}
 </section>
 
-<NoteDeleteConfirmDialog
+<ConfirmDialog
   open={confirmOpen}
   title="노트를 삭제할까요?"
-  message="이 노트와 카드, 태그를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다."
+  description="이 노트와 카드, 태그를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다."
   confirmLabel="노트 삭제"
-  danger
+  tone="danger"
   onconfirm={deleteNote}
   oncancel={() => (confirmOpen = false)}
 />

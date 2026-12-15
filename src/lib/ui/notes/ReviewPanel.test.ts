@@ -2,7 +2,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import { getByRole } from '@testing-library/dom';
-import type { CardRow, DeckRow, NoteRow, NoteTypeRow } from '../../client/db/tables.js';
+import type {
+  CardRow,
+  DeckRow,
+  NoteRow,
+  NoteTypeRow,
+  NoteTypeVersionRow
+} from '../../client/db/tables.js';
+import type { NoteTypeDefinition } from '../../shared/types.js';
 import ReviewPanel from './ReviewPanel.svelte';
 
 const NOW = Date.parse('2026-01-10T00:00:00.000Z');
@@ -105,7 +112,10 @@ async function flush(): Promise<void> {
   await tick();
 }
 
-async function mountPanel(online: boolean): Promise<HTMLElement> {
+async function mountPanel(
+  online: boolean,
+  overrides: Record<string, unknown> = {}
+): Promise<HTMLElement> {
   const target = document.createElement('div');
   document.body.append(target);
   const instance = mount(ReviewPanel, {
@@ -118,13 +128,83 @@ async function mountPanel(online: boolean): Promise<HTMLElement> {
       types,
       versions: [],
       online,
-      onRefresh: vi.fn()
+      onRefresh: vi.fn(),
+      ...overrides
     }
   });
   mounted.push({ instance, target });
   await flush();
   return target;
 }
+
+const htmlType: NoteTypeRow = {
+  id: 'html-type',
+  name: 'HTML 유형',
+  current_version_id: 'html-v1',
+  archived_at: null,
+  created_at: NOW,
+  updated_at: NOW,
+  deleted_at: null,
+  device_id: null,
+  server_seq: 1
+};
+
+const basicDefinition: NoteTypeDefinition = {
+  fields: [
+    { id: 'front', name: '앞면', kind: 'markdown', required: true },
+    { id: 'back', name: '뒷면', kind: 'markdown', required: false }
+  ],
+  sort_field_id: 'front',
+  templates: [
+    {
+      id: 'card-1',
+      name: '기본',
+      mode: 'blocks',
+      front: [{ field_id: 'front', style: 'body' }],
+      back: [{ field_id: 'back', style: 'body' }]
+    }
+  ],
+  css: ''
+};
+
+const htmlDefinition: NoteTypeDefinition = {
+  fields: [
+    { id: 'f1', name: '앞', kind: 'markdown', required: true },
+    { id: 'f2', name: '뒤', kind: 'markdown', required: false }
+  ],
+  sort_field_id: 'f1',
+  templates: [
+    {
+      id: 't1',
+      name: 'HTML',
+      mode: 'html',
+      front_html: '<div class="html-front">{{f:f1}}</div>',
+      back_html: '<div class="html-back">{{f:f2}}</div>'
+    }
+  ],
+  css: '.html-front { color: rgb(1, 2, 3); }'
+};
+
+const versions: NoteTypeVersionRow[] = [
+  {
+    id: 'basic@1',
+    type_id: 'basic',
+    parent_id: null,
+    definition: basicDefinition,
+    created_at: NOW,
+    device_id: null,
+    server_seq: 1
+  },
+  {
+    id: 'html-v1',
+    type_id: 'html-type',
+    parent_id: null,
+    definition: htmlDefinition,
+    created_at: NOW,
+    device_id: null,
+    server_seq: 1
+  }
+];
 
 afterEach(async () => {
   for (const item of mounted.splice(0)) {
@@ -192,5 +272,37 @@ describe('ReviewPanel (H P04 AI 검토 탭)', () => {
       const button = getByRole(target, 'button', { name }) as HTMLButtonElement;
       expect(button.disabled, name).toBe(false);
     }
+  });
+
+  it('switches from an HTML template preview to a blocks preview without stale Shadow DOM', async () => {
+    const htmlNote: NoteRow = {
+      ...notes[0]!,
+      id: 'html-note',
+      notetype: 'html-type',
+      version_id: 'html-v1',
+      fields: { f1: 'HTML 앞면', f2: 'HTML 뒷면' },
+      sort_text: 'HTML 초안',
+      checksum: 3,
+      created_at: NOW + 2
+    };
+    const target = await mountPanel(true, {
+      notes: [...notes, htmlNote],
+      types: [...types, htmlType],
+      versions
+    });
+
+    (getByRole(target, 'button', { name: 'HTML 초안 앞뒤 미리보기' }) as HTMLButtonElement).click();
+    await flush();
+    const detail = target.querySelector<HTMLElement>('aside[aria-label="제안 미리보기"]')!;
+    const htmlHost = detail.querySelector<HTMLElement>('.face-card .card-host')!;
+    expect(htmlHost.shadowRoot).not.toBeNull();
+    expect(htmlHost.shadowRoot?.textContent).toContain('HTML 앞면');
+
+    (getByRole(target, 'button', { name: '초안 제목 앞뒤 미리보기' }) as HTMLButtonElement).click();
+    await flush();
+    const host = detail.querySelector<HTMLElement>('.face-card .card-host')!;
+    expect(host.shadowRoot).toBeNull();
+    expect(host.textContent).toContain('초안 제목');
+    expect(detail.textContent).not.toContain('HTML 앞면');
   });
 });

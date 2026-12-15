@@ -22,7 +22,12 @@ const mocks = vi.hoisted(() => ({
   runtime: {
     db: {},
     start: vi.fn(),
-    engine: { request: vi.fn() }
+    resumeAfterDeviceChange: vi.fn(),
+    engine: {
+      request: vi.fn(),
+      getStatus: vi.fn(() => ({ state: 'idle' })),
+      resume: vi.fn()
+    }
   }
 }));
 
@@ -33,7 +38,8 @@ vi.mock('#lib/client/index.js', () => ({
   getSyncState: vi.fn(async () => ({ device_id: '' })),
   applyLoginDevice: vi.fn(async () => ({ changed: false, pending: 0, mediaPending: 0 })),
   adoptPendingForNewDevice: vi.fn(),
-  discardPendingForNewDevice: vi.fn()
+  discardPendingForNewDevice: vi.fn(),
+  pendingDeviceWork: vi.fn(async () => null)
 }));
 vi.mock('#lib/ui/auth.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('#lib/ui/auth.js')>();

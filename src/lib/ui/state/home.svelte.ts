@@ -120,12 +120,14 @@ class HomeState {
       );
 
       const summaries: DeckSummary[] = [];
+      let dueReviews = 0;
       for (const deck of activeDecks) {
         const queue = deckQueues.get(deck.id)!;
         const learning = queue.counts.learningToday + queue.counts.dayLearning;
         const review = queue.counts.reviews;
         const newCount = queue.counts.new;
         const total = learning + review + newCount;
+        dueReviews += queue.dueReviews;
         summaries.push({
           id: deck.id,
           name: deck.name,
@@ -173,8 +175,7 @@ class HomeState {
       this.today = summarizeReviewLogs(logs, undoRows, start);
       this.todayDateLabel = formatStudyDate(start, settings.timezone);
       this.todayDateLabelCompact = formatStudyDate(start, settings.timezone, true);
-      this.limitWarning =
-        summaries.reduce((total, deck) => total + deck.reviewCount, 0) > settings.newPerDay * 10;
+      this.limitWarning = dueReviews > settings.newPerDay * 10;
       this.error = '';
       this.loadedAt = now;
     } catch (error) {

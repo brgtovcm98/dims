@@ -217,12 +217,14 @@
   });
 </script>
 
-<div class="card-host" bind:this={host} data-card-mode={mode} data-card-face={face}>
-  {#if mode === 'blocks'}
-    <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by core/render -->
-    {@html blocksHtml}
-  {/if}
-</div>
+{#key mode}
+  <div class="card-host" bind:this={host} data-card-mode={mode} data-card-face={face}>
+    {#if mode === 'blocks'}
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by core/render -->
+      {@html blocksHtml}
+    {/if}
+  </div>
+{/key}
 
 <style>
   .card-host {
