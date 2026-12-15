@@ -337,6 +337,11 @@ export function handleNoteUpsert(
     return { status: 'applied' };
   }
 
+  // D 1절 / F 5절: a note's notetype never changes after creation.
+  if (existing && existing.notetype !== payload.notetype) {
+    return { status: 'rejected', reason: 'invalid_input' };
+  }
+
   // F 5절: version mismatch is checked before LWW.
   if (existing && existing.versionId !== payload.version_id) {
     if (payload.original_version_id !== existing.versionId) {

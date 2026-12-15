@@ -52,4 +52,14 @@ describe('plainText', () => {
   it('decodes HTML entities', () => {
     expect(decodeHtmlEntities('a&nbsp;b&amp;c&#65;&#x42;')).toBe('a b&cAB');
   });
+
+  it('keeps out-of-range, surrogate and NUL numeric entities as raw text', () => {
+    for (const raw of ['&#1114112;', '&#x110000;', '&#xD800;', '&#xDFFF;', '&#0;', '&#x0;']) {
+      expect(decodeHtmlEntities(`a${raw}b`)).toBe(`a${raw}b`);
+    }
+    expect(decodeHtmlEntities('&#x10FFFF;')).toBe(String.fromCodePoint(0x10ffff));
+    expect(plainText('a &#1114112; b')).toBe('a &#1114112; b');
+    expect(plainText('&#0;')).toBe('&#0;');
+    expect(hasFieldValue('&#xD800;')).toBe(true);
+  });
 });
