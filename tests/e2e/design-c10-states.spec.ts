@@ -40,7 +40,7 @@ test('C7 offline entry on /import shows the online-required card', async ({
   context
 }, testInfo) => {
   const page = await openWithSession(context, { path: '/import' });
-  await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '임포트', exact: true })).toBeVisible({
     timeout: 20_000
   });
   await goOffline(context, page);
