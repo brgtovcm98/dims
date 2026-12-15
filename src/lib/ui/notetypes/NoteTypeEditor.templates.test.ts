@@ -104,9 +104,10 @@ async function waitFor(predicate: () => boolean | Promise<boolean>, attempts = 8
 }
 
 function buttonByText(root: ParentNode, text: string): HTMLButtonElement {
-  const button = [...root.querySelectorAll('button')].find(
-    (candidate) => candidate.textContent?.trim() === text
-  );
+  const buttons = [...root.querySelectorAll('button')];
+  const button =
+    buttons.find((candidate) => candidate.textContent?.trim() === text) ??
+    buttons.find((candidate) => candidate.getAttribute('aria-label') === text);
   if (!button) throw new Error(`button not found: ${text}`);
   return button;
 }
@@ -175,13 +176,13 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     styleSelect.dispatchEvent(new Event('change', { bubbles: true }));
     await flush();
 
-    buttonByText(target, '새 버전 저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => document.querySelector('.dialog') !== null);
     const dialog = document.querySelector('.dialog') as HTMLElement;
     expect(dialog.textContent).toContain('템플릿 추가: 새 방향');
     expect(dialog.textContent).toContain('템플릿 순서 변경: 역방향 → 기본 → 새 방향');
     expect(dialog.textContent).toContain('템플릿 변경: 기본 (내용 변경)');
-    expect(dialog.textContent).toContain('기존 노트: 1개');
+    expect(dialog.textContent).toContain('기존 노트 1개 · v1 유지');
 
     buttonByText(dialog, '새 버전 저장').click();
     await waitFor(
@@ -209,12 +210,12 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     buttonByText(target, '삭제').click();
     await waitFor(() => target.querySelectorAll('.direction-item').length === 1);
 
-    buttonByText(target, '새 버전 저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => document.querySelector('.dialog') !== null);
     const dialog = document.querySelector('.dialog') as HTMLElement;
     expect(dialog.textContent).toContain('템플릿 삭제: 역방향');
     expect(dialog.textContent).toContain('템플릿 "역방향" · 카드가 있는 노트 1개');
-    expect(dialog.textContent).toContain('기존 노트: 1개');
+    expect(dialog.textContent).toContain('기존 노트 1개 · v1 유지');
   });
 
   it('blocks saving when a template face has no valid field (core/notetype/validate)', async () => {
@@ -229,7 +230,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
         target.querySelector('.block-row') !== null && target.querySelector('.face-column') !== null
     );
 
-    buttonByText(target, '새 버전 저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(
       () =>
         target.textContent?.includes('템플릿 앞면·뒷면에 유효한 필드가 하나 이상 필요합니다.') ??
@@ -253,7 +254,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     expect([...modeGroup.querySelectorAll('button')].every((button) => button.disabled)).toBe(true);
     expect(
       [...target.querySelectorAll('button')].some(
-        (button) => button.textContent?.trim() === '새 버전 저장'
+        (button) => button.textContent?.trim() === '변경 사항 저장'
       )
     ).toBe(false);
   });
@@ -296,9 +297,10 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     buttonByText(target, '필드').click();
     await waitFor(() => target.querySelectorAll('tbody tr').length === 3);
     const extraFieldRow = [...target.querySelectorAll('tbody tr')].find(
-      (row) => row.querySelector<HTMLInputElement>('input[aria-label="Extra 표시 이름"]') !== null
+      (row) => row.querySelector('button[aria-label="Extra 표시 이름 편집"]') !== null
     )!;
-    buttonByText(extraFieldRow, '삭제').click();
+    extraFieldRow.querySelector<HTMLElement>('summary[aria-label="Extra 필드 메뉴"]')!.click();
+    extraFieldRow.querySelector<HTMLButtonElement>('button[aria-label="Extra 삭제"]')!.click();
     await waitFor(() => target.textContent?.includes('참조하는 템플릿이 있습니다') ?? false);
     expect(target.textContent).toContain('새 방향');
     expect(target.querySelectorAll('tbody tr')).toHaveLength(3);
@@ -345,7 +347,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     editableFront.value = '{{없는필드}}';
     editableFront.dispatchEvent(new Event('input', { bubbles: true }));
     await flush();
-    buttonByText(target, '새 버전 저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => target.textContent?.includes('템플릿이 없는 필드를 참조합니다.') ?? false);
     expect(document.querySelector('.dialog')).toBeNull();
     expect(await runtime.db.note_type_version.where('type_id').equals('custom').count()).toBe(1);
@@ -354,7 +356,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     editableFront.value = '<div class="q">{{Front}}</div>\n{{#Back}}{{Back}}{{/Back}}';
     editableFront.dispatchEvent(new Event('input', { bubbles: true }));
     await flush();
-    buttonByText(target, '새 버전 저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => document.querySelector('.dialog') !== null);
     const dialog = document.querySelector('.dialog') as HTMLElement;
     expect(dialog.textContent).toContain('방식 변경');
@@ -443,7 +445,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     expect(restored.value).toContain('{{Example}}');
     expect(restored.value).toContain('block-title');
 
-    buttonByText(target, '새 버전 저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(
       async () =>
         (await runtime.db.note_type_version.where('type_id').equals('reset-test').count()) === 2
@@ -565,7 +567,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     await waitFor(() => target.querySelector('textarea[aria-label="앞면 HTML"]') === null);
     await waitFor(() => target.querySelectorAll('.block-row').length === 3);
 
-    buttonByText(target, '새 버전 저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => document.querySelector('.dialog') !== null);
     const saveDialog = document.querySelector('.dialog') as HTMLElement;
     buttonByText(saveDialog, '새 버전 저장').click();

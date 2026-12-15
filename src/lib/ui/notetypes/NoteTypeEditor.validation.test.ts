@@ -99,9 +99,10 @@ async function waitFor(predicate: () => boolean | Promise<boolean>, attempts = 8
 }
 
 function buttonByText(root: ParentNode, text: string): HTMLButtonElement {
-  const button = [...root.querySelectorAll('button')].find(
-    (candidate) => candidate.textContent?.trim() === text
-  );
+  const buttons = [...root.querySelectorAll('button')];
+  const button =
+    buttons.find((candidate) => candidate.textContent?.trim() === text) ??
+    buttons.find((candidate) => candidate.getAttribute('aria-label') === text);
   if (!button) throw new Error(`button not found: ${text}`);
   return button;
 }
@@ -132,7 +133,7 @@ describe('NoteTypeEditor validation cost (F7)', () => {
     await tick();
     expect(calls.prepare).toBe(0);
 
-    buttonByText(target, '새 버전 저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => target.textContent?.includes('템플릿이 없는 필드를 참조합니다.') ?? false);
     expect(calls.prepare).toBeGreaterThan(0);
     expect(document.querySelector('.dialog')).toBeNull();

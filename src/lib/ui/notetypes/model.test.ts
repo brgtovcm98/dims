@@ -5,13 +5,19 @@ import type { NoteTypeDefinition } from '../../shared/types.js';
 import {
   buildBlankDefinition,
   buildNoteTypeListItems,
+  builtinTypeDescription,
   computeExcludedStats,
   definitionsEqual,
+  FIELD_KIND_OPTIONS,
+  fieldKindLabel,
   nextVersionNumber,
   prepareDefinitionForSave,
+  splitNoteTypeListItems,
   summarizeVersionDiff,
   uniqueCloneName,
-  versionNumber
+  userTypeMenuItems,
+  versionNumber,
+  versionSaveHeadline
 } from './model.js';
 import { diffVersions } from '../../core/notetype/index.js';
 
@@ -278,5 +284,58 @@ describe('P09/P11 summary helpers', () => {
     expect(stats.fields[0]?.noteCount).toBe(1);
     expect(stats.templates[0]?.noteCount).toBe(0);
     expect(stats.templates[1]?.noteCount).toBe(1);
+  });
+});
+
+describe('C11a note type list and field helpers', () => {
+  it('splits custom, built-in and archived items into sections and orders built-ins', () => {
+    const types = [
+      row({ id: 'basic', name: '기본' }),
+      row({ id: 'type', name: '입력형' }),
+      row({ id: 'reversed', name: '양방향' }),
+      row({ id: 'cloze', name: '빈칸 채우기' }),
+      row({ id: 'custom', name: 'Custom' }),
+      row({ id: 'old', name: 'Old', archived_at: NOW })
+    ];
+    const versions = types.map((type) =>
+      version({ id: type.current_version_id, type_id: type.id, definition })
+    );
+    const sections = splitNoteTypeListItems(
+      buildNoteTypeListItems({ types, versions, notes: [note({ id: 'n1', notetype: 'custom' })] })
+    );
+    expect(sections.custom.map((item) => item.id)).toEqual(['custom']);
+    expect(sections.builtin.map((item) => item.id)).toEqual(['basic', 'reversed', 'cloze', 'type']);
+    expect(sections.archived.map((item) => item.id)).toEqual(['old']);
+    expect(builtinTypeDescription('basic')).toBe('앞면과 뒷면을 한 방향으로 학습합니다.');
+    expect(builtinTypeDescription('cloze')).toBe('문장 속 빈칸을 떠올립니다.');
+  });
+
+  it('lists the user type menu items with the delete gate', () => {
+    expect(userTypeMenuItems({ noteCount: 0 }, false)).toEqual([
+      { action: 'rename', label: '이름 변경', disabled: false },
+      { action: 'duplicate', label: '복제', disabled: false },
+      { action: 'delete', label: '삭제', disabled: false }
+    ]);
+    const blocked = userTypeMenuItems({ noteCount: 2 }, false);
+    expect(blocked[2]).toMatchObject({ action: 'delete', label: '삭제', disabled: true });
+    expect(blocked[2]?.title).toContain('삭제할 수 없습니다');
+    expect(userTypeMenuItems({ noteCount: 0 }, true).every((item) => item.disabled)).toBe(true);
+  });
+
+  it('uses Korean field kind display labels while keeping the stored values', () => {
+    expect(FIELD_KIND_OPTIONS).toEqual([
+      { value: 'markdown', label: '텍스트' },
+      { value: 'image', label: '이미지' },
+      { value: 'audio', label: '오디오' }
+    ]);
+    expect(fieldKindLabel('markdown')).toBe('텍스트');
+    expect(fieldKindLabel('image')).toBe('이미지');
+    expect(fieldKindLabel('audio')).toBe('오디오');
+  });
+
+  it('builds the D11 save headline with the type name and version transition', () => {
+    expect(
+      versionSaveHeadline({ typeName: '일본어 단어', currentVersion: 2, nextVersion: 3 })
+    ).toBe('일본어 단어 · v2 → v3');
   });
 });

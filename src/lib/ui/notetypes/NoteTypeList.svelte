@@ -10,8 +10,19 @@
   import { uuidv7 } from '../../core/ids/uuidv7.js';
   import { getRuntime } from '../runtime.js';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import Icon from '../components/Icon.svelte';
   import TextField from '../components/TextField.svelte';
-  import { buildNoteTypeListItems, definitionOfVersion, uniqueCloneName } from './model.js';
+  import { settingsTabHref } from '../states.js';
+  import {
+    buildNoteTypeListItems,
+    builtinTypeDescription,
+    definitionOfVersion,
+    splitNoteTypeListItems,
+    uniqueCloneName,
+    userTypeMenuItems,
+    type NoteTypeListItem,
+    type UserTypeMenuItem
+  } from './model.js';
 
   const runtime = getRuntime();
   const store = runtime.store;
@@ -33,8 +44,8 @@
   let duplicateTarget = $state<{ id: string; name: string } | null>(null);
 
   let items = $derived(buildNoteTypeListItems({ types, versions, notes }));
-  let activeItems = $derived(items.filter((item) => !item.archived));
-  let archivedItems = $derived(items.filter((item) => item.archived));
+  let sections = $derived(splitNoteTypeListItems(items));
+  const settingsHref = $derived(settingsTabHref(resolve('/(local)/settings'), 'types'));
 
   let unsubscribe: (() => void) | null = null;
 
@@ -72,7 +83,22 @@
     }
   }
 
+  function closeMenus(): void {
+    for (const details of document.querySelectorAll<HTMLDetailsElement>('details.type-menu')) {
+      details.open = false;
+    }
+  }
+
+  function handleMenuAction(item: NoteTypeListItem, menu: UserTypeMenuItem): void {
+    closeMenus();
+    if (menu.disabled) return;
+    if (menu.action === 'rename') openRename(item);
+    else if (menu.action === 'duplicate') void duplicate(item);
+    else deleteTarget = { id: item.id, name: item.name };
+  }
+
   function openRename(item: { id: string; name: string }) {
+    closeMenus();
     renameTarget = { id: item.id, name: item.name };
     renameValue = item.name;
     renameError = '';
@@ -101,6 +127,7 @@
   }
 
   async function duplicate(item: { id: string; name: string }) {
+    closeMenus();
     if (item.id === 'cloze' || item.id === 'type') {
       duplicateTarget = { id: item.id, name: item.name };
       return;
@@ -173,16 +200,27 @@
 </script>
 
 <svelte:head>
-  <title>노트 유형 관리 · Dims</title>
+  <title>노트 유형 · Dims</title>
 </svelte:head>
 
-<div class="dims-page types-page">
-  <header class="dims-page-header">
-    <div>
-      <h1>노트 유형 관리</h1>
-      <p class="muted sub">기본 유형은 읽기 전용입니다. 복제한 사용자 유형을 편집해 사용하세요.</p>
-    </div>
-    <a class="primary" href={resolve('/(local)/note-types/new')}>+ 유형 만들기</a>
+<div class="types-page">
+  <header class="mobile-top">
+    <!-- eslint-disable svelte/no-navigation-without-resolve -- query string tab -->
+    <a class="mobile-back" href={settingsHref}>
+      <Icon name="chevronLeft" size={18} /> 설정
+    </a>
+    <!-- eslint-enable svelte/no-navigation-without-resolve -->
+    <h1 class="mobile-title">노트 유형</h1>
+    <a class="mobile-create" href={resolve('/(local)/note-types/new')}>
+      <Icon name="plus" size={15} /> 새 유형
+    </a>
+  </header>
+
+  <header class="desktop-header">
+    <h1>노트 유형</h1>
+    <a class="primary" href={resolve('/(local)/note-types/new')}>
+      <Icon name="plus" size={16} /> 새 유형 만들기
+    </a>
   </header>
 
   {#if error}
@@ -193,96 +231,156 @@
   {/if}
 
   {#if loading}
-    <p class="muted">불러오는 중…</p>
-  {:else if activeItems.length === 0}
-    <div class="empty dims-card">
-      <p>노트 유형이 없습니다.</p>
-      <a class="primary" href={resolve('/(local)/note-types/new')}>첫 유형 만들기</a>
-    </div>
+    <p class="muted loading">불러오는 중…</p>
   {:else}
-    <section aria-label="사용 중인 노트 유형">
-      <ul class="type-list">
-        {#each activeItems as item (item.id)}
-          <li class="dims-card type-row">
-            <div class="type-main">
-              <div class="title-line">
-                <h2>{item.name}</h2>
-                <span class="pill">{item.builtin ? '기본' : '사용자'}</span>
-                <span class="pill soft">v{item.versionNumber}</span>
+    <section class="type-section custom-section" aria-label="사용자 정의">
+      <div class="section-head">
+        <h2>사용자 정의</h2>
+      </div>
+      {#if sections.custom.length === 0}
+        <div class="empty-custom">
+          <p class="muted">아직 만든 사용자 정의 유형이 없습니다.</p>
+          <a class="secondary-link" href={resolve('/(local)/note-types/new')}>새 유형 만들기</a>
+        </div>
+      {:else}
+        <ul class="type-list">
+          {#each sections.custom as item (item.id)}
+            <li class="dims-card type-card type-row">
+              <span class="type-icon" aria-hidden="true">
+                <Icon name="layoutTemplate" size={24} />
+              </span>
+              <div class="type-main">
+                <div class="title-line">
+                  <h3>
+                    <a
+                      class="type-name-link"
+                      href={resolve('/(local)/note-types/[id]', { id: item.id })}
+                      aria-label={`${item.name} 유형 편집`}
+                    >
+                      {item.name}
+                    </a>
+                  </h3>
+                </div>
+                <p class="meta">
+                  필드 {item.fieldCount}개 · 카드 템플릿 {item.templateCount}개 · 노트 {item.noteCount}개
+                </p>
+                {#if item.noteCount > 0}
+                  <p class="hint">노트가 사용 중이어서 삭제할 수 없습니다.</p>
+                {/if}
               </div>
-              <p class="meta">
-                필드 {item.fieldCount}개 · 템플릿 {item.templateCount}개 · 사용 노트 {item.noteCount}개
-              </p>
-            </div>
-            <div class="row-actions">
-              <a class="link-button" href={resolve('/(local)/note-types/[id]', { id: item.id })}>
-                {item.builtin ? '필드 보기' : '편집'}
-              </a>
-              {#if !item.builtin}
-                <button type="button" class="link-button" onclick={() => openRename(item)}>
-                  이름 변경
-                </button>
-                <button
-                  type="button"
-                  class="link-button"
-                  onclick={() => duplicate(item)}
-                  disabled={busy}
-                >
-                  복제
-                </button>
-                <button
-                  type="button"
-                  class="link-button danger"
-                  onclick={() => (deleteTarget = { id: item.id, name: item.name })}
-                  disabled={busy || item.noteCount > 0}
-                  title={item.noteCount > 0
-                    ? '노트가 사용 중인 유형은 삭제할 수 없습니다.'
-                    : undefined}
-                >
-                  삭제
-                </button>
-              {:else}
-                <button
-                  type="button"
-                  class="link-button"
-                  onclick={() => duplicate(item)}
-                  disabled={busy}
-                >
-                  복제
-                </button>
-              {/if}
-            </div>
-            {#if !item.builtin && item.noteCount > 0}
-              <p class="hint">노트가 사용 중이어서 삭제할 수 없습니다.</p>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+              <div class="row-actions">
+                <a class="action-btn" href={resolve('/(local)/notes/new')}>
+                  <Icon name="plus" size={15} /> 노트 추가
+                </a>
+                <a class="action-btn" href={resolve('/(local)/note-types/[id]', { id: item.id })}>
+                  <Icon name="pencil" size={15} /> 유형 편집
+                </a>
+                <details class="type-menu more-menu">
+                  <summary aria-label={`${item.name} 유형 메뉴`}>
+                    <Icon name="more" size={20} />
+                  </summary>
+                  <div class="menu-pop" role="menu">
+                    {#each userTypeMenuItems(item, busy) as menu (menu.action)}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        class:danger={menu.action === 'delete'}
+                        disabled={menu.disabled}
+                        title={menu.title}
+                        onclick={() => handleMenuAction(item, menu)}
+                      >
+                        {#if menu.action === 'rename'}
+                          <Icon name="pencil" size={15} />
+                        {:else if menu.action === 'duplicate'}
+                          <Icon name="copy" size={15} />
+                        {:else}
+                          <Icon name="trash" size={15} />
+                        {/if}
+                        {menu.label}
+                      </button>
+                    {/each}
+                  </div>
+                </details>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </section>
-  {/if}
 
-  {#if archivedItems.length > 0}
-    <section aria-label="보관된 노트 유형" class="archived">
-      <h2>보관됨</h2>
-      <ul class="type-list">
-        {#each archivedItems as item (item.id)}
-          <li class="dims-card type-row muted-row">
-            <div class="type-main">
-              <div class="title-line">
-                <h2>{item.name}</h2>
-                <span class="pill soft">보관됨</span>
-              </div>
-              <p class="meta">필드 {item.fieldCount}개 · 템플릿 {item.templateCount}개</p>
-            </div>
-            <div class="row-actions">
-              <a class="link-button" href={resolve('/(local)/note-types/[id]', { id: item.id })}>
-                필드 보기
-              </a>
-            </div>
+    <section class="type-section builtin-section" aria-label="기본 제공">
+      <div class="section-head">
+        <h2 aria-label="기본 제공">
+          <span class="desktop-label">기본 제공</span>
+          <span class="mobile-label" aria-hidden="true">기본 유형(변경 불가)</span>
+        </h2>
+        <p class="section-note">기본 유형은 복제해서 편집할 수 있습니다.</p>
+      </div>
+      <ul class="builtin-list dims-card">
+        {#each sections.builtin as item (item.id)}
+          <li class="builtin-row type-row">
+            <span class="lock-icon" aria-hidden="true"><Icon name="lock" size={17} /></span>
+            <a
+              class="builtin-name"
+              href={resolve('/(local)/note-types/[id]', { id: item.id })}
+              aria-label={`${item.name} 필드 보기`}
+            >
+              {item.name}
+            </a>
+            <span class="builtin-desc">{builtinTypeDescription(item.id)}</span>
+            <span class="builtin-meta">
+              필드 {item.fieldCount} · 템플릿 {item.templateCount} · 노트 {item.noteCount}개
+            </span>
+            <button
+              type="button"
+              class="action-btn copy-action"
+              onclick={() => duplicate(item)}
+              disabled={busy}
+              aria-label={`${item.name} 복제`}
+            >
+              <Icon name="copy" size={15} /> 복제
+            </button>
           </li>
         {/each}
       </ul>
     </section>
+
+    {#if sections.archived.length > 0}
+      <section class="type-section archived" aria-label="보관된 노트 유형">
+        <div class="section-head"><h2>보관됨</h2></div>
+        <ul class="type-list">
+          {#each sections.archived as item (item.id)}
+            <li class="dims-card type-card type-row muted-row">
+              <span class="type-icon" aria-hidden="true">
+                <Icon name="layoutTemplate" size={24} />
+              </span>
+              <div class="type-main">
+                <div class="title-line">
+                  <h3>{item.name}</h3>
+                  <span class="pill soft">보관됨</span>
+                </div>
+                <p class="meta">
+                  필드 {item.fieldCount}개 · 템플릿 {item.templateCount}개
+                </p>
+              </div>
+              <div class="row-actions">
+                <a class="action-btn" href={resolve('/(local)/note-types/[id]', { id: item.id })}>
+                  필드 보기
+                </a>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
+    <div class="bottom-nav">
+      <!-- eslint-disable svelte/no-navigation-without-resolve -- query string tab -->
+      <a class="back-settings" href={settingsHref}>
+        <Icon name="back" size={16} /> 설정으로
+      </a>
+      <!-- eslint-enable svelte/no-navigation-without-resolve -->
+    </div>
   {/if}
 </div>
 
@@ -290,6 +388,7 @@
   open={renameTarget !== null}
   title="유형 이름 변경"
   confirmLabel="저장"
+  showClose
   {busy}
   onconfirm={confirmRename}
   oncancel={() => (renameTarget = null)}
@@ -320,28 +419,71 @@
 
 <style>
   .types-page {
+    width: 100%;
+    max-width: 1056px;
+    margin: 0 auto;
+    padding: 42px 60px 32px;
     display: grid;
     gap: var(--dims-space-3);
+    min-width: 0;
   }
 
-  .sub {
-    margin-top: 4px;
+  .mobile-top {
+    display: none;
   }
 
-  .primary {
+  .desktop-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-2);
+    padding-bottom: var(--dims-space-2);
+    border-bottom: 1px solid var(--dims-line);
+  }
+
+  h1 {
+    font-size: var(--dims-text-xl);
+    line-height: 1.35;
+    font-weight: 700;
+  }
+
+  .primary,
+  .action-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
     min-height: var(--dims-button-h);
     padding: 0 var(--dims-space-2);
+    border: 1px solid transparent;
     border-radius: var(--dims-radius);
-    background: var(--dims-ink);
-    color: var(--dims-on-primary);
     font-size: var(--dims-text-sm);
-    font-weight: 650;
+    font-weight: 600;
     white-space: nowrap;
   }
 
+  .primary {
+    background: var(--dims-ink);
+    color: var(--dims-on-primary);
+  }
+
+  .action-btn {
+    border-color: var(--dims-border);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+  }
+
+  .action-btn:hover:not(:disabled) {
+    background: var(--dims-soft);
+  }
+
+  .action-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
   .message {
+    margin: 0;
     padding: var(--dims-space-1) var(--dims-space-2);
     border-radius: var(--dims-radius-sm);
     font-size: var(--dims-text-sm);
@@ -356,6 +498,39 @@
     background: var(--dims-surface-success);
   }
 
+  .loading {
+    padding: var(--dims-space-2) 0;
+  }
+
+  .type-section {
+    display: grid;
+    gap: var(--dims-space-2);
+    min-width: 0;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--dims-space-2);
+    flex-wrap: wrap;
+  }
+
+  .section-head h2 {
+    font-size: var(--dims-text-lg);
+    font-weight: 700;
+    line-height: 1.35;
+  }
+
+  .mobile-label {
+    display: none;
+  }
+
+  .section-note {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+  }
+
   .type-list {
     list-style: none;
     margin: 0;
@@ -364,19 +539,30 @@
     gap: var(--dims-space-2);
   }
 
-  .type-row {
+  .type-card {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
     gap: var(--dims-space-2);
     padding: var(--dims-space-2);
+    min-width: 0;
+  }
+
+  .type-icon {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    flex: 0 0 auto;
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
+    color: var(--dims-ink);
   }
 
   .type-main {
     display: grid;
-    gap: 4px;
+    gap: 2px;
     min-width: 0;
+    flex: 1;
   }
 
   .title-line {
@@ -386,8 +572,24 @@
     gap: var(--dims-space-1);
   }
 
-  h2 {
+  .title-line h3 {
     font-size: var(--dims-text-md);
+    font-weight: 650;
+    color: var(--dims-ink);
+  }
+
+  .type-name-link {
+    color: inherit;
+  }
+
+  .meta,
+  .hint {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+  }
+
+  .hint {
+    font-size: var(--dims-text-xs);
   }
 
   .pill {
@@ -404,66 +606,310 @@
     border: 1px solid var(--dims-border);
   }
 
-  .meta,
-  .hint {
+  .row-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--dims-space-1);
+    flex: 0 0 auto;
+  }
+
+  .more-menu {
+    position: relative;
+  }
+
+  .more-menu summary {
+    list-style: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--dims-radius-sm);
+    color: var(--dims-ink-muted);
+    cursor: pointer;
+  }
+
+  .more-menu summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .more-menu summary:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  details:not([open]) > .menu-pop {
+    display: none;
+  }
+
+  .menu-pop {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 30;
+    min-width: 160px;
+    padding: 6px;
+    background: var(--dims-paper);
+    border: 1px solid var(--dims-border);
+    border-radius: 0.75rem;
+    box-shadow: var(--dims-shadow-popover);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .menu-pop button {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.625rem;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .menu-pop button:hover:not(:disabled) {
+    background: var(--dims-soft);
+  }
+
+  .menu-pop button.danger {
+    color: var(--dims-danger);
+  }
+
+  .menu-pop button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .builtin-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .builtin-row {
+    display: grid;
+    grid-template-columns: 24px 130px minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--dims-space-2);
+    min-height: 80px;
+    padding: var(--dims-space-2) var(--dims-space-3);
+  }
+
+  .builtin-row + .builtin-row {
+    border-top: 1px solid var(--dims-line);
+  }
+
+  .lock-icon {
+    display: inline-flex;
+    color: var(--dims-ink-muted);
+  }
+
+  .builtin-name {
+    color: var(--dims-ink);
+    font-size: var(--dims-text-md);
+    font-weight: 650;
+  }
+
+  .builtin-desc {
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-sm);
   }
 
-  .row-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
+  .builtin-meta {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+    white-space: nowrap;
   }
 
-  .link-button {
+  .copy-action {
+    min-height: 40px;
+  }
+
+  .empty-custom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-2);
+    padding: var(--dims-space-2);
+    border: 1px dashed var(--dims-border);
+    border-radius: var(--dims-radius);
+  }
+
+  .secondary-link {
     display: inline-flex;
     align-items: center;
     min-height: 36px;
-    padding: 0 10px;
+    padding: 0 12px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
     font-size: var(--dims-text-sm);
     font-weight: 600;
-  }
-
-  .link-button:hover:not(:disabled) {
-    background: var(--dims-soft);
-  }
-
-  .link-button.danger {
-    color: var(--dims-danger);
-  }
-
-  .link-button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .hint {
-    flex-basis: 100%;
-  }
-
-  .archived {
-    display: grid;
-    gap: var(--dims-space-2);
-  }
-
-  .archived h2 {
-    font-size: var(--dims-text-md);
   }
 
   .muted-row {
     opacity: 0.8;
   }
 
-  .empty {
-    display: grid;
-    justify-items: center;
-    gap: var(--dims-space-2);
-    padding: var(--dims-space-4);
-    text-align: center;
+  .bottom-nav {
+    padding-top: var(--dims-space-1);
+  }
+
+  .back-settings {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: var(--dims-button-h);
+    padding: 0 var(--dims-space-2);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+  }
+
+  @media (max-width: 767px) {
+    .types-page {
+      padding: 0 0 calc(84px + env(safe-area-inset-bottom));
+      gap: var(--dims-space-2);
+    }
+
+    .desktop-header,
+    .section-note,
+    .bottom-nav,
+    .type-icon,
+    .builtin-desc,
+    .hint {
+      display: none;
+    }
+
+    .mobile-top {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: var(--dims-space-1);
+      min-height: 56px;
+      padding: env(safe-area-inset-top) var(--dims-space-2) 0;
+      border-bottom: 1px solid var(--dims-line);
+      background: var(--dims-canvas);
+    }
+
+    .mobile-back {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      color: var(--dims-ink-muted);
+      font-size: var(--dims-text-sm);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .mobile-title {
+      color: var(--dims-ink);
+      font-size: var(--dims-text-md);
+      font-weight: 700;
+    }
+
+    .mobile-create {
+      justify-self: end;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      min-height: 32px;
+      padding: 0 10px;
+      border-radius: var(--dims-radius-sm);
+      background: var(--dims-ink);
+      color: var(--dims-on-primary);
+      font-size: var(--dims-text-sm);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .type-section {
+      padding: 0 var(--dims-space-2);
+      gap: var(--dims-space-1);
+    }
+
+    .section-head h2 {
+      font-size: var(--dims-text-xs);
+      color: var(--dims-ink-muted);
+      font-weight: 600;
+    }
+
+    .desktop-label {
+      display: none;
+    }
+
+    .mobile-label {
+      display: inline;
+    }
+
+    .type-card {
+      padding: var(--dims-space-2);
+      gap: var(--dims-space-1);
+      align-items: flex-start;
+    }
+
+    .type-main {
+      gap: 4px;
+    }
+
+    .type-name-link {
+      font-size: var(--dims-text-md);
+    }
+
+    .meta {
+      font-size: var(--dims-text-xs);
+    }
+
+    .row-actions .action-btn {
+      display: none;
+    }
+
+    .more-menu summary {
+      width: 36px;
+      height: 36px;
+    }
+
+    .builtin-list {
+      border-radius: var(--dims-radius);
+    }
+
+    .builtin-row {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      gap: var(--dims-space-1);
+      min-height: 0;
+      padding: var(--dims-space-2);
+    }
+
+    .lock-icon {
+      display: none;
+    }
+
+    .builtin-name {
+      font-size: var(--dims-text-md);
+    }
+
+    .builtin-meta {
+      grid-column: 1;
+      font-size: var(--dims-text-xs);
+      white-space: normal;
+    }
+
+    .copy-action {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      min-height: 32px;
+      padding: 0 8px;
+      font-size: var(--dims-text-xs);
+    }
+
+    .empty-custom {
+      padding: var(--dims-space-2);
+    }
   }
 </style>

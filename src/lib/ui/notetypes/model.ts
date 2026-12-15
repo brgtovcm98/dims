@@ -143,10 +143,81 @@ export function buildBlankDefinition(newId: () => string): NoteTypeDefinition {
   };
 }
 
+export const FIELD_KIND_OPTIONS: ReadonlyArray<{ value: FieldKind; label: string }> = [
+  { value: 'markdown', label: '텍스트' },
+  { value: 'image', label: '이미지' },
+  { value: 'audio', label: '오디오' }
+];
+
 export function fieldKindLabel(kind: FieldKind): string {
-  if (kind === 'image') return '이미지';
-  if (kind === 'audio') return '오디오';
-  return 'Markdown';
+  return FIELD_KIND_OPTIONS.find((option) => option.value === kind)?.label ?? '텍스트';
+}
+
+const BUILTIN_TYPE_DESCRIPTIONS: Record<string, string> = {
+  basic: '앞면과 뒷면을 한 방향으로 학습합니다.',
+  reversed: '앞면과 뒷면을 바꿔 두 방향으로 학습합니다.',
+  cloze: '문장 속 빈칸을 떠올립니다.',
+  type: '답을 입력한 뒤 정답과 비교합니다.'
+};
+
+export function builtinTypeDescription(id: string): string {
+  return BUILTIN_TYPE_DESCRIPTIONS[id] ?? '';
+}
+
+export interface NoteTypeListSections {
+  custom: NoteTypeListItem[];
+  builtin: NoteTypeListItem[];
+  archived: NoteTypeListItem[];
+}
+
+export function splitNoteTypeListItems(items: readonly NoteTypeListItem[]): NoteTypeListSections {
+  const builtinOrder = ['basic', 'reversed', 'cloze', 'type'];
+  const orderOf = (id: string) => {
+    const index = builtinOrder.indexOf(id);
+    return index === -1 ? builtinOrder.length : index;
+  };
+  return {
+    custom: items.filter((item) => !item.builtin && !item.archived),
+    builtin: items
+      .filter((item) => item.builtin && !item.archived)
+      .sort(
+        (left, right) =>
+          orderOf(left.id) - orderOf(right.id) || left.name.localeCompare(right.name, 'ko')
+      ),
+    archived: items.filter((item) => item.archived)
+  };
+}
+
+export interface UserTypeMenuItem {
+  action: 'rename' | 'duplicate' | 'delete';
+  label: string;
+  disabled: boolean;
+  title?: string;
+}
+
+export function userTypeMenuItems(
+  item: Pick<NoteTypeListItem, 'noteCount'>,
+  busy = false
+): UserTypeMenuItem[] {
+  const deleteBlocked = item.noteCount > 0;
+  return [
+    { action: 'rename', label: '이름 변경', disabled: busy },
+    { action: 'duplicate', label: '복제', disabled: busy },
+    {
+      action: 'delete',
+      label: '삭제',
+      disabled: busy || deleteBlocked,
+      ...(deleteBlocked ? { title: '노트가 사용 중인 유형은 삭제할 수 없습니다.' } : {})
+    }
+  ];
+}
+
+export function versionSaveHeadline(input: {
+  typeName: string;
+  currentVersion: number;
+  nextVersion: number;
+}): string {
+  return `${input.typeName} · v${input.currentVersion} → v${input.nextVersion}`;
 }
 
 const ISSUE_LABELS: Record<string, string> = {
