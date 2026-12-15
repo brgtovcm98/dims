@@ -412,12 +412,12 @@ test('P09 14: renamed/reordered fields save a confirmed new version and D11 keep
   await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
 
   const backRow = fieldRow(page, '뒷면');
-  await backRow.getByRole('button', { name: '삭제', exact: true }).click();
+  await backRow.getByRole('button', { name: '뒷면 삭제', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('"뒷면" 필드를 참조하는 템플릿이 있습니다');
   await expect(page.locator('table tbody tr')).toHaveCount(3);
 
   const frontRow = fieldRow(page, '앞면');
-  await frontRow.getByRole('button', { name: '삭제', exact: true }).click();
+  await frontRow.getByRole('button', { name: '앞면 삭제', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText(
     '"앞면" 필드는 정렬 기준이라 삭제할 수 없습니다'
   );
@@ -606,6 +606,9 @@ test('P09 15: two devices create different versions offline and their notes keep
       await page.goto('/notes/new');
       await expect(page.getByLabel('노트 유형')).toBeVisible();
     }
+
+    await goOffline(context, pageA);
+    await goOffline(deviceB.context, pageB);
 
     const wordA = unique('A 단어');
     const meaningA = unique('A 뜻');
@@ -969,6 +972,13 @@ test('P09 17: HTML/CSS starter code, two-column layout, sanitization, fixed over
     .getByRole('button', { name: '미리보기', exact: true });
   if (await previewToggle.isVisible()) await previewToggle.click();
   await expect(page.locator(PREVIEW_CARD_SELECTOR).first()).toBeVisible();
+  // Preview rendering is debounced separately from analysis, so wait for the
+  // new two-column HTML to be rendered instead of reading the starter preview.
+  await expect
+    .poll(async () => (await readShadowCard(page, PREVIEW_CARD_SELECTOR))?.gridTracks ?? 0, {
+      timeout: 10_000
+    })
+    .toBe(2);
   await expect
     .poll(async () => (await readShadowCard(page, PREVIEW_CARD_SELECTOR))?.text ?? '')
     .toContain('단어 예시');
@@ -977,6 +987,10 @@ test('P09 17: HTML/CSS starter code, two-column layout, sanitization, fixed over
   expect(previewInfo.gridTracks).toBe(2);
   expect(previewInfo.hasScript).toBe(false);
   expect(previewInfo.hasOnError).toBe(false);
+  expect(previewInfo.hostContain).toContain('layout');
+  expect(previewInfo.hostContain).toContain('paint');
+  expect(previewInfo.hostOverflow).toBe('hidden');
+  expect(previewInfo.overlay?.position).toBe('fixed');
   expect(previewInfo.children).toHaveLength(2);
   expect(previewInfo.children[0]!.left).toBeLessThan(previewInfo.children[1]!.left);
   expect(Math.abs(previewInfo.children[0]!.top - previewInfo.children[1]!.top)).toBeLessThan(4);
@@ -1037,6 +1051,10 @@ test('P09 17: HTML/CSS starter code, two-column layout, sanitization, fixed over
   expect(studyInfo.gridTracks).toBe(2);
   expect(studyInfo.hasScript).toBe(false);
   expect(studyInfo.hasOnError).toBe(false);
+  expect(studyInfo.hostContain).toContain('layout');
+  expect(studyInfo.hostContain).toContain('paint');
+  expect(studyInfo.hostOverflow).toBe('hidden');
+  expect(studyInfo.overlay?.position).toBe('fixed');
   expect(studyInfo.children[0]!.text).toBe(word);
   expect(studyInfo.children[1]!.text).toBe(meaning);
   expect(studyInfo.children[0]!.left).toBeLessThan(studyInfo.children[1]!.left);
@@ -1127,6 +1145,9 @@ interface ShadowCardInfo {
   children: Array<{ text: string; left: number; top: number }>;
   hasScript: boolean;
   hasOnError: boolean;
+  hostContain: string;
+  hostOverflow: string;
+  overlay: { position: string } | null;
 }
 
 async function readShadowCard(page: Page, selector: string): Promise<ShadowCardInfo | null> {
@@ -1134,7 +1155,9 @@ async function readShadowCard(page: Page, selector: string): Promise<ShadowCardI
     const host = document.querySelector<HTMLElement>(hostSelector);
     const root = host?.shadowRoot;
     if (!root) return null;
+    const hostStyle = getComputedStyle(host);
     const cols = root.querySelector<HTMLElement>('.cols');
+    const overlay = root.querySelector<HTMLElement>('.evil');
     const children = cols
       ? Array.from(cols.children)
           .slice(0, 2)
@@ -1161,7 +1184,10 @@ async function readShadowCard(page: Page, selector: string): Promise<ShadowCardI
       color: cols ? getComputedStyle(cols).color : null,
       children,
       hasScript: root.querySelector('script') !== null,
-      hasOnError: root.innerHTML.includes('onerror')
+      hasOnError: root.innerHTML.includes('onerror'),
+      hostContain: hostStyle.contain,
+      hostOverflow: hostStyle.overflow,
+      overlay: overlay ? { position: getComputedStyle(overlay).position } : null
     };
   }, selector);
 }
