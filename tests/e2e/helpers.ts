@@ -6,6 +6,7 @@
  * walk the real login form. Nothing here touches the production `/data`.
  */
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { computeCards, extractSortText } from '../../src/lib/core/cardgen/index.js';
 import { uuidv7 } from '../../src/lib/core/ids/uuidv7.js';
@@ -161,6 +162,46 @@ export async function serverReviewLogRows(cardId: string) {
       .all()
       .filter((row) => row.cardId === cardId)
   );
+}
+
+export async function serverNoteTypeRow(id: string) {
+  return withDb((db) =>
+    db
+      .select()
+      .from(noteType)
+      .all()
+      .find((row) => row.id === id)
+  );
+}
+
+export async function serverNoteTypeVersionRows(typeId: string) {
+  return withDb((db) =>
+    db
+      .select()
+      .from(noteTypeVersion)
+      .all()
+      .filter((row) => row.typeId === typeId)
+  );
+}
+
+/**
+ * Test cleanup for a user type created through the P09 UI: archive it on the
+ * temp server so later scenarios' P05 new-note default type stays the builtin
+ * one (reported app bug: UUIDv7 ids sort before `basic` in local toArray order).
+ */
+export async function archiveServerNoteType(id: string): Promise<void> {
+  await withDb((db) => {
+    db.transaction((tx) => {
+      tx.update(noteType)
+        .set({
+          archivedAt: Date.now(),
+          updatedAt: Date.now(),
+          serverSeq: nextServerSeq(tx)
+        })
+        .where(eq(noteType.id, id))
+        .run();
+    });
+  });
 }
 
 export interface LocalOutboxRow {
