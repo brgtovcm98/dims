@@ -1,0 +1,374 @@
+// @vitest-environment jsdom
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mount, tick, unmount } from 'svelte';
+import { fireEvent, getByLabelText, getByRole } from '@testing-library/dom';
+import { seedBuiltinData } from '#lib/client/__fixtures__/testing.js';
+import { getRuntime } from '../runtime.js';
+import { app } from '../state/app.svelte.js';
+import {
+  createHttpImportApi,
+  type PreviewResult,
+  type RunResult,
+  type UploadResult
+} from './contract.js';
+import ImportScreen from './ImportScreen.svelte';
+
+const NOW = 1_700_000_000_000;
+
+const uploadBody: UploadResult = {
+  id: 'job-1',
+  filename: 'words.csv',
+  delimiter: 'comma',
+  has_header: true,
+  row_count: 2,
+  columns: [
+    { index: 0, header: 'front' },
+    { index: 1, header: 'back' }
+  ],
+  sample_rows: [['apple', '사과']],
+  notetype_id: 'basic',
+  version_id: 'basic@1',
+  suggested_mapping: [
+    { kind: 'field', field_id: 'front' },
+    { kind: 'field', field_id: 'back' }
+  ]
+};
+
+const previewBody: PreviewResult = {
+  id: 'job-1',
+  delimiter: 'comma',
+  has_header: true,
+  row_count: 2,
+  version_id: 'basic@1',
+  rows: [
+    {
+      row_number: 2,
+      fields: { front: '**apple**', back: '사과' },
+      tags: ['fruit'],
+      action: 'add',
+      cards: 1,
+      warnings: [],
+      errors: []
+    },
+    {
+      row_number: 3,
+      fields: { front: 'banana', back: '' },
+      tags: [],
+      action: 'error',
+      cards: 0,
+      warnings: [],
+      errors: [{ field_id: 'back', reason: 'required' }]
+    }
+  ],
+  totals: { notes_to_add: 1, cards_to_create: 1, skipped: 0, errors: 1, warnings: 0 }
+};
+
+const runBody: RunResult = {
+  id: 'job-1',
+  status: 'done',
+  summary: { notes_added: 1, cards_created: 1, skipped: 0, errors: 1 },
+  error_count: 1
+};
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' }
+  });
+}
+
+interface FetchCall {
+  url: string;
+  method: string;
+  body: BodyInit | null | undefined;
+}
+
+type Handler = (call: FetchCall) => Response | Promise<Response>;
+
+function apiWith(handler: Handler) {
+  const calls: FetchCall[] = [];
+  const fetchImpl = (async (url: RequestInfo | URL, init?: RequestInit) => {
+    const call: FetchCall = {
+      url: String(url),
+      method: init?.method ?? 'GET',
+      body: init?.body
+    };
+    calls.push(call);
+    return handler(call);
+  }) as typeof fetch;
+  return { api: createHttpImportApi(fetchImpl), calls };
+}
+
+const targets: HTMLElement[] = [];
+const instances: ReturnType<typeof mount>[] = [];
+
+async function flush(): Promise<void> {
+  await tick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await tick();
+}
+
+async function waitFor(predicate: () => boolean, attempts = 80): Promise<void> {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (predicate()) return;
+    await flush();
+  }
+  throw new Error('condition not reached');
+}
+
+function mountScreen(api: ReturnType<typeof apiWith>['api'], openNotes?: () => Promise<void>) {
+  const target = document.createElement('div');
+  document.body.append(target);
+  targets.push(target);
+  instances.push(mount(ImportScreen, { target, props: { api, openNotes } }));
+  return target;
+}
+
+function pickFile(target: HTMLElement, file: File): void {
+  const input = target.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error('file input missing');
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  fireEvent.change(input);
+}
+
+function clickButton(target: HTMLElement, label: string): void {
+  const button = [...target.querySelectorAll('button')].find(
+    (item) => item.textContent?.trim() === label
+  );
+  if (!button) throw new Error(`button missing: ${label}`);
+  fireEvent.click(button);
+}
+
+beforeEach(async () => {
+  const runtime = getRuntime();
+  await Promise.all([
+    runtime.db.settings.clear(),
+    runtime.db.sync_state.clear(),
+    runtime.db.deck.clear(),
+    runtime.db.note_type.clear(),
+    runtime.db.note_type_version.clear(),
+    runtime.db.outbox.clear(),
+    runtime.db.note.clear(),
+    runtime.db.card.clear(),
+    runtime.db.note_tag.clear()
+  ]);
+  await seedBuiltinData(runtime.db, NOW);
+  app.online = true;
+  app.toasts = [];
+});
+
+afterEach(async () => {
+  for (const instance of instances.splice(0)) await unmount(instance);
+  for (const target of targets.splice(0)) target.remove();
+});
+
+describe('P06 import screen', () => {
+  it('runs the 4-step flow with fake fetch, CardView preview and error CSV link', async () => {
+    const { api, calls } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url === '/api/v1/imports/job-1/preview') return jsonResponse(200, previewBody);
+      if (call.url === '/api/v1/imports/job-1/run') return jsonResponse(200, runBody);
+      return jsonResponse(404, { error: { code: 'not_found', message: 'missing' } });
+    });
+    const navigated: string[] = [];
+    const target = mountScreen(api, async () => {
+      navigated.push('notes');
+    });
+
+    pickFile(target, new File(['front,back\napple,사과'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+
+    const uploadUrl = new URL(calls[0]!.url, 'http://localhost');
+    expect(uploadUrl.searchParams.get('filename')).toBe('words.csv');
+    expect(uploadUrl.searchParams.get('delimiter')).toBe('auto');
+    expect(uploadUrl.searchParams.get('has_header')).toBe('1');
+    expect(target.textContent).toContain('words.csv');
+    expect(target.textContent?.match(/자동 매핑/g)?.length).toBeGreaterThanOrEqual(2);
+    expect((getByLabelText(target, '대상 노트 유형') as HTMLSelectElement).value).toBe('basic');
+    expect((getByLabelText(target, '대상 버전') as HTMLSelectElement).value).toBe('basic@1');
+    expect((getByLabelText(target, '대상 덱') as HTMLSelectElement).value).toBe('deck-1');
+
+    clickButton(target, '미리보기');
+    await waitFor(() => (target.textContent ?? '').includes('처음 2행 렌더링'));
+    await waitFor(() => target.querySelectorAll('.card-host').length >= 2);
+
+    const previewCall = calls.find((call) => call.url.endsWith('/preview'));
+    expect(previewCall).toBeDefined();
+    expect(JSON.parse(String(previewCall!.body))).toMatchObject({
+      delimiter: 'comma',
+      has_header: true,
+      notetype_id: 'basic',
+      version_id: 'basic@1',
+      deck_id: 'deck-1',
+      duplicate: 'skip',
+      tags: []
+    });
+    expect(target.textContent).toContain('추가 노트');
+    expect(target.textContent).toContain('오류 행 (1)');
+    expect(target.textContent).toContain('뒷면: required');
+
+    const hosts = [...target.querySelectorAll<HTMLElement>('.card-host')];
+    expect(hosts.some((host) => (host.textContent ?? '').includes('apple'))).toBe(true);
+    expect(hosts.some((host) => (host.textContent ?? '').includes('사과'))).toBe(true);
+    const frontHost = hosts.find((host) => host.getAttribute('data-card-face') === 'front');
+    expect(frontHost?.innerHTML).toContain('<strong>apple</strong>');
+
+    const runButton = [...target.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === '실행'
+    );
+    if (!runButton) throw new Error('run button missing');
+    fireEvent.click(runButton);
+    fireEvent.click(runButton);
+    await waitFor(() => (target.textContent ?? '').includes('임포트 결과'));
+
+    expect(calls.filter((call) => call.url.endsWith('/run'))).toHaveLength(1);
+    expect(target.textContent).toContain('추가한 노트');
+    const download = target.querySelector<HTMLAnchorElement>('a.download-link');
+    expect(download?.getAttribute('href')).toBe('/api/v1/imports/job-1/errors.csv');
+    expect(download?.getAttribute('download')).toBe('import-errors-job-1.csv');
+
+    clickButton(target, '노트 목록으로');
+    await waitFor(() => navigated.includes('notes'));
+  });
+
+  it('blocks duplicate and missing required mappings in the settings step', async () => {
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+
+    const previewButton = getByRole(target, 'button', { name: '미리보기' }) as HTMLButtonElement;
+    expect(previewButton.disabled).toBe(false);
+    const col1 = getByLabelText(target, '열 1 매핑') as HTMLSelectElement;
+    const col2 = getByLabelText(target, '열 2 매핑') as HTMLSelectElement;
+
+    fireEvent.change(col1, { target: { value: 'tags' } });
+    await flush();
+    expect(target.textContent).toContain('필수 필드를 연결하세요: 앞면');
+    expect(previewButton.disabled).toBe(true);
+
+    fireEvent.change(col1, { target: { value: 'field:front' } });
+    fireEvent.change(col2, { target: { value: 'field:front' } });
+    await flush();
+    expect(target.textContent).toContain('같은 필드를 두 번 연결할 수 없습니다: 앞면');
+    expect(previewButton.disabled).toBe(true);
+  });
+
+  it('shows local size and server 413 errors on the file step', async () => {
+    const { api, calls } = apiWith((call) => {
+      if (call.method === 'POST') {
+        return jsonResponse(413, {
+          error: { code: 'payload_too_large', message: 'too large' }
+        });
+      }
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+
+    const big = new File(['x'], 'big.csv', { type: 'text/csv' });
+    Object.defineProperty(big, 'size', { value: 10 * 1024 * 1024 + 1 });
+    pickFile(target, big);
+    await flush();
+    expect(target.textContent).toContain('파일 크기가 10MB를 넘습니다');
+    expect(calls).toHaveLength(0);
+
+    pickFile(target, new File(['a,b'], 'rows.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('최대 10MB·5만 행'));
+    expect(calls[0]?.url).toContain('/api/v1/imports?');
+    expect(target.textContent).toContain('파일 선택');
+  });
+
+  it('returns to settings with remap guidance on a 409 version conflict', async () => {
+    const { api, calls } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, uploadBody);
+      }
+      if (call.url.endsWith('/preview')) return jsonResponse(200, previewBody);
+      if (call.url.endsWith('/run')) {
+        return jsonResponse(409, {
+          error: {
+            code: 'conflict',
+            message: 'version changed',
+            details: { current_version_id: 'basic@1' }
+          }
+        });
+      }
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('열 매핑'));
+    clickButton(target, '미리보기');
+    await waitFor(() => (target.textContent ?? '').includes('처음 2행 렌더링'));
+    clickButton(target, '실행');
+    await waitFor(() => (target.textContent ?? '').includes('버전이 변경되었습니다'));
+
+    expect(target.textContent).toContain('다시 매핑하고 미리보기를 받아 주세요');
+    expect(target.textContent).toContain('열 매핑');
+    expect(target.textContent).not.toContain('처음 2행 렌더링');
+    expect(calls.filter((call) => call.url.endsWith('/run'))).toHaveLength(1);
+  });
+
+  it('guides syncing when only unsynced local note types exist', async () => {
+    const runtime = getRuntime();
+    await runtime.db.note_type.clear();
+    await runtime.db.note_type_version.clear();
+    await runtime.db.note_type.put({
+      id: 'local-type',
+      name: '로컬 유형',
+      current_version_id: 'local@1',
+      archived_at: null,
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      device_id: null,
+      server_seq: 0
+    });
+    await runtime.db.note_type_version.put({
+      id: 'local@1',
+      type_id: 'local-type',
+      parent_id: null,
+      definition: {
+        fields: [
+          { id: 'f1', name: '앞면', kind: 'markdown', required: true },
+          { id: 'f2', name: '뒷면', kind: 'markdown', required: false }
+        ],
+        sort_field_id: 'f1',
+        templates: [
+          {
+            id: 't1',
+            name: '기본',
+            mode: 'blocks',
+            front: [{ field_id: 'f1', style: 'body' }],
+            back: [{ field_id: 'f2', style: 'body' }]
+          }
+        ],
+        css: ''
+      },
+      created_at: NOW,
+      device_id: null,
+      server_seq: 0
+    });
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST') return jsonResponse(201, uploadBody);
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(target, new File(['front,back\na,b'], 'words.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('동기화된 노트 유형이 없습니다'));
+    expect(target.textContent).toContain('지금 동기화');
+    const typeSelect = getByLabelText(target, '대상 노트 유형') as HTMLSelectElement;
+    expect(typeSelect.options[0]?.disabled).toBe(true);
+    expect((getByRole(target, 'button', { name: '미리보기' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  });
+});

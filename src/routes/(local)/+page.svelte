@@ -179,6 +179,7 @@
             >
               덱 만들기
             </Button>
+            <a class="secondary-link" href={resolve('/(online)/import')}>임포트</a>
           {/snippet}
         </EmptyState>
       </div>
@@ -588,6 +589,24 @@
   .link {
     font-weight: 650;
     text-decoration: underline;
+  }
+
+  .secondary-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--dims-button-h);
+    padding: 0 var(--dims-space-2);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+  }
+
+  .secondary-link:hover {
+    background: var(--dims-soft);
   }
 
   .list-skeleton {

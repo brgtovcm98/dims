@@ -29,6 +29,7 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import NoteEditor from './NoteEditor.svelte';
   import NoteTable from './NoteTable.svelte';
+  import Icon from '../components/Icon.svelte';
 
   const store = getNoteScreenStore();
   const deleteReady = noteDeleteAvailable();
@@ -242,7 +243,15 @@
       <h1>노트</h1>
       <p class="sub">검색·편집과 AI 검토 대기 노트를 한곳에서 봅니다.</p>
     </div>
-    <a class="primary" href={resolve('/(local)/notes/new')}>+ 노트 추가</a>
+    <div class="head-actions">
+      <a class="primary" href={resolve('/(local)/notes/new')}>+ 노트 추가</a>
+      <details class="more-menu">
+        <summary class="more-button" aria-label="더보기"><Icon name="more" /></summary>
+        <div class="more-pop">
+          <a href={resolve('/(online)/import')}>임포트</a>
+        </div>
+      </details>
+    </div>
   </header>
 
   <nav class="tabs" aria-label="노트 보기">
@@ -462,6 +471,64 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
+  }
+
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+
+  .more-menu {
+    position: relative;
+  }
+
+  .more-button {
+    list-style: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--dims-border-control, #c4c8ce);
+    border-radius: var(--dims-radius-8, 8px);
+    background: var(--dims-surface-paper, #fff);
+    color: var(--dims-content-body, #24272c);
+    cursor: pointer;
+  }
+
+  .more-button::-webkit-details-marker {
+    display: none;
+  }
+
+  .more-pop {
+    position: absolute;
+    right: 0;
+    top: 44px;
+    z-index: 20;
+    min-width: 140px;
+    padding: 6px;
+    background: var(--dims-surface-paper, #fff);
+    border: 1px solid var(--dims-border-line, #d8dbe0);
+    border-radius: var(--dims-radius-8, 8px);
+    box-shadow: var(--dims-shadow-popover);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .more-pop a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: var(--dims-radius-8, 8px);
+    color: var(--dims-content-body, #24272c);
+    font-size: 14px;
+    text-decoration: none;
+  }
+
+  .more-pop a:hover {
+    background: var(--dims-soft, #f4f4f5);
   }
 
   h1 {

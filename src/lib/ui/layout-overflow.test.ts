@@ -13,6 +13,9 @@ const appNav = read('components/AppNav.svelte');
 const baseCss = read('styles/base.css');
 const settings = read('settings/SettingsScreen.svelte');
 const noteTypeEditor = read('notetypes/NoteTypeEditor.svelte');
+const importScreen = read('import/ImportScreen.svelte');
+const importRoute = read('../../routes/(online)/import/+page.svelte');
+const onlineLayout = read('../../routes/(online)/+layout.svelte');
 
 function zIndex(source: string, selector: string): number {
   const match = source.match(
@@ -74,5 +77,34 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(noteTypeEditor).toMatch(
       /\.templates-panel\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
+  });
+
+  it('guards the P06 import screen against phone overflow and keeps CardView as the only html sink', () => {
+    expect(importScreen).toMatch(
+      /\.import-screen\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*min-width:\s*0;/s
+    );
+    expect(importScreen).toMatch(/\.import-screen\s*\{[^}]*max-width:\s*1120px;/s);
+    expect(importScreen).toMatch(
+      /\.field select,\s*select\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
+    );
+    expect(importScreen).toMatch(
+      /\.mapping-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*1fr\);[^}]*min-width:\s*0;/s
+    );
+    expect(importScreen).toContain('padding-bottom: calc(84px + env(safe-area-inset-bottom));');
+    expect(importScreen).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.grid-2,\s*\.duplicate-options,\s*\.mapping-row,\s*\.card-faces\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s
+    );
+    expect(importScreen).toContain("import CardView from '../components/CardView.svelte'");
+    expect(importScreen).not.toContain('{@html');
+    expect(importRoute).not.toContain('{@html');
+    expect(importScreen).toContain('db={runtimeDb}');
+    expect(importScreen).toContain('mode={card.mode}');
+    expect(importScreen).toContain('html={card.front}');
+  });
+
+  it('renders C7 online-required guidance in the (online) layout', () => {
+    expect(onlineLayout).toContain('인터넷에 연결되면 사용할 수 있습니다');
+    expect(onlineLayout).toContain("href={resolve('/(local)')}>홈으로</a>");
+    expect(onlineLayout).toContain('{#if !app.online}');
   });
 });

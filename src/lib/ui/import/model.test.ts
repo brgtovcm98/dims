@@ -1,0 +1,377 @@
+import { describe, expect, it } from 'vitest';
+import { BUILTIN_NOTE_TYPES } from '#lib/core/notetype/index.js';
+import type { DeckRow, NoteTypeRow, NoteTypeVersionRow, OutboxRow } from '#lib/client/db/tables.js';
+import type { NoteTypeDefinition } from '#lib/shared/types.js';
+import { ImportApiError, type ColumnMap, type ImportColumn } from './contract.js';
+import {
+  autoMapColumns,
+  buildLocalImportOptions,
+  conflictCurrentVersionId,
+  IMPORT_ERROR_MESSAGES,
+  importErrorMessage,
+  importRequiredFieldIds,
+  normalizeSuggestedMapping,
+  openNotesAfterPull,
+  parseCommonTags,
+  transitionImportStep,
+  validateLocalFile,
+  validateMapping
+} from './model.js';
+
+const NOW = 1_700_000_000_000;
+
+function basicDefinition(): NoteTypeDefinition {
+  return BUILTIN_NOTE_TYPES[0]!.definition;
+}
+
+function customDefinition(): NoteTypeDefinition {
+  return {
+    fields: [
+      { id: 'f-word', name: '단어', kind: 'markdown', required: true },
+      { id: 'f-meaning', name: '뜻', kind: 'markdown', required: false }
+    ],
+    sort_field_id: 'f-word',
+    templates: [
+      {
+        id: 't-1',
+        name: '기본',
+        mode: 'blocks',
+        front: [{ field_id: 'f-word', style: 'body' }],
+        back: [{ field_id: 'f-meaning', style: 'body' }]
+      }
+    ],
+    css: ''
+  };
+}
+
+function columns(headers: Array<string | null>): ImportColumn[] {
+  return headers.map((header, index) => ({ index, header }));
+}
+
+describe('P06 import step state machine', () => {
+  it('advances file → settings → preview → result and allows going back', () => {
+    expect(transitionImportStep('file', 'upload_success')).toBe('settings');
+    expect(transitionImportStep('settings', 'preview_success')).toBe('preview');
+    expect(transitionImportStep('preview', 'run_success')).toBe('result');
+    expect(transitionImportStep('preview', 'back_to_settings')).toBe('settings');
+    expect(transitionImportStep('settings', 'back_to_file')).toBe('file');
+    expect(transitionImportStep('preview', 'conflict')).toBe('settings');
+    expect(transitionImportStep('result', 'reset')).toBe('file');
+  });
+
+  it('ignores out-of-order events', () => {
+    expect(transitionImportStep('file', 'preview_success')).toBe('file');
+    expect(transitionImportStep('settings', 'run_success')).toBe('settings');
+    expect(transitionImportStep('result', 'back_to_settings')).toBe('result');
+    expect(transitionImportStep('preview', 'upload_success')).toBe('preview');
+  });
+});
+
+describe('mapping validation (D 5절)', () => {
+  const def = basicDefinition();
+  const cols = columns(['front', 'back']);
+  const valid: ColumnMap[] = [
+    { kind: 'field', field_id: 'front' },
+    { kind: 'field', field_id: 'back' }
+  ];
+
+  it('accepts a complete mapping and tags/ignore columns', () => {
+    expect(
+      validateMapping({ columns: cols, mapping: valid, definition: def, typeId: 'basic' })
+    ).toEqual([]);
+    expect(
+      validateMapping({
+        columns: cols,
+        mapping: [{ kind: 'field', field_id: 'front' }, { kind: 'tags' }],
+        definition: def,
+        typeId: 'basic'
+      })
+    ).toEqual([]);
+  });
+
+  it('rejects duplicate field connections and missing required fields', () => {
+    const duplicate: ColumnMap[] = [
+      { kind: 'field', field_id: 'front' },
+      { kind: 'field', field_id: 'front' }
+    ];
+    const issues = validateMapping({
+      columns: cols,
+      mapping: duplicate,
+      definition: def,
+      typeId: 'basic'
+    });
+    expect(issues.map((issue) => issue.code)).toContain('duplicate_field');
+    expect(issues.some((issue) => issue.message.includes('앞면'))).toBe(true);
+
+    const missing = validateMapping({
+      columns: cols,
+      mapping: [{ kind: 'ignore' }, { kind: 'field', field_id: 'back' }],
+      definition: def,
+      typeId: 'basic'
+    });
+    expect(missing.map((issue) => issue.code)).toContain('missing_required');
+    expect(missing.some((issue) => issue.message.includes('앞면'))).toBe(true);
+  });
+
+  it('rejects wrong lengths, unknown fields, and revalidates after a definition change', () => {
+    expect(
+      validateMapping({
+        columns: cols,
+        mapping: [valid[0]!],
+        definition: def,
+        typeId: 'basic'
+      }).map((issue) => issue.code)
+    ).toContain('length');
+
+    expect(
+      validateMapping({
+        columns: cols,
+        mapping: [
+          { kind: 'field', field_id: 'f-word' },
+          { kind: 'field', field_id: 'front' }
+        ],
+        definition: customDefinition(),
+        typeId: 'custom'
+      }).map((issue) => issue.code)
+    ).toContain('unknown_field');
+
+    expect(importRequiredFieldIds('type', def)).toEqual(['front', 'answer']);
+    expect(importRequiredFieldIds('cloze', def)).toEqual(['text']);
+    expect(importRequiredFieldIds('custom', customDefinition())).toEqual(['f-word']);
+  });
+
+  it('auto maps built-in aliases and tag headers, and only unique custom display names', () => {
+    expect(
+      autoMapColumns({
+        columns: columns(['앞면', 'Back', 'tag', '메모', 'other']),
+        definition: def,
+        typeId: 'basic'
+      })
+    ).toEqual([
+      { kind: 'field', field_id: 'front' },
+      { kind: 'field', field_id: 'back' },
+      { kind: 'tags' },
+      { kind: 'field', field_id: 'memo' },
+      { kind: 'ignore' }
+    ]);
+
+    expect(
+      autoMapColumns({
+        columns: columns(['단어', '뜻', 'f-word']),
+        definition: customDefinition(),
+        typeId: 'custom'
+      })
+    ).toEqual([
+      { kind: 'field', field_id: 'f-word' },
+      { kind: 'field', field_id: 'f-meaning' },
+      { kind: 'ignore' }
+    ]);
+  });
+
+  it('normalizes server suggested mapping only when shape and fields match', () => {
+    expect(
+      normalizeSuggestedMapping([{ kind: 'field', field_id: 'front' }, { kind: 'tags' }], cols, def)
+    ).toEqual([{ kind: 'field', field_id: 'front' }, { kind: 'tags' }]);
+    expect(
+      normalizeSuggestedMapping(
+        [{ kind: 'field', field_id: 'missing' }, { kind: 'ignore' }],
+        cols,
+        def
+      )
+    ).toBeNull();
+    expect(normalizeSuggestedMapping([{ kind: 'ignore' }], cols, def)).toBeNull();
+  });
+});
+
+describe('import error messages and local checks', () => {
+  it('maps contract errors to Korean guidance', () => {
+    expect(
+      importErrorMessage(
+        new ImportApiError({ status: 413, code: 'payload_too_large', message: 'too large' })
+      )
+    ).toBe(IMPORT_ERROR_MESSAGES.tooLarge);
+    expect(
+      importErrorMessage(
+        new ImportApiError({
+          status: 422,
+          code: 'invalid_input',
+          message: 'encoding',
+          details: { reason: 'encoding' }
+        })
+      )
+    ).toBe(IMPORT_ERROR_MESSAGES.encoding);
+    expect(
+      importErrorMessage(
+        new ImportApiError({
+          status: 409,
+          code: 'conflict',
+          message: 'conflict',
+          details: { current_version_id: 'basic@2' }
+        })
+      )
+    ).toBe(IMPORT_ERROR_MESSAGES.versionConflict);
+    const conflict = new ImportApiError({
+      status: 409,
+      code: 'conflict',
+      message: 'conflict',
+      details: { current_version_id: 'basic@2' }
+    });
+    expect(conflictCurrentVersionId(conflict)).toBe('basic@2');
+    expect(
+      importErrorMessage(new ImportApiError({ status: 0, message: 'network', offline: true }))
+    ).toBe(IMPORT_ERROR_MESSAGES.network);
+    expect(importErrorMessage(new ImportApiError({ status: 404, message: 'missing' }))).toContain(
+      '파일을 다시 선택'
+    );
+  });
+
+  it('rejects files over 10MB locally and parses common tags', () => {
+    expect(validateLocalFile({ name: 'ok.csv', size: 10 * 1024 * 1024 })).toBe('');
+    expect(validateLocalFile({ name: 'big.csv', size: 10 * 1024 * 1024 + 1 })).toBe(
+      IMPORT_ERROR_MESSAGES.fileTooLarge
+    );
+    expect(parseCommonTags(' 영어, jlpt-n5  영어 ;; A::B ')).toEqual(['영어', 'jlpt-n5', 'a::b']);
+  });
+
+  it('filters local note types/decks to server-synced rows and marks pending ones unsynced', () => {
+    const now = NOW;
+    const base = {
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+      device_id: 'device-a'
+    };
+    const types: NoteTypeRow[] = [
+      {
+        ...base,
+        id: 'basic',
+        name: '기본',
+        current_version_id: 'basic@1',
+        archived_at: null,
+        server_seq: 1
+      },
+      {
+        ...base,
+        id: 'local-new',
+        name: '로컬 새 유형',
+        current_version_id: 'v-local',
+        archived_at: null,
+        server_seq: 0
+      },
+      {
+        ...base,
+        id: 'pending-rename',
+        name: '이름 변경됨',
+        current_version_id: 'v-server',
+        archived_at: null,
+        server_seq: 1
+      },
+      {
+        ...base,
+        id: 'archived',
+        name: '보관',
+        current_version_id: 'v-archived',
+        archived_at: now,
+        server_seq: 1
+      }
+    ];
+    const versions: NoteTypeVersionRow[] = [
+      {
+        id: 'basic@1',
+        type_id: 'basic',
+        parent_id: null,
+        definition: basicDefinition(),
+        created_at: now,
+        device_id: 'device-a',
+        server_seq: 1
+      },
+      {
+        id: 'v-local',
+        type_id: 'local-new',
+        parent_id: null,
+        definition: customDefinition(),
+        created_at: now,
+        device_id: null,
+        server_seq: 0
+      },
+      {
+        id: 'v-server',
+        type_id: 'pending-rename',
+        parent_id: null,
+        definition: customDefinition(),
+        created_at: now,
+        device_id: 'device-a',
+        server_seq: 1
+      },
+      {
+        id: 'v-archived',
+        type_id: 'archived',
+        parent_id: null,
+        definition: customDefinition(),
+        created_at: now,
+        device_id: 'device-a',
+        server_seq: 1
+      }
+    ];
+    const decks: DeckRow[] = [
+      {
+        ...base,
+        id: 'deck-synced',
+        group_name: '영어',
+        name: '단어',
+        description: '',
+        server_seq: 3
+      },
+      {
+        ...base,
+        id: 'deck-local',
+        group_name: null,
+        name: '로컬 덱',
+        description: '',
+        server_seq: 0
+      }
+    ];
+    const outbox: OutboxRow[] = [
+      {
+        device_seq: 1,
+        kind: 'upsert',
+        entity: 'note_type',
+        entity_id: 'pending-rename',
+        payload: {},
+        client_time: now
+      },
+      {
+        device_seq: 2,
+        kind: 'upsert',
+        entity: 'deck',
+        entity_id: 'deck-synced',
+        payload: {},
+        client_time: now
+      }
+    ];
+
+    const options = buildLocalImportOptions({ types, versions, decks, outbox });
+    expect(options.types.map((type) => type.id)).toEqual(['basic', 'local-new', 'pending-rename']);
+    expect(options.types.find((type) => type.id === 'basic')?.synced).toBe(true);
+    expect(options.types.find((type) => type.id === 'local-new')?.synced).toBe(false);
+    expect(options.types.find((type) => type.id === 'pending-rename')?.synced).toBe(false);
+    expect(options.decks).toEqual([
+      { id: 'deck-local', label: '로컬 덱', synced: false },
+      { id: 'deck-synced', label: '영어 / 단어', synced: false }
+    ]);
+  });
+
+  it('requests one pull before navigating to notes even if it fails', async () => {
+    const calls: string[] = [];
+    await openNotesAfterPull({
+      pull: async () => {
+        calls.push('pull');
+        throw new Error('network');
+      },
+      navigate: () => {
+        calls.push('navigate');
+      }
+    });
+    expect(calls).toEqual(['pull', 'navigate']);
+  });
+});
