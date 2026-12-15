@@ -181,6 +181,7 @@ F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라�
 - 다르면 새 `device_id`를 저장하고 엔진 상태를 `device_changed`로 둔다. 아웃박스가 비어 있으면 바로 `idle`로 돌아간다. 남아 있으면 동기화를 멈추고 `D12`에 건수(변경·미업로드 미디어)를 보여 준다. 시작 상태가 `401`이었어도(세션 만료와 폐기가 겹침) 같게 처리한다(F 6절).
   - "새 기기로 보내기": 한 Dexie 트랜잭션에서 아웃박스 행을 `device_seq` 순서 그대로 `next_device_seq = 1`부터 새로 번호 매기고 `ack_seq = 0`으로 되돌린 뒤 동기화를 시작한다. 미업로드 미디어는 `sha256`이 같으므로 그대로 둔다.
   - "버리기": 아웃박스를 비우고 미업로드 미디어(`uploaded = false`)를 `media_cache`에서 지운 뒤, 동기화 사본 표를 비우고 `since=0` 전체 풀로 서버 상태에 맞춘다. 버린 변경이 로컬 사본에 남지 않게 하기 위해서다. `schema_conflict`·`schema_inbox`는 보존한다.
+  - D12는 전역 `DeviceChangeDialog` 한 곳에서 그린다. 런타임 시작(`ui/runtime.ts`) 시 저장된 기기 변경 표시(`localStorage` `dims-device-change`)와 아웃박스·미업로드 미디어 대기를 확인해, 남아 있으면 트리거를 시작하지 않고 엔진을 `device_changed`로 멈춘 채 D12를 다시 연다. 새로고침·같은 세션으로 `/` 직접 진입·P01 새로고침에서도 선택 전에는 미디어 업로드·푸시·풀이 나가지 않는다. 선택을 마치면 엔진을 `idle`로 되돌리고 시작 동기화를 이어 간다.
 
 ## 7. 카드 렌더링 (`CardView`)
 
@@ -289,7 +290,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 
 | 요소 | 구현 |
 |---|---|
-| C1 `StatusBar` | 동기화 엔진 상태, 아웃박스 건수, `media_cache`의 `uploaded=false` 수, 마지막 동기화 시각. 클릭하면 `requestSync('manual')`, `auth_required`·`device_revoked`면 `/login?next=현재 주소`, `device_changed`면 `D12` |
+| C1 `StatusBar` | 동기화 엔진 상태, 아웃박스 건수, `media_cache`의 `uploaded=false` 수, 마지막 동기화 시각. `device_changed`는 경고 톤, `upgrade_required`는 위험 톤으로 표시한다. 클릭하면 `manual` 동기화 요청, `auth_required`·`device_revoked`면 `/login?next=현재 주소`, `device_changed`면 닫힌 D12 재열기, `upgrade_required`면 C4 업데이트 안내 모달 표시 |
 | C2 업데이트 배너 | 서비스 워커 `waiting` 상태 감지(11절, M6). 아웃박스가 비어 있지 않으면 "먼저 동기화" 문구 추가 |
 | C3 시계 오차 | `sync_state.clock_offset_ms` 절댓값 > 5분. 레이아웃 상단 `AlertBanner inline`(경고 톤, 시계 아이콘)으로 표시하고 우측 `동기화 상태` 링크는 `/settings?tab=devices`로 보낸다 |
 | C4 업데이트 필요 | 엔진 `upgrade_required`일 때 레이아웃이 `UpgradeRequiredModal`을 띄운다. 보존 데이터 요약의 미전송 변경·미디어 수는 엔진이 `refreshPending()`에서 읽은 `app.status.pending`·`mediaPending`(아웃박스·`media_cache uploaded=0`의 실제 값)을 쓴다. 버튼은 `window.location.reload()`만 호출하며 로컬 사본·아웃박스를 지우지 않는다(F 4절) |
