@@ -135,7 +135,9 @@ export class SettingsState {
       this.clockOffsetMs = liveSkew !== 0 ? liveSkew : (syncState?.clock_offset_ms ?? 0);
       this.lastSyncedAt = app.status.lastSyncedAt;
       this.countMismatch = app.status.countMismatch;
-      this.syncErrors = [...new Set(app.status.errors.map(displaySyncError))];
+      this.syncErrors = app.status.errors
+        .map(displaySyncError)
+        .filter((message, index, list) => list.indexOf(message) === index);
       this.error = row ? '' : '로컬 사본이 없습니다. 로그인해 주세요.';
       this.loadedAt = Date.now();
     } catch (error) {

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { State } from 'ts-fsrs';
+import { defaultSettingsRow } from '#lib/client/db/mappers.js';
 import { getRuntime } from '../runtime.js';
 import { homeState } from './home.svelte.js';
 
@@ -21,25 +22,11 @@ async function seedDueReviews(count: number): Promise<void> {
     db.review_undo.clear()
   ]);
   await db.settings.put({
-    id: 'singleton',
+    ...defaultSettingsRow(NOW),
     timezone: 'UTC',
     day_start_hour: 0,
-    theme: 'system',
-    mcp_notes_as_draft: 1,
-    desired_retention: 0.9,
-    learning_steps: '1m 10m',
-    relearning_steps: '10m',
-    maximum_interval: 36500,
-    enable_fuzz: 1,
     new_per_day: 20,
-    reviews_per_day: 200,
-    bury_siblings: 1,
-    leech_threshold: 8,
-    leech_action: 'tag_and_suspend',
-    model: 'FSRS-7',
-    weights: [],
-    weights_version: 1,
-    updated_at: NOW
+    reviews_per_day: 200
   });
   await db.deck.put({
     id: 'deck-1',
