@@ -252,6 +252,18 @@ export async function attachSession(context: BrowserContext, token: string): Pro
   ]);
 }
 
+export async function ensureDeck(name: string): Promise<string> {
+  const existing = await withDb((db) =>
+    db
+      .select()
+      .from(deck)
+      .all()
+      .find((row) => row.name === name && row.deletedAt === null)
+  );
+  if (existing) return existing.id;
+  return seedDeck({ name });
+}
+
 export async function seedDeck(input: {
   id?: string;
   name: string;
@@ -657,6 +669,23 @@ export async function remountHome(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
   await page.getByRole('link', { name: '홈', exact: true }).click();
   await waitForHome(page);
+}
+
+/** Phone 360px layout guard (H 9절): no page-level horizontal overflow. */
+export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const size = await page.evaluate(() => ({
+    documentWidth: document.documentElement.scrollWidth,
+    bodyWidth: document.body.scrollWidth,
+    innerWidth: window.innerWidth
+  }));
+  expect(
+    size.documentWidth,
+    `document scrollWidth ${size.documentWidth} exceeds innerWidth ${size.innerWidth}`
+  ).toBeLessThanOrEqual(size.innerWidth);
+  expect(
+    size.bodyWidth,
+    `body scrollWidth ${size.bodyWidth} exceeds innerWidth ${size.innerWidth}`
+  ).toBeLessThanOrEqual(size.innerWidth);
 }
 
 export async function syncNow(page: Page): Promise<void> {
