@@ -36,6 +36,7 @@
     fieldNameMap,
     fieldRequiredSet,
     IMPORT_ERROR_MESSAGES,
+    IMPORT_LIMIT_LABELS,
     importErrorMessage,
     isMappingValidationError,
     isVersionConflict,
@@ -808,7 +809,9 @@
     <section class="card file-card" aria-labelledby="import-file-title">
       <h2 id="import-file-title">파일 선택</h2>
       <p class="muted small">
-        CSV/TSV · 최대 10MB · 5만 행 · UTF-8(BOM 허용). 인코딩이 UTF-8이 아니면 오류로 안내합니다.
+        CSV/TSV · 최대 {IMPORT_LIMIT_LABELS.bytes} · {IMPORT_LIMIT_LABELS.rows} 행 ·
+        {IMPORT_LIMIT_LABELS.columns}개 열 · UTF-8(BOM 허용). 인코딩이 UTF-8이 아니면 오류로
+        안내합니다.
       </p>
 
       <div
@@ -843,7 +846,8 @@
           파일 선택
         </Button>
         <p class="hint muted small">
-          10MB를 넘는 파일은 선택 즉시 안내하며, 5만 행 초과는 서버가 거절합니다.
+          {IMPORT_LIMIT_LABELS.bytes}를 넘는 파일은 선택 즉시 안내하며, {IMPORT_LIMIT_LABELS.rows}
+          행·{IMPORT_LIMIT_LABELS.columns}개 열 초과는 서버가 거절합니다.
         </p>
       </div>
 

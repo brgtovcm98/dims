@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_NOTE_TYPES } from '#lib/core/notetype/index.js';
 import type { DeckRow, NoteTypeRow, NoteTypeVersionRow, OutboxRow } from '#lib/client/db/tables.js';
+import { IMPORT_MAX_BYTES, IMPORT_MAX_COLUMNS, IMPORT_MAX_ROWS } from '#lib/shared/limits.js';
 import type { NoteTypeDefinition } from '#lib/shared/types.js';
 import { ImportApiError, type ColumnMap, type ImportColumn } from './contract.js';
 import {
@@ -8,6 +9,7 @@ import {
   buildLocalImportOptions,
   conflictCurrentVersionId,
   IMPORT_ERROR_MESSAGES,
+  IMPORT_LIMIT_LABELS,
   importErrorMessage,
   importRequiredFieldIds,
   isAlreadyDoneError,
@@ -287,26 +289,43 @@ describe('import error messages and local checks', () => {
       IMPORT_ERROR_MESSAGES.invalidFilename
     );
 
-    expect(
-      importErrorMessage(
-        new ImportApiError({
-          status: 413,
-          code: 'payload_too_large',
-          message: 'rows',
-          details: { reason: 'rows' }
-        })
-      )
-    ).toContain('5만 행');
-    expect(
-      importErrorMessage(
-        new ImportApiError({
-          status: 413,
-          code: 'payload_too_large',
-          message: 'bytes',
-          details: { reason: 'bytes' }
-        })
-      )
-    ).toContain('10MB');
+    const rowsMessage = importErrorMessage(
+      new ImportApiError({
+        status: 413,
+        code: 'payload_too_large',
+        message: 'rows',
+        details: { reason: 'rows' }
+      })
+    );
+    expect(rowsMessage).toContain('행이 5만 개를 넘습니다');
+    expect(rowsMessage).not.toContain('열이');
+    const columnsMessage = importErrorMessage(
+      new ImportApiError({
+        status: 413,
+        code: 'payload_too_large',
+        message: 'columns',
+        details: { reason: 'columns', max_columns: IMPORT_MAX_COLUMNS }
+      })
+    );
+    expect(columnsMessage).toContain('열이 500개를 넘습니다');
+    expect(columnsMessage).not.toContain('행이');
+    const bytesMessage = importErrorMessage(
+      new ImportApiError({
+        status: 413,
+        code: 'payload_too_large',
+        message: 'bytes',
+        details: { reason: 'bytes' }
+      })
+    );
+    expect(bytesMessage).toContain('파일 크기가 10MB를 넘습니다');
+    // Limit labels/messages derive from shared/limits.ts constants.
+    expect(IMPORT_LIMIT_LABELS.bytes).toBe(`${IMPORT_MAX_BYTES / (1024 * 1024)}MB`);
+    expect(IMPORT_LIMIT_LABELS.rows).toBe('5만');
+    expect(IMPORT_LIMIT_LABELS.columns).toBe(String(IMPORT_MAX_COLUMNS));
+    expect(IMPORT_ERROR_MESSAGES.tooLargeRows).toContain(
+      `${new Intl.NumberFormat('ko-KR', { notation: 'compact' }).format(IMPORT_MAX_ROWS)}`
+    );
+    expect(IMPORT_ERROR_MESSAGES.tooLargeColumns).toContain(String(IMPORT_MAX_COLUMNS));
 
     const alreadyDone = new ImportApiError({
       status: 409,

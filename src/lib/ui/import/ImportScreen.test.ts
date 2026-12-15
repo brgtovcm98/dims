@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import { fireEvent, getByLabelText, getByRole } from '@testing-library/dom';
 import { seedBuiltinData } from '#lib/client/__fixtures__/testing.js';
+import { IMPORT_MAX_COLUMNS } from '#lib/shared/limits.js';
 import { getRuntime } from '../runtime.js';
 import { app } from '../state/app.svelte.js';
 import {
@@ -523,6 +524,30 @@ describe('P06 import screen', () => {
     await flush();
     expect(target.textContent).toContain('같은 필드를 두 번 연결할 수 없습니다: 앞면');
     expect(previewButton.disabled).toBe(true);
+  });
+
+  it('shows the column limit in the file step and maps 413 columns errors', async () => {
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST') {
+        return jsonResponse(413, {
+          error: {
+            code: 'payload_too_large',
+            message: 'too many columns',
+            details: { reason: 'columns', max_columns: IMPORT_MAX_COLUMNS }
+          }
+        });
+      }
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    expect(target.textContent).toContain('10MB');
+    expect(target.textContent).toContain('5만 행');
+    expect(target.textContent).toContain('500개 열');
+
+    pickFile(target, new File(['a,b'], 'wide.csv', { type: 'text/csv' }));
+    await waitFor(() => (target.textContent ?? '').includes('열이 500개를 넘습니다'));
+    expect(target.textContent).toContain('500개 이하로 나눠 가져와 주세요');
+    expect(target.textContent).not.toContain('행이 5만 개를 넘습니다');
   });
 
   it('shows local size and server 413 errors on the file step', async () => {

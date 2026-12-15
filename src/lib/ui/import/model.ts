@@ -13,6 +13,13 @@ import type {
 } from '../../client/db/tables.js';
 import { isBuiltinNoteTypeId } from '../../core/notetype/builtins.js';
 import { normalizeTag } from '../../core/text/normalize.js';
+import {
+  IMPORT_FILENAME_MAX_LENGTH,
+  IMPORT_MAX_BYTES,
+  IMPORT_MAX_COLUMNS,
+  IMPORT_MAX_ROWS,
+  IMPORT_SAMPLE_ROWS
+} from '../../shared/limits.js';
 import type { NoteTypeDefinition, NoteTypeField } from '../../shared/types.js';
 import { definitionOfVersion, versionNumber } from '../notetypes/model.js';
 import type {
@@ -26,16 +33,41 @@ import type {
 } from './contract.js';
 
 export const IMPORT_LIMITS = {
-  maxBytes: 10 * 1024 * 1024,
-  maxRows: 50_000,
-  previewRows: 20
+  maxBytes: IMPORT_MAX_BYTES,
+  maxRows: IMPORT_MAX_ROWS,
+  maxColumns: IMPORT_MAX_COLUMNS,
+  previewRows: IMPORT_SAMPLE_ROWS,
+  maxFilenameLength: IMPORT_FILENAME_MAX_LENGTH
+} as const;
+
+function formatLimitCount(value: number): string {
+  return new Intl.NumberFormat('ko-KR', {
+    notation: 'compact',
+    maximumFractionDigits: 1
+  }).format(value);
+}
+
+function formatLimitBytes(value: number): string {
+  if (value >= 1024 * 1024 && value % (1024 * 1024) === 0) {
+    return `${value / (1024 * 1024)}MB`;
+  }
+  if (value >= 1024 && value % 1024 === 0) return `${value / 1024}KB`;
+  return `${value}B`;
+}
+
+export const IMPORT_LIMIT_LABELS = {
+  bytes: formatLimitBytes(IMPORT_MAX_BYTES),
+  rows: formatLimitCount(IMPORT_MAX_ROWS),
+  columns: formatLimitCount(IMPORT_MAX_COLUMNS),
+  filenameLength: String(IMPORT_FILENAME_MAX_LENGTH)
 } as const;
 
 export const IMPORT_ERROR_MESSAGES = {
-  fileTooLarge: '파일 크기가 10MB를 넘습니다. 최대 10MB·5만 행까지 가져올 수 있습니다.',
-  tooLarge: '파일 크기 또는 행 수가 제한을 넘었습니다. 최대 10MB·5만 행까지 가져올 수 있습니다.',
-  tooLargeBytes: '파일 크기가 10MB를 넘습니다. 10MB 이하 파일을 선택해 주세요.',
-  tooLargeRows: '데이터 행이 5만 행을 넘습니다. 5만 행 이하로 나눠 가져와 주세요.',
+  fileTooLarge: `파일 크기가 ${IMPORT_LIMIT_LABELS.bytes}를 넘습니다. 최대 ${IMPORT_LIMIT_LABELS.bytes}·${IMPORT_LIMIT_LABELS.rows} 행·${IMPORT_LIMIT_LABELS.columns}개 열까지 가져올 수 있습니다.`,
+  tooLarge: `파일 크기·행·열이 제한을 넘었습니다. 최대 ${IMPORT_LIMIT_LABELS.bytes}·${IMPORT_LIMIT_LABELS.rows} 행·${IMPORT_LIMIT_LABELS.columns}개 열까지 가져올 수 있습니다.`,
+  tooLargeBytes: `파일 크기가 ${IMPORT_LIMIT_LABELS.bytes}를 넘습니다. ${IMPORT_LIMIT_LABELS.bytes} 이하 파일을 선택해 주세요.`,
+  tooLargeRows: `행이 ${IMPORT_LIMIT_LABELS.rows} 개를 넘습니다. ${IMPORT_LIMIT_LABELS.rows} 행 이하로 나눠 가져와 주세요.`,
+  tooLargeColumns: `열이 ${IMPORT_LIMIT_LABELS.columns}개를 넘습니다. ${IMPORT_LIMIT_LABELS.columns}개 이하로 나눠 가져와 주세요.`,
   encoding: 'UTF-8 인코딩이 아닙니다. 파일을 UTF-8(BOM 허용)로 저장한 뒤 다시 시도하세요.',
   mapping: '열 매핑을 확인해 주세요. 같은 필드 중복 연결이나 필수 필드 누락이 있습니다.',
   unknownDeck:
@@ -44,8 +76,7 @@ export const IMPORT_ERROR_MESSAGES = {
   archivedNotetype: '보관된 노트 유형입니다. 동기화한 뒤 다른 노트 유형을 선택해 주세요.',
   unknownVersion: '노트 유형 버전을 찾을 수 없습니다. 동기화한 뒤 다시 선택해 주세요.',
   noteValidation: '노트 값 검증에 실패했습니다. 미리보기의 오류 행을 확인해 주세요.',
-  invalidFilename:
-    '파일 이름이 올바르지 않습니다. 255자 이하의 제어문자가 없는 이름으로 다시 선택해 주세요.',
+  invalidFilename: `파일 이름이 올바르지 않습니다. ${IMPORT_LIMIT_LABELS.filenameLength}자 이하의 제어문자가 없는 이름으로 다시 선택해 주세요.`,
   versionConflict: '노트 유형 버전이 변경되었습니다. 다시 매핑하고 미리보기를 받아 주세요.',
   versionConflictSync:
     '노트 유형 버전이 변경되었습니다. 먼저 동기화한 뒤 다시 매핑하고 미리보기를 받아 주세요.',
@@ -120,8 +151,10 @@ export function importErrorMessage(
     return IMPORT_ERROR_MESSAGES.versionConflict;
   }
   if (apiError.status === 413) {
-    if (apiError.details?.reason === 'rows') return IMPORT_ERROR_MESSAGES.tooLargeRows;
-    if (apiError.details?.reason === 'bytes') return IMPORT_ERROR_MESSAGES.tooLargeBytes;
+    const reason = apiError.details?.reason;
+    if (reason === 'rows') return IMPORT_ERROR_MESSAGES.tooLargeRows;
+    if (reason === 'columns') return IMPORT_ERROR_MESSAGES.tooLargeColumns;
+    if (reason === 'bytes') return IMPORT_ERROR_MESSAGES.tooLargeBytes;
     return IMPORT_ERROR_MESSAGES.tooLarge;
   }
   if (apiError.status === 422 || apiError.status === 400) {
