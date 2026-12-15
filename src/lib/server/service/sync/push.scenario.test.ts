@@ -452,6 +452,175 @@ describe('sync push scenarios (F 8절, server side)', () => {
     expect(stored.stability).toBe(expected.stability);
   });
 
+  it('preserves device A review when device B undoes a replayed review (H2)', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+    const initial = db.db.select().from(card).all()[0];
+
+    const settingsRow = db.db.select().from(settings).get();
+    if (!settingsRow) throw new Error('settings missing');
+    const studySettings = toStudySettings(settingsRow);
+
+    const reviewA = reviewOp(nextSeq(), initial, {
+      rating: Rating.Good,
+      reviewTime: SYNC_NOW + 60_000
+    });
+    await push(db, 'device-1', [reviewA]);
+    const expectedAfterA = reviewCard({
+      card: toStudyCard(initial),
+      rating: Rating.Good,
+      now: SYNC_NOW + 60_000,
+      durationMs: 1_000,
+      settings: studySettings
+    }).card;
+    expect(cardRowOf(db, initial.id)).toMatchObject({
+      state: expectedAfterA.state,
+      dueAt: expectedAfterA.dueAt,
+      stability: expectedAfterA.stability,
+      reps: expectedAfterA.reps
+    });
+
+    const logA = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, initial.id), eq(reviewLog.deviceId, 'device-1')))
+      .get();
+    if (!logA) throw new Error('device A log missing');
+
+    // Device B reviewed offline from the initial New snapshot at t2 > t1.
+    const reviewB = reviewOp(nextSeq(), initial, {
+      rating: Rating.Easy,
+      reviewTime: SYNC_NOW + 120_000,
+      deviceId: 'device-2'
+    });
+    const responseB = await push(db, 'device-2', [reviewB]);
+    expect(responseB.results[0].status).toBe('applied');
+
+    const logB = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, initial.id), eq(reviewLog.deviceId, 'device-2')))
+      .get();
+    if (!logB) throw new Error('device B log missing');
+    expect(logB).toMatchObject({
+      stateBefore: expectedAfterA.state,
+      dueBefore: expectedAfterA.dueAt,
+      lastReviewBefore: expectedAfterA.lastReviewAt,
+      stabilityBefore: expectedAfterA.stability,
+      stabilityFastBefore: expectedAfterA.stabilityFast,
+      difficultyBefore: expectedAfterA.difficulty,
+      stepBefore: expectedAfterA.step,
+      repsBefore: expectedAfterA.reps,
+      lapsesBefore: expectedAfterA.lapses
+    });
+
+    const undoB = await push(db, 'device-2', [
+      undoOp(nextSeq(), initial.id, { reviewId: logB.id, createdAt: SYNC_NOW + 180_000 })
+    ]);
+    expect(undoB.results[0].status).toBe('applied');
+    expect(db.db.select({ value: count() }).from(reviewLog).get()?.value).toBe(2);
+
+    const stored = cardRowOf(db, initial.id);
+    expect(stored.state).toBe(expectedAfterA.state);
+    expect(stored.dueAt).toBe(expectedAfterA.dueAt);
+    expect(stored.stability).toBe(expectedAfterA.stability);
+    expect(stored.difficulty).toBe(expectedAfterA.difficulty);
+    expect(stored.step).toBe(expectedAfterA.step);
+    expect(stored.reps).toBe(expectedAfterA.reps);
+    expect(stored.lapses).toBe(expectedAfterA.lapses);
+    expect(stored.lastReviewAt).toBe(expectedAfterA.lastReviewAt);
+    expect(db.db.select().from(reviewLog).where(eq(reviewLog.id, logA.id)).get()).toEqual(logA);
+  });
+
+  it('replays a middle undo among three reviews and does not restore a stale latest snapshot', async () => {
+    const db = setup();
+    const { deck, note: noteCreate } = baseOps(db);
+    await push(db, 'device-1', [deck, noteCreate]);
+    const initial = db.db.select().from(card).all()[0];
+
+    const settingsRow = db.db.select().from(settings).get();
+    if (!settingsRow) throw new Error('settings missing');
+    const studySettings = toStudySettings(settingsRow);
+
+    const t1 = SYNC_NOW + 60_000;
+    const t2 = SYNC_NOW + 120_000;
+    const t3 = SYNC_NOW + 180_000;
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), initial, { rating: Rating.Good, reviewTime: t1 })
+    ]);
+    const after1 = cardRowOf(db, initial.id);
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), after1, { rating: Rating.Easy, reviewTime: t2 })
+    ]);
+    const after2 = cardRowOf(db, initial.id);
+    await push(db, 'device-1', [
+      reviewOp(nextSeq(), after2, { rating: Rating.Good, reviewTime: t3 })
+    ]);
+
+    const logs = db.db
+      .select()
+      .from(reviewLog)
+      .where(and(eq(reviewLog.cardId, initial.id), eq(reviewLog.kind, 'review')))
+      .all()
+      .sort((left, right) => left.reviewTime - right.reviewTime);
+    expect(logs).toHaveLength(3);
+    const log2 = logs[1]!;
+    const log3 = logs[2]!;
+
+    const expectedAfter1 = reviewCard({
+      card: toStudyCard(initial),
+      rating: Rating.Good,
+      now: t1,
+      durationMs: 1_000,
+      settings: studySettings
+    }).card;
+    const expectedAfterSkipping2 = reviewCard({
+      card: expectedAfter1,
+      rating: Rating.Good,
+      now: t3,
+      durationMs: 1_000,
+      settings: studySettings
+    }).card;
+
+    const undoMiddle = await push(db, 'device-1', [
+      undoOp(nextSeq(), initial.id, { reviewId: log2.id, createdAt: t3 + 1_000 })
+    ]);
+    expect(undoMiddle.results[0].status).toBe('applied');
+    const storedAfterMiddle = cardRowOf(db, initial.id);
+    expect(storedAfterMiddle).toMatchObject({
+      state: expectedAfterSkipping2.state,
+      dueAt: expectedAfterSkipping2.dueAt,
+      stability: expectedAfterSkipping2.stability,
+      difficulty: expectedAfterSkipping2.difficulty,
+      step: expectedAfterSkipping2.step,
+      reps: expectedAfterSkipping2.reps,
+      lapses: expectedAfterSkipping2.lapses
+    });
+
+    // log3's snapshot includes the now-undone t2 review, so undoing log3 must
+    // replay the remaining valid log1 instead of restoring that stale snapshot.
+    const undoLatest = await push(db, 'device-1', [
+      undoOp(nextSeq(), initial.id, { reviewId: log3.id, createdAt: t3 + 2_000 })
+    ]);
+    expect(undoLatest.results[0].status).toBe('applied');
+    const storedAfterLatest = cardRowOf(db, initial.id);
+    expect(storedAfterLatest).toMatchObject({
+      state: expectedAfter1.state,
+      dueAt: expectedAfter1.dueAt,
+      stability: expectedAfter1.stability,
+      difficulty: expectedAfter1.difficulty,
+      step: expectedAfter1.step,
+      reps: expectedAfter1.reps,
+      lapses: expectedAfter1.lapses
+    });
+    expect(
+      db.db.select({ value: count() }).from(reviewLog).where(eq(reviewLog.cardId, initial.id)).get()
+        ?.value
+    ).toBe(3);
+    expect(db.db.select({ value: count() }).from(reviewUndo).get()?.value).toBe(2);
+  });
+
   it('stores a schema rejection and returns it again on resend', async () => {
     const db = setup();
     await push(db, 'device-1', [deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' })]);
