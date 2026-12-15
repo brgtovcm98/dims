@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { NoteTypeDefinition } from '../../shared/types.js';
 import { IMPORT_MAX_COLUMNS, IMPORT_MAX_EMPTY_ROWS, IMPORT_MAX_ROWS } from '../../shared/limits.js';
@@ -17,7 +15,15 @@ import {
 } from './index.js';
 import type { ImportOptions } from '../../shared/schema/import.js';
 
-const FIXTURES = resolve(process.cwd(), 'tests/fixtures/import');
+const BASIC_BOM_CSV =
+  '\uFEFFfront,back,tag\nりんご,apple,"fruit, food"\n"Question, one?","Line one\nLine two",jp\n\n';
+const QUOTED_NEWLINE_CSV =
+  'front,back,memo\n"Hello, world","First line\nSecond line","memo with ""quote"""\n"A;B; C",plain,\n\n';
+const HEADERLESS_TSV = '猫\tcat\n犬\tdog\n';
+const SEMICOLON_CSV = 'front;back;tag\nuno;one;numbers\ndos;two;numbers\n';
+const PIPE_TXT = 'front|back|memo\nalpha|first|note one\nbeta|second|\n';
+const DUPLICATES_ERRORS_CSV =
+  'front,back,tag\nrepeat,first,dup\nrepeat,second,dup\n,missing-front,err\nonly-front\nrepeat,later,match\nunique,last,ok\nunique,extra-column,junk,extra\n';
 
 const basicDefinition: NoteTypeDefinition = {
   fields: [
@@ -80,7 +86,7 @@ function options(overrides: Partial<ImportOptions> = {}): ImportOptions {
 
 describe('core/import parsing (D 5절, D 6절)', () => {
   it('strips a UTF-8 BOM and ignores an empty trailing row', () => {
-    const bytes = new Uint8Array(readFileSync(resolve(FIXTURES, 'basic-bom.csv')));
+    const bytes = new TextEncoder().encode(BASIC_BOM_CSV);
     const text = decodeUtf8(bytes);
     expect(text).not.toBeNull();
     const doc = parseImportDocument(text!, { delimiter: 'auto', has_header: true });
@@ -98,7 +104,7 @@ describe('core/import parsing (D 5절, D 6절)', () => {
   });
 
   it('keeps quoted delimiters, newlines and escaped quotes', () => {
-    const text = readFileSync(resolve(FIXTURES, 'quoted-newline.csv'), 'utf8');
+    const text = QUOTED_NEWLINE_CSV;
     const doc = parseImportDocument(text, { delimiter: 'auto', has_header: true });
     expect(doc.delimiter).toBe('comma');
     expect(doc.rows).toHaveLength(2);
@@ -111,7 +117,7 @@ describe('core/import parsing (D 5절, D 6절)', () => {
   });
 
   it('handles headerless files', () => {
-    const text = readFileSync(resolve(FIXTURES, 'headerless.tsv'), 'utf8');
+    const text = HEADERLESS_TSV;
     const doc = parseImportDocument(text, { delimiter: 'auto', has_header: false });
     expect(doc.delimiter).toBe('tab');
     expect(doc.header).toBeNull();
@@ -124,12 +130,10 @@ describe('core/import parsing (D 5절, D 6절)', () => {
   });
 
   it('detects all four delimiters from the first 20 rows', () => {
-    expect(detectDelimiter(readFileSync(resolve(FIXTURES, 'basic-bom.csv'), 'utf8'))).toBe('comma');
-    expect(detectDelimiter(readFileSync(resolve(FIXTURES, 'semicolon.csv'), 'utf8'))).toBe(
-      'semicolon'
-    );
-    expect(detectDelimiter(readFileSync(resolve(FIXTURES, 'pipe.txt'), 'utf8'))).toBe('pipe');
-    expect(detectDelimiter(readFileSync(resolve(FIXTURES, 'headerless.tsv'), 'utf8'))).toBe('tab');
+    expect(detectDelimiter(BASIC_BOM_CSV)).toBe('comma');
+    expect(detectDelimiter(SEMICOLON_CSV)).toBe('semicolon');
+    expect(detectDelimiter(PIPE_TXT)).toBe('pipe');
+    expect(detectDelimiter(HEADERLESS_TSV)).toBe('tab');
   });
 
   it('ignores delimiters inside quotes during detection', () => {
@@ -397,7 +401,7 @@ describe('core/import mapping (D 5절)', () => {
 
 describe('core/import row validation (D 5절)', () => {
   it('warns on short and extra rows, parses tags and flags empty required fields', async () => {
-    const text = readFileSync(resolve(FIXTURES, 'duplicates-errors.csv'), 'utf8');
+    const text = DUPLICATES_ERRORS_CSV;
     const document = parseImportDocument(text, { delimiter: 'auto', has_header: true });
     const result = await analyzeImportRows({
       document,
@@ -436,7 +440,7 @@ describe('core/import row validation (D 5절)', () => {
   });
 
   it('applies same-file and existing-note duplicate skipping or add mode', async () => {
-    const text = readFileSync(resolve(FIXTURES, 'duplicates-errors.csv'), 'utf8');
+    const text = DUPLICATES_ERRORS_CSV;
     const document = parseImportDocument(text, { delimiter: 'auto', has_header: true });
     const base = await analyzeImportRows({
       document,

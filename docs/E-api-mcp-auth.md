@@ -21,10 +21,12 @@
 | `POST /api/v1/review/notes/:id/approve`, `POST /api/v1/review/notes/:id/reject`, `POST /api/v1/review/notes/:id/confirm-delete`, `POST /api/v1/review/notes/:id/cancel-delete` | AI 검토: 초안 승인·거부, 삭제 확정·취소 (H 문서 P04 AI 검토 탭, 형식은 이 문서 2절) | 세션 쿠키 |
 | `GET/POST /api/v1/mcp-tokens`, `POST /api/v1/mcp-tokens/:id/revoke` | MCP 토큰 목록 조회·발급·폐기 (H 문서 P07 토큰 섹션, 온라인 시 호출) | 세션 쿠키 |
 | `GET /api/v1/audit` | 감사 로그(`audit_log`) 조회 (H 문서 P07 토큰 섹션, 온라인 시 호출) | 세션 쿠키 |
-| `GET /api/v1/ops/status` | 마지막 백업 시각·크기 및 DB·미디어·백업 디스크 용량 조회 (H 문서 P07 백업 섹션, 온라인 시 호출) | 세션 쿠키 |
-| `GET /api/v1/export` | 전체 JSON 내보내기 (백업 겸 이전용) | 세션 쿠키 |
+| `GET /api/v1/ops/status` (M6 구현 예정) | 마지막 백업 시각·크기 및 DB·미디어·백업 디스크 용량 조회 (H 문서 P07 백업 섹션, 온라인 시 호출) | 세션 쿠키 |
+| `GET /api/v1/export` (M6 구현 예정) | 전체 JSON 내보내기 (백업 겸 이전용) | 세션 쿠키 |
 | `/mcp` | Claude 등 MCP 클라이언트 | Bearer 토큰 (OAuth 2.1은 후순위) |
 | `/healthz` | Docker 헬스체크 | 없음 (DB 연결 여부만 반환) |
+
+- `ops/status`와 `export`는 M6(운영·백업) 구현 예정이며 현재 코드에는 라우트·서비스가 없다. `H` P07의 데이터·백업 섹션도 M6 전까지 자리표시다.
 
 ## 2. HTTP 엔드포인트 공통 규칙
 

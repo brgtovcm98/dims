@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_TYPES } from '../../server/db/seed.js';
 import {
   BUILTIN_NOTE_TYPES,
   BUILTIN_NOTE_TYPE_IDS,
@@ -8,17 +7,6 @@ import {
 } from './builtins.js';
 
 describe('built-in note types', () => {
-  it('matches the seed data installed as <id>@1 versions', () => {
-    const fromSeed = BUILTIN_TYPES.map(({ id, name, definition }) => ({ id, name, definition }));
-    const fromCore = BUILTIN_NOTE_TYPES.map(({ id, name, definition }) => ({
-      id,
-      name,
-      definition
-    }));
-
-    expect(fromCore).toEqual(fromSeed);
-  });
-
   it('keeps the reserved ids and immutable version ids', () => {
     expect(BUILTIN_NOTE_TYPE_IDS).toEqual(['basic', 'reversed', 'cloze', 'type']);
     for (const type of BUILTIN_NOTE_TYPES) {

@@ -5,7 +5,7 @@ import { card, note, noteTag } from '../../db/schema.js';
 import { createTestDatabase, type TestDatabase } from '../../db/testing.js';
 import type { ServiceContext } from '../context.js';
 import { create as createDeck } from '../decks/index.js';
-import { upsert as upsertNoteType } from '../notetypes/index.js';
+import { pushNoteType } from '../sync/testing.js';
 import { add, inspectNoteVersion, markPendingDelete, update } from './index.js';
 
 const NOW = 1_700_000_100_000;
@@ -55,22 +55,19 @@ afterEach(() => {
   current.cleanup();
 });
 
-function customType(versionId = 'type-1@v1', updatedAt = NOW): void {
-  upsertNoteType(ctx, {
-    noteType: {
-      id: 'type-1',
-      name: 'Japanese',
-      currentVersionId: versionId,
-      createdAt: NOW,
-      updatedAt
-    },
-    version: {
-      id: versionId,
-      typeId: 'type-1',
-      definition: customDefinition,
-      createdAt: NOW
-    }
+async function customType(versionId = 'type-1@v1', updatedAt = NOW): Promise<void> {
+  const result = await pushNoteType(current, {
+    id: 'type-1',
+    name: 'Japanese',
+    versionId,
+    definition: customDefinition,
+    createdAt: NOW,
+    updatedAt,
+    now: ctx.now
   });
+  if (result.status !== 'applied') {
+    throw new Error(`failed to create test note type: ${JSON.stringify(result)}`);
+  }
 }
 
 describe('notes.add', () => {
@@ -150,7 +147,7 @@ describe('notes.add', () => {
     ]);
     expect(basic.errors[0].details).toMatchObject({ reason: 'no_cards' });
 
-    customType();
+    await customType();
     const custom = await add(ctx, [
       {
         id: 'note-2',
@@ -281,22 +278,8 @@ describe('notes.update', () => {
   });
 
   it('returns schema_changed before LWW when the version differs', async () => {
-    customType('type-1@v1');
-    upsertNoteType(ctx, {
-      noteType: {
-        id: 'type-1',
-        name: 'Japanese',
-        currentVersionId: 'type-1@v2',
-        createdAt: NOW,
-        updatedAt: NOW + 1
-      },
-      version: {
-        id: 'type-1@v2',
-        typeId: 'type-1',
-        definition: customDefinition,
-        createdAt: NOW + 1
-      }
-    });
+    await customType('type-1@v1');
+    await customType('type-1@v2', NOW + 1);
     await add(ctx, [
       {
         id: 'note-1',

@@ -1,12 +1,21 @@
-// Test-only golden-file helper — never import this from production code.
-// Node APIs are allowed here because only *.test.ts files consume it and
-// nothing from `src/` imports `__fixtures__/`.
+// Test-only golden-file helper — lives outside `core` so `core` stays pure
+// TypeScript (AGENTS.md). Only `core/render` tests consume it.
 import { expect } from 'vitest';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const GOLDEN_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '__golden__');
+const GOLDEN_DIR = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  '..',
+  'src',
+  'lib',
+  'core',
+  'render',
+  '__golden__'
+);
 
 /**
  * Golden files live under `__golden__/`. Run

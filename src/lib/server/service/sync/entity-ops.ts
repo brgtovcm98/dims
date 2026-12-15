@@ -253,9 +253,9 @@ export function handleNoteTypeUpsert(
     return { status: 'rejected', reason: 'invalid_input' };
   }
 
-  // Built-in note types are read-only (same rule as `service/notetypes`):
-  // a sync upsert may only repeat the exact built-in definition; any name,
-  // definition or pointer change is rejected as `builtin_read_only`.
+  // Built-in note types are read-only (D 1절): a sync upsert may only repeat
+  // the exact built-in definition; any name, definition or pointer change is
+  // rejected as `builtin_read_only`.
   const builtin = builtinNoteType(payload.id);
   if (builtin) {
     const same =
@@ -277,8 +277,8 @@ export function handleNoteTypeUpsert(
     .where(eq(noteTypeVersion.id, version.id))
     .get();
   if (existingVersion) {
-    // Same-content check with sorted keys, matching `service/notetypes`:
-    // a definition that only differs in key order is the same definition.
+    // Same-content check with sorted keys: a definition that only differs in
+    // key order is the same definition.
     const same =
       existingVersion.typeId === version.type_id &&
       stableJson(existingVersion.definition) === stableJson(version.definition);

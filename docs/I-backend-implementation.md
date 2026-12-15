@@ -77,10 +77,12 @@ src/
 | `/api/v1/mcp-tokens` | GET, POST | `tokens.list()`, `tokens.issue(ctx, { name, scopes, expiresAt? })` | 세션 |
 | `/api/v1/mcp-tokens/[id]/revoke` | POST | `tokens.revoke(ctx, id)` | 세션 |
 | `/api/v1/audit` | GET | `audit.list(ctx, query)` | 세션 |
-| `/api/v1/ops/status` | GET | `ops.status()` | 세션 |
-| `/api/v1/export` | GET | `exporter.stream()` | 세션 |
+| `/api/v1/ops/status` (M6 구현 예정) | GET | `ops.status()` | 세션 |
+| `/api/v1/export` (M6 구현 예정) | GET | `exporter.stream()` | 세션 |
 | `/mcp` | GET, POST | `mcp/tools/*` → 각 서비스 | Bearer |
 | `/healthz` | GET | `ops.health()` | 없음 |
+
+- `/api/v1/ops/status`와 `/api/v1/export`는 M6(운영·백업) 구현 예정이며 현재 코드·`service/ops`·`service/export`가 없다. H P07의 데이터·백업 섹션도 M6 전까지 자리표시다.
 
 ### `hooks.server.ts`의 `handle`
 1. 요청 시작 시각을 잰다(로그용).
@@ -280,9 +282,8 @@ kind별 처리기:
 
 ### study
 - `study.buildQueue(ctx, target)`: 오늘 큐. 대상(덱 또는 그룹)의 활성 카드를 모아 `core/queue`로 순서·한도를 정한다(C 4절). 한도 차감은 대상과 무관하게 오늘의 유효한 복습 로그(`review_undo`에 없는 것)를 센다.
-- `study.recordReview(ctx, input)`: `core/scheduler.review`로 평가를 계산해 `review_log`를 추가하고 카드를 갱신한다. 같은 트랜잭션에서 `checkLeech`로 거머리를 다시 판정해 `leech` 태그와 `tag_and_suspend`면 카드 보류를 적용한다. 판정이 결정론적(`lapses` 기반)이므로 클라이언트 op와 중복 적용돼도 멱등이다(C 7절).
-- `study.undoLastReview(ctx, cardId)`: `review_undo` 행 추가, `*_before` 복원, 형제 매장 해제(C 8절). 상한은 같은 카드의 `review_undo` 누적 10회. 동기화 연결 시 되돌린 복습이 서버 기준 마지막 유효 복습인지 검사하는 분기와 `review_id` 지정은 M2에서 보강한다(C 8절, F 5절).
-- `study.replayCard(tx, cardId)`: 해당 카드의 로그·되돌리기를 읽어 `core/scheduler.replay` 결과로 스케줄 열을 덮는다. 푸시 처리기와 데이터 검증 작업이 쓴다.
+- `study.replayCardInTransaction(tx, cardId, now, options)`: 해당 카드의 로그·되돌리기를 읽어 `core/scheduler.replay` 결과로 스케줄 열을 덮는다(`persist`면 카드 행에 반영). 동기화 푸시 처리기(`sync/review-ops.ts`)가 지연·재생 경로에서 쓴다.
+- 서버의 복습·초기화·되돌리기 쓰기는 동기화 수신 `sync/review-ops.ts`의 `handleReview`·`handleReset`·`handleUndo`가 맡는다(C 8·9절, F 5절). 클라이언트가 `core` 계획으로 아웃박스 op를 만들고, 서버는 그 op를 검증·재생해 카드 상태를 갱신한다. 별도의 서버 학습 쓰기 서비스(`recordReview`·`undoLastReview`·`resetCard`·`setCardSuspended`·`buryStudyCards`)는 두지 않는다.
 - `study.stats(ctx)`: MCP `get_stats`와 같은 계산. 오늘 요약과 지난 30일 기억률은 `[오늘 시작, 다음 날 시작)` 안의 로그만 포함한다(C 10절). 실제 기억률은 그 범위의 `review_log`에서 `state_before = Review`인 평가 중 `rating ≠ 1` 비율(C 10절). `study.setCardsSuspended(ctx, { cardIds, suspended })`도 중복 id를 한 번만 처리한다.
 
 ### media
@@ -303,8 +304,8 @@ kind별 처리기:
 - `tokens.list(ctx)`: `token_hash`를 빼고 `{ id, name, scopes, created_at, expires_at, last_used_at, revoked_at }` 최신순. `tokens.revoke(ctx, id)`: 이미 폐기됐으면 기존 `revoked_at`을 유지하고 감사는 처음 폐기 때만 남긴다. 없으면 `not_found`.
 - `audit.record(tx, ctx, action, targetIds, summary)`: 같은 트랜잭션에서 기록. 기록 대상·동작 이름은 E 5절 목록만. `audit.list(ctx, query)`: `actor`, `action`, `token_id`, `from`, `to` 필터와 `(created_at DESC, id DESC)` 복합 커서(`<created_at>:<id>`), `limit` 1~100(기본 50). 응답은 `{ items, next_cursor }`.
 - `auth/bearer.ts`: `sha256(token)`으로 `api_token`을 찾아 폐기·만료를 거절하고, 성공 시 `last_used_at`을 60초 간격으로만 갱신한다. 반환한 `AuthInfo`의 `clientId`는 토큰 id, `scopes`는 저장 범위다. `/mcp` 경로만 이 검증을 쓰고 다른 API는 세션 쿠키만 본다.
-- `ops.status()`: 마지막 백업 시각·크기, DB·미디어·백업 디렉터리 크기. 디렉터리 크기는 요청마다 세지 않고 백업 작업이 끝날 때 계산해 메모리에 둔다.
-- `exporter.stream()`: 읽기 트랜잭션 하나에서 표별 행을 JSON으로 흘려 보낸다. 세션·토큰 표는 넣지 않는다.
+- `ops.status()` (M6 구현 예정): 마지막 백업 시각·크기, DB·미디어·백업 디렉터리 크기. 디렉터리 크기는 요청마다 세지 않고 백업 작업이 끝날 때 계산해 메모리에 둔다.
+- `exporter.stream()` (M6 구현 예정): 읽기 트랜잭션 하나에서 표별 행을 JSON으로 흘려 보낸다. 세션·토큰 표는 넣지 않는다.
 
 ## 6. MCP
 

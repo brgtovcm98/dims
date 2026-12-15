@@ -7,7 +7,7 @@ import type { ServiceContext } from '../context.js';
 import { create as createDeck } from '../decks/index.js';
 import { getQueue } from '../study/queue.js';
 import { configureSettings } from '../study/testing.js';
-import { upsert as upsertNoteType } from '../notetypes/index.js';
+import { pushNoteType } from '../sync/testing.js';
 import { addFromMcp, getDetail, markPendingDelete, update } from './index.js';
 
 const NOW = 1_700_000_100_000;
@@ -134,26 +134,32 @@ describe('MCP add_notes flow (E 3절)', () => {
   });
 
   it('rejects stale current versions, invalid media and bad fields without saving anything', async () => {
-    upsertNoteType(ctx, {
-      noteType: {
-        id: 'custom',
-        name: 'Custom',
-        currentVersionId: 'custom@v1',
-        createdAt: NOW,
-        updatedAt: NOW
-      },
-      version: { id: 'custom@v1', typeId: 'custom', definition: CUSTOM, createdAt: NOW }
-    });
-    upsertNoteType(ctx, {
-      noteType: {
-        id: 'custom',
-        name: 'Custom',
-        currentVersionId: 'custom@v2',
-        createdAt: NOW,
-        updatedAt: NOW + 1
-      },
-      version: { id: 'custom@v2', typeId: 'custom', definition: CUSTOM, createdAt: NOW + 1 }
-    });
+    expect(
+      (
+        await pushNoteType(current, {
+          id: 'custom',
+          name: 'Custom',
+          versionId: 'custom@v1',
+          definition: CUSTOM,
+          createdAt: NOW,
+          updatedAt: NOW,
+          now: ctx.now
+        })
+      ).status
+    ).toBe('applied');
+    expect(
+      (
+        await pushNoteType(current, {
+          id: 'custom',
+          name: 'Custom',
+          versionId: 'custom@v2',
+          definition: CUSTOM,
+          createdAt: NOW + 1,
+          updatedAt: NOW + 1,
+          now: ctx.now
+        })
+      ).status
+    ).toBe('applied');
 
     const stale = await addFromMcp(ctx, {
       notes: [
