@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { NoteTypeDefinition } from '../../shared/types.js';
-import { IMPORT_MAX_COLUMNS, IMPORT_MAX_ROWS } from '../../shared/limits.js';
+import { IMPORT_MAX_COLUMNS, IMPORT_MAX_EMPTY_ROWS, IMPORT_MAX_ROWS } from '../../shared/limits.js';
 import {
   ImportLimitError,
   analyzeImportRows,
@@ -158,10 +158,16 @@ describe('core/import parsing (D 5절, D 6절)', () => {
       expect(error).toMatchObject({ limit: 'rows', max: IMPORT_MAX_ROWS });
     }
 
-    const blankFlood = '\n'.repeat(IMPORT_MAX_ROWS + 10);
+    const blankFlood = '\n'.repeat(3_000_000);
     expect(() => parseImportDocument(blankFlood, { delimiter: 'comma', has_header: true })).toThrow(
       ImportLimitError
     );
+    expect(() =>
+      parseImportDocument('\n'.repeat(IMPORT_MAX_EMPTY_ROWS + 1), {
+        delimiter: 'comma',
+        has_header: true
+      })
+    ).toThrow(ImportLimitError);
 
     const columnBomb = `${Array.from({ length: IMPORT_MAX_COLUMNS + 2 }, (_, i) => `c${i}`).join(',')}\na,b\n`;
     try {
@@ -173,13 +179,29 @@ describe('core/import parsing (D 5절, D 6절)', () => {
     }
   });
 
-  it('accepts exactly the row limit and a large single cell within the byte limit', () => {
+  it('accepts exactly the row limit plus trailing blank lines and a large single cell', () => {
     const exactRows = [
       'front,back',
       ...Array.from({ length: IMPORT_MAX_ROWS }, (_, i) => `f${i},${i}`)
     ].join('\n');
-    const doc = parseImportDocument(exactRows, { delimiter: 'comma', has_header: true });
-    expect(doc.rows).toHaveLength(IMPORT_MAX_ROWS);
+    for (const blankLines of [0, 1, 2, 5, 100]) {
+      const text = exactRows + '\n'.repeat(blankLines);
+      const doc = parseImportDocument(text, { delimiter: 'comma', has_header: true });
+      expect(doc.rows).toHaveLength(IMPORT_MAX_ROWS);
+    }
+    const headerless = Array.from({ length: IMPORT_MAX_ROWS }, (_, i) => `f${i},${i}`).join('\n');
+    expect(
+      parseImportDocument(`${headerless}\n\n\n`, {
+        delimiter: 'comma',
+        has_header: false
+      }).rows
+    ).toHaveLength(IMPORT_MAX_ROWS);
+    expect(() =>
+      parseImportDocument(`${exactRows}\n${IMPORT_MAX_ROWS + 1}th,row`, {
+        delimiter: 'comma',
+        has_header: true
+      })
+    ).toThrow(ImportLimitError);
 
     const bigCell = 'x'.repeat(1_000_000);
     const big = parseImportDocument(`front,back\n${bigCell},b\n`, {
@@ -199,13 +221,43 @@ describe('core/import parsing (D 5절, D 6절)', () => {
     expect(doc.rows[0].cells.join('')).toContain('unterminated');
   });
 
-  it('neutralizes CSV formula cells including headers', () => {
+  it('neutralizes CSV formula cells including headers and preserves plain signed numbers', () => {
     const csv = serializeCsv([
-      ['=header', '+plus', '-minus', '@at', '\ttab', '\rcr', 'safe', "'quoted"]
+      [
+        '=header',
+        '+plus',
+        '-minus',
+        '@at',
+        '\ttab',
+        '\rcr',
+        'safe',
+        "'quoted",
+        '-5',
+        '+3',
+        '-1.5',
+        '-5a',
+        '=1+1',
+        '+81 90-1234-5678'
+      ]
     ]);
     const rows = parseCsvRows(csv, 'comma');
     expect(rows).toEqual([
-      ["'=header", "'+plus", "'-minus", "'@at", "'\ttab", "'\rcr", 'safe', "'quoted"]
+      [
+        "'=header",
+        "'+plus",
+        "'-minus",
+        "'@at",
+        "'\ttab",
+        "'\rcr",
+        'safe',
+        "'quoted",
+        '-5',
+        '+3',
+        '-1.5',
+        "'-5a",
+        "'=1+1",
+        "'+81 90-1234-5678"
+      ]
     ]);
   });
 });

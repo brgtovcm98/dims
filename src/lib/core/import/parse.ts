@@ -8,7 +8,12 @@
  * Pure TypeScript: no Node, SvelteKit or DB imports.
  */
 import Papa from 'papaparse';
-import { IMPORT_MAX_COLUMNS, IMPORT_MAX_ROWS, IMPORT_SAMPLE_ROWS } from '../../shared/limits.js';
+import {
+  IMPORT_MAX_COLUMNS,
+  IMPORT_MAX_EMPTY_ROWS,
+  IMPORT_MAX_ROWS,
+  IMPORT_SAMPLE_ROWS
+} from '../../shared/limits.js';
 import type { ImportDelimiterOption } from '../../shared/schema/import.js';
 import {
   IMPORT_DELIMITER_CHARS,
@@ -86,9 +91,10 @@ export function parseCsvRows(text: string, delimiter: ImportDelimiter): string[]
 /**
  * Quote-aware pre-scan before PapaParse allocates any row arrays (E 2절
  * "보안·한도"). Counts logical records and columns outside quotes and stops as
- * soon as the data-row or column limit is exceeded. A small allowance lets a
- * trailing blank row be ignored without letting an all-blank 10MB file reach
- * the full parser.
+ * soon as the data-row, empty-record or column limit is exceeded. Trailing
+ * blank records are excluded from the data-row count (matching
+ * `parseCsvRows`), while a separate cap stops an all-blank 10MB file from
+ * reaching the full parser.
  */
 export function assertImportLimits(
   text: string,
@@ -101,12 +107,12 @@ export function assertImportLimits(
   }
 
   const delimiterChar = IMPORT_DELIMITER_CHARS[delimiter];
-  const maxRecords = IMPORT_MAX_ROWS + (hasHeader ? 1 : 0) + 1;
   let inQuotes = false;
   let columns = 1;
   let recordHasContent = false;
   let totalRecords = 0;
   let trailingEmptyRecords = 0;
+  let emptyRecords = 0;
 
   const finishRecord = (): void => {
     totalRecords += 1;
@@ -114,11 +120,15 @@ export function assertImportLimits(
       trailingEmptyRecords = 0;
     } else {
       trailingEmptyRecords += 1;
+      emptyRecords += 1;
+      if (emptyRecords > IMPORT_MAX_EMPTY_ROWS) {
+        throw new ImportLimitError('rows', IMPORT_MAX_ROWS);
+      }
     }
 
     const effectiveRecords = totalRecords - trailingEmptyRecords;
     const dataRows = Math.max(0, effectiveRecords - (hasHeader ? 1 : 0));
-    if (dataRows > IMPORT_MAX_ROWS || totalRecords > maxRecords) {
+    if (dataRows > IMPORT_MAX_ROWS) {
       throw new ImportLimitError('rows', IMPORT_MAX_ROWS);
     }
 
@@ -231,10 +241,21 @@ export function sampleRows(rows: readonly ImportDataRow[], limit = IMPORT_SAMPLE
 
 /** Formula-like leading characters neutralized in exported error CSV. */
 const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const PLAIN_SIGNED_NUMBER = /^[+-]?\d+(\.\d+)?$/;
 
-/** Prefixes a single quote so spreadsheets do not evaluate a cell as a formula. */
+/**
+ * Prefixes a single quote so spreadsheets do not evaluate a cell as a formula.
+ * Plain signed numbers (`-5`, `+3`, `-1.5`) are not formulas and stay intact so
+ * error CSV values still round-trip when fixed and re-imported (E 2절).
+ */
 export function neutralizeCsvCell(value: string): string {
-  return CSV_FORMULA_PREFIX.test(value) ? `'${value}` : value;
+  if (!CSV_FORMULA_PREFIX.test(value)) {
+    return value;
+  }
+  if (PLAIN_SIGNED_NUMBER.test(value)) {
+    return value;
+  }
+  return `'${value}`;
 }
 
 /**

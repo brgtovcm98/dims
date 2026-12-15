@@ -25,6 +25,9 @@ export const IMPORT_MAX_ROWS = 50_000;
 /** E 2절 보안·한도: maximum columns per imported row. */
 export const IMPORT_MAX_COLUMNS = 500;
 
+/** D 5절: maximum empty logical records (middle or trailing blank flood guard). */
+export const IMPORT_MAX_EMPTY_ROWS = 10_000;
+
 /** E 2절 보안·한도: maximum upload filename length. */
 export const IMPORT_FILENAME_MAX_LENGTH = 255;
 
