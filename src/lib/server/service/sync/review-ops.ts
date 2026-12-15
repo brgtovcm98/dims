@@ -62,6 +62,44 @@ function logValues(
   };
 }
 
+function reviewLogIdConflict(
+  tx: SyncExecutor,
+  ctx: SyncContext,
+  deviceSeq: number,
+  explicitId?: string
+): OpResult | null {
+  if (!explicitId) return null;
+  const existing = tx
+    .select({ deviceId: reviewLog.deviceId, deviceSeq: reviewLog.deviceSeq })
+    .from(reviewLog)
+    .where(eq(reviewLog.id, explicitId))
+    .get();
+  if (!existing) return null;
+  if (existing.deviceId === ctx.deviceId && existing.deviceSeq === deviceSeq) {
+    return { status: 'duplicate' };
+  }
+  return { status: 'rejected', reason: 'review_id_conflict' };
+}
+
+function reviewUndoIdConflict(
+  tx: SyncExecutor,
+  ctx: SyncContext,
+  deviceSeq: number,
+  explicitId?: string
+): OpResult | null {
+  if (!explicitId) return null;
+  const existing = tx
+    .select({ deviceId: reviewUndo.deviceId, deviceSeq: reviewUndo.deviceSeq })
+    .from(reviewUndo)
+    .where(eq(reviewUndo.id, explicitId))
+    .get();
+  if (!existing) return null;
+  if (existing.deviceId === ctx.deviceId && existing.deviceSeq === deviceSeq) {
+    return { status: 'duplicate' };
+  }
+  return { status: 'rejected', reason: 'review_undo_id_conflict' };
+}
+
 function insertLog(
   tx: SyncExecutor,
   ctx: SyncContext,
@@ -166,6 +204,8 @@ export function handleReview(
   deviceSeq: number,
   payload: ReviewPayload
 ): OpResult {
+  const idConflict = reviewLogIdConflict(tx, ctx, deviceSeq, payload.id);
+  if (idConflict) return idConflict;
   const { row: settingsRow, study: studySettings } = settingsOf(tx);
   const cardRow = tx.select().from(card).where(eq(card.id, payload.card_id)).get();
 
@@ -275,6 +315,8 @@ export function handleReset(
   deviceSeq: number,
   payload: ResetPayload
 ): OpResult {
+  const idConflict = reviewLogIdConflict(tx, ctx, deviceSeq, payload.id);
+  if (idConflict) return idConflict;
   const { study } = settingsOf(tx);
   const cardRow = tx.select().from(card).where(eq(card.id, payload.card_id)).get();
   if (!cardRow) {
@@ -330,6 +372,8 @@ export function handleUndo(
   deviceSeq: number,
   payload: UndoPayload
 ): OpResult {
+  const idConflict = reviewUndoIdConflict(tx, ctx, deviceSeq, payload.id);
+  if (idConflict) return idConflict;
   const cardRow = tx.select().from(card).where(eq(card.id, payload.card_id)).get();
   if (!cardRow) {
     return { status: 'rejected', reason: 'card_missing' };

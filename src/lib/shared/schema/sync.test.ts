@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { SYNC_PROTOCOL } from '../limits.js';
-import { settingsPayloadSchema } from './sync.js';
+import {
+  reviewPayloadSchema,
+  resetPayloadSchema,
+  settingsPayloadSchema,
+  undoPayloadSchema
+} from './sync.js';
 
 const BASE = {
   id: 'singleton',
@@ -66,7 +71,45 @@ describe('settingsPayloadSchema value rules (C 2절)', () => {
     }
   });
 
-  it('keeps the wire protocol version unchanged', () => {
+  it('keeps the wire protocol at version 3', () => {
     expect(SYNC_PROTOCOL).toBe(3);
+  });
+});
+
+describe('review/reset/undo payload ids (protocol 3)', () => {
+  const reviewBase = {
+    card_id: 'card-1',
+    rating: 3,
+    review_time: 1,
+    state_before: 0,
+    due_before: 1,
+    last_review_before: null,
+    stability_before: null,
+    stability_fast_before: null,
+    difficulty_before: null,
+    step_before: 0,
+    reps_before: 0,
+    lapses_before: 0
+  };
+  const valid = '0197a5c0-0000-7000-8000-000000000001';
+
+  it('accepts a UUID id and rejects malformed UUIDs', () => {
+    expect(reviewPayloadSchema.safeParse({ ...reviewBase, id: valid }).success).toBe(true);
+    expect(reviewPayloadSchema.safeParse({ ...reviewBase, id: 'not-a-uuid' }).success).toBe(false);
+    expect(resetPayloadSchema.safeParse({ card_id: 'card-1', id: 'not-a-uuid' }).success).toBe(
+      false
+    );
+    expect(
+      undoPayloadSchema.safeParse({ card_id: 'card-1', review_id: valid, id: 'not-a-uuid' }).success
+    ).toBe(false);
+    expect(
+      undoPayloadSchema.safeParse({ card_id: 'card-1', review_id: valid, id: valid }).success
+    ).toBe(true);
+  });
+
+  it('keeps legacy ops without an id acceptable', () => {
+    expect(reviewPayloadSchema.safeParse(reviewBase).success).toBe(true);
+    expect(resetPayloadSchema.safeParse({ card_id: 'card-1' }).success).toBe(true);
+    expect(undoPayloadSchema.safeParse({ card_id: 'card-1', review_id: valid }).success).toBe(true);
   });
 });
