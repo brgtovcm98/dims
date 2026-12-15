@@ -112,18 +112,65 @@ function buttonByText(root: ParentNode, text: string): HTMLButtonElement {
   return button;
 }
 
-function buttonByLabel(root: ParentNode, label: string): HTMLButtonElement {
-  const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-  if (!button) throw new Error(`button not found: ${label}`);
+function templateSelect(root: ParentNode): HTMLSelectElement {
+  const select = root.querySelector<HTMLSelectElement>('select[aria-label="템플릿 선택"]');
+  if (!select) throw new Error('template select not found');
+  return select;
+}
+
+function templateOptionNames(root: ParentNode): string[] {
+  const select = root.querySelector<HTMLSelectElement>('select[aria-label="템플릿 선택"]');
+  if (!select) return [];
+  return [...select.options].map((option) => option.textContent?.trim() ?? '');
+}
+
+function selectTemplate(root: ParentNode, templateId: string): void {
+  const select = templateSelect(root);
+  select.value = templateId;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+async function openTemplateMenu(root: ParentNode): Promise<HTMLElement> {
+  const details = root.querySelector<HTMLDetailsElement>('.template-menu');
+  if (!details) throw new Error('template menu missing');
+  const summary = details.querySelector('summary');
+  if (!summary) throw new Error('template menu summary missing');
+  summary.click();
+  details.open = true;
+  await flush();
+  const menu = details.querySelector<HTMLElement>('.menu-pop');
+  if (!menu) throw new Error('template menu popup missing');
+  return menu;
+}
+
+function menuButton(menu: ParentNode, text: string): HTMLButtonElement {
+  const button = [...menu.querySelectorAll<HTMLButtonElement>('button')].find((candidate) =>
+    candidate.textContent?.replace(/\s+/g, ' ').trim().includes(text)
+  );
+  if (!button) throw new Error(`menu button not found: ${text}`);
   return button;
 }
 
-function directionButton(root: ParentNode, name: string): HTMLButtonElement {
-  const button = [...root.querySelectorAll<HTMLButtonElement>('.direction-select')].find(
-    (candidate) => candidate.textContent?.includes(name)
+async function blockMenuAction(
+  root: ParentNode,
+  face: 'front' | 'back',
+  fieldName: string,
+  actionText: string
+): Promise<void> {
+  const row = [...root.querySelectorAll<HTMLElement>('.block-row')].find(
+    (item) => item.dataset.blockFace === face && item.textContent?.includes(fieldName)
   );
-  if (!button) throw new Error(`direction not found: ${name}`);
-  return button;
+  if (!row) throw new Error(`block row not found: ${face} ${fieldName}`);
+  const details = row.querySelector<HTMLDetailsElement>('.block-menu');
+  const summary = details?.querySelector('summary');
+  if (!details || !summary) throw new Error(`block menu missing: ${fieldName}`);
+  summary.click();
+  details.open = true;
+  await flush();
+  const menu = details.querySelector<HTMLElement>('.menu-pop');
+  if (!menu) throw new Error(`block menu popup missing: ${fieldName}`);
+  menuButton(menu, actionText).click();
+  await flush();
 }
 
 async function openTemplatesTab(typeId = 'custom'): Promise<HTMLElement> {
@@ -133,7 +180,7 @@ async function openTemplatesTab(typeId = 'custom'): Promise<HTMLElement> {
   instances.push(mount(NoteTypeEditor, { target, props: { typeId } }));
   await waitFor(() => target.querySelectorAll('tbody tr').length > 0);
   buttonByText(target, '카드 템플릿').click();
-  await waitFor(() => target.querySelectorAll('.direction-item').length > 0);
+  await waitFor(() => templateOptionNames(target).length > 0);
   return target;
 }
 
@@ -141,7 +188,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
   it('feeds template add/reorder/content edits into the new-version confirmation and saves them', async () => {
     const runtime = getRuntime();
     const target = await openTemplatesTab();
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
+    await waitFor(() => templateOptionNames(target).length === 2);
 
     // Custom templates can switch modes via the block | HTML/CSS controls.
     const modeGroup = target.querySelector<HTMLElement>('[aria-label="템플릿 방식"]');
@@ -154,26 +201,28 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     expect(modeButtons[0]!.disabled).toBe(true);
     expect(modeButtons[1]!.disabled).toBe(false);
 
-    buttonByText(target, '+ 방향 추가').click();
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 3);
-    expect(target.textContent).toContain('새 방향');
+    buttonByText(target, '+ 템플릿 추가').click();
+    await waitFor(() => templateOptionNames(target).length === 3);
+    expect(templateOptionNames(target)[2]).toBe('새 방향');
 
-    buttonByLabel(target, '역방향 위로 이동').click();
+    selectTemplate(target, 't2');
+    await waitFor(() => templateOptionNames(target)[0] === '기본');
+    const menu = await openTemplateMenu(target);
+    menuButton(menu, '위로 이동').click();
+    await waitFor(() => templateOptionNames(target)[0] === '역방향');
+    expect(templateOptionNames(target)).toEqual(['역방향', '기본', '새 방향']);
+
+    selectTemplate(target, 't1');
     await waitFor(
       () =>
-        [...target.querySelectorAll('.direction-select')][0]?.textContent?.includes('역방향') ??
-        false
+        target.querySelector<HTMLSelectElement>('select[aria-label="템플릿 선택"]')?.value === 't1'
     );
-
-    directionButton(target, '기본').click();
-    await waitFor(
-      () => target.querySelector('select[aria-label="Front 앞면 텍스트 스타일"]') !== null
-    );
-    const styleSelect = target.querySelector<HTMLSelectElement>(
-      'select[aria-label="Front 앞면 텍스트 스타일"]'
+    await blockMenuAction(target, 'front', 'Front', '글자 스타일 변경');
+    const frontRow = [...target.querySelectorAll<HTMLElement>('.block-row')].find(
+      (row) => row.dataset.blockFace === 'front'
     )!;
-    styleSelect.value = 'secondary';
-    styleSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    const styleMenu = frontRow.querySelector<HTMLElement>('.menu-pop')!;
+    menuButton(styleMenu, '보조').click();
     await flush();
 
     buttonByText(target, '변경 사항 저장').click();
@@ -199,16 +248,16 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
 
   it('shows existing note card counts when deleting a template in the confirm dialog', async () => {
     const target = await openTemplatesTab();
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
+    await waitFor(() => templateOptionNames(target).length === 2);
 
-    directionButton(target, '역방향').click();
-    await waitFor(
-      () =>
-        (target.querySelector<HTMLInputElement>('input[aria-label="방향 이름"]')?.value ?? '') ===
-        '역방향'
+    selectTemplate(target, 't2');
+    await waitFor(() => templateSelect(target).value === 't2');
+    const menu = await openTemplateMenu(target);
+    expect((menu.querySelector('input[aria-label="방향 이름"]') as HTMLInputElement).value).toBe(
+      '역방향'
     );
-    buttonByText(target, '삭제').click();
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 1);
+    menuButton(menu, '삭제').click();
+    await waitFor(() => templateOptionNames(target).length === 1);
 
     buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => document.querySelector('.dialog') !== null);
@@ -221,9 +270,9 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
   it('blocks saving when a template face has no valid field (core/notetype/validate)', async () => {
     const runtime = getRuntime();
     const target = await openTemplatesTab();
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
+    await waitFor(() => templateOptionNames(target).length === 2);
 
-    buttonByLabel(target, 'Front 앞면 제거').click();
+    await blockMenuAction(target, 'front', 'Front', '블록 제거');
     await waitFor(() => target.textContent?.includes('앞면이 비었습니다.') ?? false);
     await waitFor(
       () =>
@@ -245,11 +294,12 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     await waitFor(
       () => target.textContent?.includes('기본 유형은 복제 후 편집할 수 있습니다.') ?? false
     );
-    expect(buttonByText(target, '+ 방향 추가').disabled).toBe(true);
-    const nameInput = target.querySelector<HTMLInputElement>('input[aria-label="방향 이름"]')!;
+    expect(buttonByText(target, '+ 템플릿 추가').disabled).toBe(true);
+    const menu = await openTemplateMenu(target);
+    const nameInput = menu.querySelector<HTMLInputElement>('input[aria-label="방향 이름"]')!;
     expect(nameInput.disabled).toBe(true);
-    expect(buttonByText(target, '복제').disabled).toBe(true);
-    expect(buttonByText(target, '삭제').disabled).toBe(true);
+    expect(menuButton(menu, '복제').disabled).toBe(true);
+    expect(menuButton(menu, '삭제').disabled).toBe(true);
     const modeGroup = target.querySelector<HTMLElement>('[aria-label="템플릿 방식"]')!;
     expect([...modeGroup.querySelectorAll('button')].every((button) => button.disabled)).toBe(true);
     expect(
@@ -261,7 +311,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
 
   it('blocks deleting a field referenced by a template added in the template tab', async () => {
     const target = await openTemplatesTab();
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
+    await waitFor(() => templateOptionNames(target).length === 2);
 
     // Add a field in the fields tab.
     buttonByText(target, '필드').click();
@@ -278,9 +328,9 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
 
     // New direction starts with sorted fields; add Extra to its front face.
     buttonByText(target, '카드 템플릿').click();
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
-    buttonByText(target, '+ 방향 추가').click();
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 3);
+    await waitFor(() => templateOptionNames(target).length === 2);
+    buttonByText(target, '+ 템플릿 추가').click();
+    await waitFor(() => templateOptionNames(target).length === 3);
     const extraRow = [...target.querySelectorAll<HTMLElement>('.field-row')].find((row) =>
       row.textContent?.includes('Extra')
     );
@@ -309,7 +359,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
   it('converts blocks to HTML starter code, edits with display names, and blocks invalid HTML on save', async () => {
     const runtime = getRuntime();
     const target = await openTemplatesTab();
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
+    await waitFor(() => templateOptionNames(target).length === 2);
 
     const modeGroup = target.querySelector<HTMLElement>('[aria-label="템플릿 방식"]')!;
     const htmlButton = [...modeGroup.querySelectorAll('button')].find(
@@ -410,7 +460,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
       now: NOW
     });
     const target = await openTemplatesTab('reset-test');
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 1);
+    await waitFor(() => templateOptionNames(target).length === 1);
 
     const modeGroup = target.querySelector<HTMLElement>('[aria-label="템플릿 방식"]')!;
     const htmlButton = [...modeGroup.querySelectorAll('button')].find(
@@ -528,7 +578,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
   it('confirms HTML to blocks conversion with discarded lines, moved fields and retained CSS', async () => {
     const runtime = getRuntime();
     const target = await openTemplatesTab();
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 2);
+    await waitFor(() => templateOptionNames(target).length === 2);
 
     const modeGroup = target.querySelector<HTMLElement>('[aria-label="템플릿 방식"]')!;
     const htmlButton = [...modeGroup.querySelectorAll('button')].find(
@@ -551,8 +601,12 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     blockButton.click();
     await waitFor(() => document.querySelector('.dialog') !== null);
     let dialog = document.querySelector('.dialog') as HTMLElement;
-    expect(dialog.textContent).toContain('버릴 HTML 줄: 3줄');
-    expect(dialog.textContent).toContain('블록으로 옮길 필드: 2개');
+    expect(dialog.textContent).toContain('HTML/CSS → 블록');
+    expect(dialog.textContent).toContain('앞면 2줄 · 뒷면 1줄');
+    expect(dialog.textContent).toContain('블록으로 옮길 필드');
+    expect(dialog.textContent).toContain('2개');
+    expect(dialog.textContent).toContain('삭제 범위');
+    expect(dialog.textContent).toContain('앞면·뒷면 코드 3줄');
     expect(dialog.textContent).toContain('유형 CSS는 유지됩니다.');
 
     // Cancel keeps the HTML template and its code.
@@ -563,7 +617,7 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     blockButton.click();
     await waitFor(() => document.querySelector('.dialog') !== null);
     dialog = document.querySelector('.dialog') as HTMLElement;
-    buttonByText(dialog, '블록으로 되돌리기').click();
+    buttonByText(dialog, '블록 방식으로 전환').click();
     await waitFor(() => target.querySelector('textarea[aria-label="앞면 HTML"]') === null);
     await waitFor(() => target.querySelectorAll('.block-row').length === 3);
 

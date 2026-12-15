@@ -75,9 +75,12 @@ async function openTemplatesTab(page: Page): Promise<void> {
 }
 
 async function renameTemplate(page: Page, name: string): Promise<void> {
+  const menuSummary = page.locator('summary[aria-label="템플릿 메뉴"]');
+  await menuSummary.click();
   const input = page.getByRole('textbox', { name: '방향 이름' });
   await input.fill(name);
   await expect(input).toHaveValue(name);
+  await menuSummary.click();
 }
 
 async function paletteAddBlock(
@@ -89,7 +92,6 @@ async function paletteAddBlock(
     has: page.locator(`[role="group"][aria-label="${fieldName} 필드"]`)
   });
   await expect(row).toBeVisible();
-  await row.locator('summary').click();
   await row
     .getByRole('button', {
       name: face === 'front' ? '앞면에 추가' : '뒷면에 추가',
@@ -98,13 +100,26 @@ async function paletteAddBlock(
     .click();
 }
 
-async function removeBlock(page: Page, fieldName: string, face: 'front' | 'back'): Promise<void> {
+async function blockMenuAction(
+  page: Page,
+  fieldName: string,
+  face: 'front' | 'back',
+  action: string
+): Promise<void> {
+  const faceLabel = face === 'front' ? '앞면' : '뒷면';
   await page
-    .getByRole('button', {
-      name: `${fieldName} ${face === 'front' ? '앞면' : '뒷면'} 제거`,
-      exact: true
-    })
+    .locator(`.face-column[data-face="${face}"] .block-row`)
+    .filter({ has: page.locator(`summary[aria-label="${fieldName} ${faceLabel} 블록 메뉴"]`) })
+    .locator('summary')
     .click();
+  await page
+    .locator('details.block-menu[open]')
+    .getByRole('menuitem', { name: new RegExp(action) })
+    .click();
+}
+
+async function removeBlock(page: Page, fieldName: string, face: 'front' | 'back'): Promise<void> {
+  await blockMenuAction(page, fieldName, face, '블록 제거');
 }
 
 async function readCurrentType(
@@ -165,8 +180,10 @@ async function createJapaneseWordType(page: Page): Promise<{
   await paletteAddBlock(page, '예문 해석', 'back');
 
   // 2. 뜻 → 단어: front [뜻], back [단어, 읽는 법]
-  await page.getByRole('button', { name: '+ 방향 추가', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: '방향 이름' })).toHaveValue('새 방향');
+  await page.getByRole('button', { name: '+ 템플릿 추가', exact: true }).click();
+  await expect(
+    page.getByRole('combobox', { name: '템플릿 선택' }).locator('option:checked')
+  ).toHaveText('새 방향');
   await renameTemplate(page, '뜻 → 단어');
   await removeBlock(page, '단어', 'front');
   await paletteAddBlock(page, '뜻', 'front');
@@ -175,13 +192,17 @@ async function createJapaneseWordType(page: Page): Promise<{
   await paletteAddBlock(page, '읽는 법', 'back');
 
   // 3. 단어 → 읽기: 새 방향의 기본 배치(sort field front, next field back)를 그대로 사용
-  await page.getByRole('button', { name: '+ 방향 추가', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: '방향 이름' })).toHaveValue('새 방향');
+  await page.getByRole('button', { name: '+ 템플릿 추가', exact: true }).click();
+  await expect(
+    page.getByRole('combobox', { name: '템플릿 선택' }).locator('option:checked')
+  ).toHaveText('새 방향');
   await renameTemplate(page, '단어 → 읽기');
 
   // 4. 예문 → 해석: front [예문], back [예문 해석]
-  await page.getByRole('button', { name: '+ 방향 추가', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: '방향 이름' })).toHaveValue('새 방향');
+  await page.getByRole('button', { name: '+ 템플릿 추가', exact: true }).click();
+  await expect(
+    page.getByRole('combobox', { name: '템플릿 선택' }).locator('option:checked')
+  ).toHaveText('새 방향');
   await renameTemplate(page, '예문 → 해석');
   await removeBlock(page, '단어', 'front');
   await removeBlock(page, '읽는 법', 'back');

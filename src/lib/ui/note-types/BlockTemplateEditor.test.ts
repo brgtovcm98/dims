@@ -63,9 +63,9 @@ async function flush(): Promise<void> {
   await tick();
 }
 
-async function waitFor(predicate: () => boolean, attempts = 60): Promise<void> {
+async function waitFor(predicate: () => boolean | Promise<boolean>, attempts = 60): Promise<void> {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (predicate()) return;
+    if (await predicate()) return;
     await flush();
   }
   throw new Error('condition not reached');
@@ -106,12 +106,63 @@ function fieldRow(target: HTMLElement, name: string): HTMLElement {
   return row;
 }
 
-function templateRow(target: HTMLElement, name: string): HTMLElement {
-  const row = [...target.querySelectorAll<HTMLElement>('.direction-item')].find((item) =>
-    item.textContent?.includes(name)
+function templateSelect(target: HTMLElement): HTMLSelectElement {
+  const select = target.querySelector<HTMLSelectElement>('select[aria-label="템플릿 선택"]');
+  if (!select) throw new Error('template select missing');
+  return select;
+}
+
+function selectTemplate(target: HTMLElement, templateId: string): void {
+  const select = templateSelect(target);
+  select.value = templateId;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+async function openTemplateMenu(target: HTMLElement): Promise<HTMLElement> {
+  const details = target.querySelector<HTMLDetailsElement>('.template-menu');
+  if (!details) throw new Error('template menu missing');
+  const summary = details.querySelector('summary');
+  if (!summary) throw new Error('template menu summary missing');
+  fireEvent.click(summary);
+  details.open = true;
+  await flush();
+  const menu = details.querySelector<HTMLElement>('.menu-pop');
+  if (!menu) throw new Error('template menu popup missing');
+  return menu;
+}
+
+function menuButton(menu: HTMLElement, text: string): HTMLButtonElement {
+  const button = [...menu.querySelectorAll<HTMLButtonElement>('button')].find((candidate) =>
+    candidate.textContent?.replace(/\s+/g, ' ').trim().includes(text)
   );
-  if (!row) throw new Error(`template row not found: ${name}`);
+  if (!button) throw new Error(`menu button not found: ${text}`);
+  return button;
+}
+
+function blockRow(target: HTMLElement, face: 'front' | 'back', fieldName: string): HTMLElement {
+  const rows = [...target.querySelectorAll<HTMLElement>('.block-row')];
+  const row = rows.find(
+    (item) => item.dataset.blockFace === face && item.textContent?.includes(fieldName)
+  );
+  if (!row) throw new Error(`block row not found: ${face} ${fieldName}`);
   return row;
+}
+
+async function openBlockMenu(
+  target: HTMLElement,
+  face: 'front' | 'back',
+  fieldName: string
+): Promise<HTMLElement> {
+  const row = blockRow(target, face, fieldName);
+  const details = row.querySelector<HTMLDetailsElement>('.block-menu');
+  const summary = details?.querySelector('summary');
+  if (!details || !summary) throw new Error(`block menu missing: ${fieldName}`);
+  fireEvent.click(summary);
+  details.open = true;
+  await flush();
+  const menu = details.querySelector<HTMLElement>('.menu-pop');
+  if (!menu) throw new Error(`block menu popup missing: ${fieldName}`);
+  return menu;
 }
 
 afterEach(async () => {
@@ -120,32 +171,42 @@ afterEach(async () => {
 });
 
 describe('BlockTemplateEditor (H P09 blocks)', () => {
-  it('renders direction list, blocks, fields and CardView preview with sample values', async () => {
+  it('renders template select, 3-column blocks, fields and single-face CardView preview', async () => {
     const target = render();
     await waitFor(() => (target.textContent ?? '').includes('용어 예시'));
 
-    expect(target.querySelectorAll('.direction-item')).toHaveLength(3);
-    expect(target.textContent).toContain('카드 방향');
-    expect((getByRole(target, 'textbox', { name: '방향 이름' }) as HTMLInputElement).value).toBe(
-      '용어 → 뜻'
-    );
-    expect(target.textContent).toContain('이 예시 값으로 카드가 생성됩니다.');
+    expect(templateSelect(target).options).toHaveLength(3);
+    expect(templateSelect(target).selectedOptions[0]?.textContent?.trim()).toBe('용어 → 뜻');
     expect(target.querySelectorAll('.block-row')).toHaveLength(5);
+    expect(target.querySelectorAll('.field-row')).toHaveLength(5);
     expect(target.querySelector('[aria-label="앞면 블록"]')?.textContent).toContain('용어');
     expect(target.querySelector('[aria-label="뒷면 블록"]')?.textContent).toContain('독음');
-    expect(target.querySelector('.preview-pane')?.textContent).toContain('용어 예시');
+    const previewPane = target.querySelector<HTMLElement>('.preview-pane')!;
+    expect(previewPane.textContent).toContain('카드 미리보기');
+    expect(previewPane.textContent).toContain('1 / 3');
+    expect(previewPane.textContent).toContain('이 예시 값으로 카드가 생성됩니다.');
+    expect(previewPane.textContent).toContain('용어 예시');
+    expect(previewPane.textContent).not.toContain('독음 예시');
+    expect(target.querySelectorAll('.preview-pane .card-host')).toHaveLength(1);
+
+    const faceToggle = getByRole(target, 'group', { name: '미리보기 면 전환' });
+    expect(
+      (faceToggle.querySelector('button[aria-pressed="true"]') as HTMLButtonElement).textContent
+    ).toBe('앞면');
+    fireEvent.click(getByRole(faceToggle, 'button', { name: '뒷면' }));
+    await waitFor(() =>
+      (target.querySelector('.preview-pane')?.textContent ?? '').includes('독음 예시')
+    );
     expect(target.querySelector('.preview-pane')?.textContent).toContain('뜻 예시');
+    expect(templateSelect(target).querySelectorAll('option')).toHaveLength(3);
   });
 
-  it('adds/removes/reorders/styles blocks through keyboard-accessible controls and the add menu', async () => {
+  it('adds/removes/reorders/styles blocks through the field buttons and block menu', async () => {
     let latest: NoteTypeDefinition | null = null;
     const target = render({ onLatest: (definition) => (latest = definition) });
     await waitFor(() => target.querySelectorAll('.block-row').length === 5);
 
     const translationRow = fieldRow(target, '해석');
-    const summary = translationRow.querySelector('summary');
-    if (!summary) throw new Error('summary missing');
-    fireEvent.click(summary);
     const addFront = [...translationRow.querySelectorAll('button')].find(
       (button) => button.textContent?.trim() === '앞면에 추가'
     ) as HTMLButtonElement;
@@ -157,22 +218,28 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
       { field_id: 'example', style: 'body' },
       { field_id: 'translation', style: 'body' }
     ]);
+    expect(
+      [...fieldRow(target, '해석').querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === '앞면에 추가'
+      )?.disabled
+    ).toBe(true);
 
-    await waitFor(
-      () =>
-        target.querySelector<HTMLSelectElement>('select[aria-label="해석 앞면 텍스트 스타일"]') !==
-        null
-    );
-    const styleSelect = target.querySelector<HTMLSelectElement>(
-      'select[aria-label="해석 앞면 텍스트 스타일"]'
-    )!;
-    fireEvent.change(styleSelect, { target: { value: 'title' } });
+    let menu = await openBlockMenu(target, 'front', '해석');
+    fireEvent.click(menuButton(menu, '글자 스타일 변경'));
+    await flush();
+    menu = blockRow(target, 'front', '해석').querySelector<HTMLElement>('.menu-pop')!;
+    const titleOption = getByRole(menu, 'menuitemradio', { name: /제목/ });
+    fireEvent.click(titleOption);
     await waitFor(() => {
       const template = latest!.templates[0]!;
       return template.mode === 'blocks' && template.front[2]!.style === 'title';
     });
+    expect(target.querySelector('.block-row[data-block-face="front"]')?.textContent).toContain(
+      '용어'
+    );
 
-    fireEvent.click(getByRole(target, 'button', { name: '해석 앞면 위로 이동' }));
+    menu = await openBlockMenu(target, 'front', '해석');
+    fireEvent.click(menuButton(menu, '위로 이동'));
     await waitFor(() => {
       const template = latest!.templates[0]!;
       return (
@@ -181,7 +248,8 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
       );
     });
 
-    fireEvent.click(getByRole(target, 'button', { name: '해석 앞면 제거' }));
+    menu = await openBlockMenu(target, 'front', '해석');
+    fireEvent.click(menuButton(menu, '블록 제거'));
     await waitFor(() => {
       const template = latest!.templates[0]!;
       return (
@@ -193,74 +261,73 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
     expect(original.mode === 'blocks' && original.front).toHaveLength(2);
   });
 
-  it('places a palette field by drag and drop onto a face', async () => {
+  it('places palette fields with explicit front/back buttons without drag handlers', async () => {
     let latest: NoteTypeDefinition | null = null;
     const target = render({ onLatest: (definition) => (latest = definition) });
     await waitFor(() => target.querySelectorAll('.block-row').length === 5);
 
-    const field = target.querySelector<HTMLElement>('[aria-label="뜻 필드"]');
-    const frontFace = target.querySelector<HTMLElement>('[aria-label="앞면 블록"]');
-    if (!field || !frontFace) throw new Error('drag targets missing');
-    const transfer = new Map<string, string>();
-    const dataTransfer = {
-      effectAllowed: '',
-      setData(type: string, value: string) {
-        transfer.set(type, value);
-      },
-      getData(type: string) {
-        return transfer.get(type) ?? '';
-      }
-    };
-
-    fireEvent.dragStart(field, { dataTransfer });
-    fireEvent.dragOver(frontFace, { dataTransfer });
-    fireEvent.drop(frontFace, { dataTransfer });
+    const meaningRow = fieldRow(target, '뜻');
+    const frontButton = [...meaningRow.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === '앞면에 추가'
+    ) as HTMLButtonElement;
+    fireEvent.click(frontButton);
     await waitFor(() => latest !== null);
-    const template = latest!.templates[0]!;
+    let template = latest!.templates[0]!;
     expect(template.mode === 'blocks' && template.front.map((block) => block.field_id)).toEqual([
       'term',
       'example',
       'meaning'
     ]);
+
+    const backButton = [...fieldRow(target, '뜻').querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === '뒷면에 추가'
+    ) as HTMLButtonElement;
+    fireEvent.click(backButton);
+    await waitFor(() => {
+      template = latest!.templates[0]!;
+      return (
+        template.mode === 'blocks' && template.back.some((block) => block.field_id === 'meaning')
+      );
+    });
+    expect(target.querySelector('[draggable="true"]')).toBeNull();
+    expect(target.querySelector('.block-row')?.getAttribute('draggable')).toBeNull();
   });
 
-  it('manages directions: add, rename, duplicate, move and delete', async () => {
+  it('manages templates from the toolbar select and template menu: add, rename, duplicate, move and delete', async () => {
     let latest: NoteTypeDefinition | null = null;
     const selected: string[] = [];
     const target = render({
       onLatest: (definition) => (latest = definition),
       onSelect: (id) => selected.push(id)
     });
-    await waitFor(() => target.querySelectorAll('.direction-item').length === 3);
+    await waitFor(() => target.querySelectorAll('.block-row').length === 5);
 
-    fireEvent.click(getByRole(target, 'button', { name: '+ 방향 추가' }));
+    selectTemplate(target, 't2');
+    await waitFor(() => selected.at(-1) === 't2');
+    expect(templateSelect(target).value).toBe('t2');
+
+    fireEvent.click(getByRole(target, 'button', { name: '+ 템플릿 추가' }));
     await waitFor(() => latest !== null && latest.templates.length === 4);
     const addedId = latest!.templates[3]!.id;
     expect(addedId).toMatch(UUID_V7_PATTERN);
     expect(selected).toContain(addedId);
-    await waitFor(
-      () =>
-        (getByRole(target, 'textbox', { name: '방향 이름' }) as HTMLInputElement).value ===
-        '새 방향'
-    );
+    expect(templateSelect(target).value).toBe(addedId);
 
-    const nameInput = getByRole(target, 'textbox', { name: '방향 이름' }) as HTMLInputElement;
+    let menu = await openTemplateMenu(target);
+    const nameInput = getByRole(menu, 'textbox', { name: '방향 이름' }) as HTMLInputElement;
+    expect(nameInput.value).toBe('새 방향');
     fireEvent.input(nameInput, { target: { value: '새 방향 이름' } });
     await waitFor(() => latest!.templates[3]!.name === '새 방향 이름');
 
-    fireEvent.click(getByRole(target, 'button', { name: '복제' }));
+    fireEvent.click(menuButton(menu, '복제'));
     await waitFor(() => latest !== null && latest.templates.length === 5);
     expect(latest!.templates[4]!.name).toBe('새 방향 이름 복사');
     expect(latest!.templates[4]!.id).toMatch(UUID_V7_PATTERN);
     expect(latest!.templates[4]!.id).not.toBe(addedId);
 
-    // Move the copied direction up one row.
-    const copiedRow = templateRow(target, '새 방향 이름 복사');
-    const upButton = [...copiedRow.querySelectorAll('button')].find((button) =>
-      button.getAttribute('aria-label')?.includes('위로 이동')
-    );
-    if (!upButton) throw new Error('up button missing');
-    fireEvent.click(upButton);
+    // Move the copied template up one row.
+    menu = await openTemplateMenu(target);
+    fireEvent.click(menuButton(menu, '위로 이동'));
     await waitFor(() =>
       latest!.templates
         .map((template) => template.name)
@@ -268,7 +335,8 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
         .includes('복사|새 방향 이름')
     );
 
-    fireEvent.click(getByRole(target, 'button', { name: '삭제' }));
+    menu = await openTemplateMenu(target);
+    fireEvent.click(menuButton(menu, '삭제'));
     await waitFor(() => latest !== null && latest.templates.length === 4);
     expect(latest!.templates.some((template) => template.id === selected.at(-1))).toBe(true);
   });
@@ -284,28 +352,29 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
       }
     });
     await waitFor(() => (target.textContent ?? '').includes('예문 → 해석'));
-    const directionSelect = [...target.querySelectorAll('.direction-select')].find((button) =>
-      button.textContent?.includes('예문 → 해석')
-    );
-    if (!directionSelect) throw new Error('direction not found');
-    fireEvent.click(directionSelect);
+    selectTemplate(target, 't3');
     await waitFor(() =>
       (target.querySelector('.preview-pane')?.textContent ?? '').includes('생성되지 않습니다')
     );
     expect(target.querySelector('.preview-pane')?.textContent).toContain('뒷면');
+    expect(target.querySelector('.preview-index')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '3 / 3'
+    );
   });
 
   it('toggles edit/preview panes for mobile and respects readonly built-ins', async () => {
     const target = render();
-    await waitFor(() => (target.textContent ?? '').includes('카드 방향'));
+    await waitFor(() => (target.textContent ?? '').includes('카드 미리보기'));
 
     fireEvent.click(getByRole(target, 'button', { name: '미리보기' }));
     await flush();
     expect(target.querySelector('.editor-pane')?.classList.contains('mobile-hidden')).toBe(true);
+    expect(target.querySelector('.palette-pane')?.classList.contains('mobile-hidden')).toBe(true);
     expect(target.querySelector('.preview-pane')?.classList.contains('mobile-hidden')).toBe(false);
     fireEvent.click(getByRole(target, 'button', { name: '편집' }));
     await flush();
     expect(target.querySelector('.editor-pane')?.classList.contains('mobile-hidden')).toBe(false);
+    expect(target.querySelector('.palette-pane')?.classList.contains('mobile-hidden')).toBe(false);
 
     let changed = false;
     const readonlyTarget = render({
@@ -315,36 +384,34 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
       }
     });
     await waitFor(() => (readonlyTarget.textContent ?? '').includes('기본 유형은 복제 후'));
+    expect(templateSelect(readonlyTarget).disabled).toBe(true);
     expect(
-      (getByRole(readonlyTarget, 'button', { name: '+ 방향 추가' }) as HTMLButtonElement).disabled
+      (getByRole(readonlyTarget, 'button', { name: '+ 템플릿 추가' }) as HTMLButtonElement).disabled
     ).toBe(true);
-    expect(
-      (getByRole(readonlyTarget, 'textbox', { name: '방향 이름' }) as HTMLInputElement).disabled
-    ).toBe(true);
-    expect(
-      (getByRole(readonlyTarget, 'button', { name: '복제' }) as HTMLButtonElement).disabled
-    ).toBe(true);
-    expect(
-      (getByRole(readonlyTarget, 'button', { name: '삭제' }) as HTMLButtonElement).disabled
-    ).toBe(true);
-    const styleSelect = readonlyTarget.querySelector<HTMLSelectElement>(
-      'select[aria-label="용어 앞면 텍스트 스타일"]'
+    const menu = await openTemplateMenu(readonlyTarget);
+    expect((getByRole(menu, 'textbox', { name: '방향 이름' }) as HTMLInputElement).disabled).toBe(
+      true
     );
-    expect(styleSelect?.disabled).toBe(true);
-    fireEvent.click(getByRole(readonlyTarget, 'button', { name: '+ 방향 추가' }));
+    expect(menuButton(menu, '복제').disabled).toBe(true);
+    expect(menuButton(menu, '삭제').disabled).toBe(true);
+    const addButtons = [
+      ...readonlyTarget.querySelectorAll<HTMLButtonElement>('.field-add-actions button')
+    ];
+    expect(addButtons.length).toBeGreaterThan(0);
+    expect(addButtons.every((button) => button.disabled)).toBe(true);
+    fireEvent.click(getByRole(readonlyTarget, 'button', { name: '+ 템플릿 추가' }));
     await flush();
     expect(changed).toBe(false);
   });
 
-  it('moves a block to the other face with keyboard/touch action, restores focus and announces the order', async () => {
+  it('moves a block to the other face through the menu, restores focus and announces the order', async () => {
     let latest: NoteTypeDefinition | null = null;
     const target = render({ onLatest: (definition) => (latest = definition) });
     await waitFor(() => target.querySelectorAll('.block-row').length === 5);
 
-    const moveButton = getByRole(target, 'button', { name: /용어 다른 면으로 이동/ });
-    expect((moveButton as HTMLButtonElement).disabled).toBe(false);
-    (moveButton as HTMLButtonElement).focus();
-    expect(document.activeElement).toBe(moveButton);
+    let menu = await openBlockMenu(target, 'front', '용어');
+    const moveButton = menuButton(menu, '뒷면으로 옮기기');
+    expect(moveButton.disabled).toBe(false);
     fireEvent.click(moveButton);
 
     await waitFor(() => {
@@ -354,16 +421,13 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
       );
     });
     await waitFor(() =>
-      (document.activeElement?.getAttribute('aria-label') ?? '').includes(
-        '용어 다른 면으로 이동 (뒷면 → 앞면)'
-      )
+      (document.activeElement?.getAttribute('aria-label') ?? '').includes('용어 뒷면 블록 메뉴')
     );
     const live = target.querySelector('[aria-live="polite"]');
     expect(live?.textContent).toBe('뒷면 4번째로 이동');
 
-    // The restored focus target can move the block back to the front face.
-    const active = document.activeElement as HTMLButtonElement;
-    fireEvent.click(active);
+    menu = await openBlockMenu(target, 'back', '용어');
+    fireEvent.click(menuButton(menu, '앞면으로 옮기기'));
     await waitFor(() => {
       const template = latest?.templates[0];
       return (
@@ -372,9 +436,7 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
       );
     });
     await waitFor(() =>
-      (document.activeElement?.getAttribute('aria-label') ?? '').includes(
-        '용어 다른 면으로 이동 (앞면 → 뒷면)'
-      )
+      (document.activeElement?.getAttribute('aria-label') ?? '').includes('용어 앞면 블록 메뉴')
     );
     expect(live?.textContent).toBe('앞면 2번째로 이동');
   });
@@ -384,21 +446,23 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
     const target = render({ onLatest: (definition) => (latest = definition) });
     await waitFor(() => target.querySelectorAll('.block-row').length === 5);
 
-    fireEvent.click(getByRole(target, 'button', { name: '용어 앞면 제거' }));
-    await waitFor(() => latest !== null);
-    fireEvent.click(getByRole(target, 'button', { name: '예문 앞면 제거' }));
+    for (const name of ['용어', '예문']) {
+      const menu = await openBlockMenu(target, 'front', name);
+      fireEvent.click(menuButton(menu, '블록 제거'));
+      await waitFor(() => latest !== null && latest.templates[0]!.mode === 'blocks');
+    }
     await waitFor(() => target.textContent?.includes('앞면이 비었습니다.') ?? false);
 
-    fireEvent.click(getByRole(target, 'button', { name: '독음 뒷면 제거' }));
-    await waitFor(() => target.querySelector('button[aria-label="뜻 뒷면 제거"]') !== null);
-    fireEvent.click(getByRole(target, 'button', { name: '뜻 뒷면 제거' }));
-    await waitFor(() => target.querySelector('button[aria-label="해석 뒷면 제거"]') !== null);
-    fireEvent.click(getByRole(target, 'button', { name: '해석 뒷면 제거' }));
+    for (const name of ['독음', '뜻', '해석']) {
+      const menu = await openBlockMenu(target, 'back', name);
+      fireEvent.click(menuButton(menu, '블록 제거'));
+      await waitFor(() => latest !== null && latest.templates[0]!.mode === 'blocks');
+    }
     await waitFor(() => target.textContent?.includes('뒷면이 비었습니다.') ?? false);
     expect(target.textContent).toContain('앞면이 비었습니다.');
   });
 
-  it('emits zero onChange calls from every edit event while readonly', async () => {
+  it('emits zero onChange calls from every readonly control', async () => {
     let changes = 0;
     const target = render({
       readonly: true,
@@ -408,18 +472,9 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
     });
     await waitFor(() => (target.textContent ?? '').includes('기본 유형은 복제 후'));
 
-    const mutationButtons = [...target.querySelectorAll<HTMLButtonElement>('button')].filter(
-      (button) => {
-        const text = button.textContent?.trim() ?? '';
-        const label = button.getAttribute('aria-label') ?? '';
-        return (
-          ['+ 방향 추가', '복제', '삭제', '앞면에 추가', '뒷면에 추가', '제거'].includes(text) ||
-          label.includes('이동')
-        );
-      }
-    );
-    expect(mutationButtons.length).toBeGreaterThan(0);
-    for (const button of mutationButtons) {
+    const buttons = [...target.querySelectorAll<HTMLButtonElement>('button')];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
       button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     }
 
@@ -427,31 +482,18 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
     nameInput.value = '바뀐 이름';
     nameInput.dispatchEvent(new Event('input', { bubbles: true }));
 
-    const styleSelect = target.querySelector<HTMLSelectElement>(
-      'select[aria-label="용어 앞면 텍스트 스타일"]'
-    )!;
-    styleSelect.value = 'secondary';
-    styleSelect.dispatchEvent(new Event('change', { bubbles: true }));
-
-    const field = target.querySelector<HTMLElement>('[aria-label="해석 필드"]')!;
-    const face = target.querySelector<HTMLElement>('[aria-label="앞면 블록"]')!;
-    const transfer = new Map<string, string>();
-    const dataTransfer = {
-      effectAllowed: '',
-      setData(type: string, value: string) {
-        transfer.set(type, value);
-      },
-      getData(type: string) {
-        return transfer.get(type) ?? '';
-      }
-    };
-    fireEvent.dragStart(field, { dataTransfer });
-    fireEvent.dragOver(face, { dataTransfer });
-    fireEvent.drop(face, { dataTransfer });
+    const select = templateSelect(target);
+    select.value = 't2';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
 
     await flush();
     expect(changes).toBe(0);
     expect(nameInput.disabled).toBe(true);
-    expect(styleSelect.disabled).toBe(true);
+    expect(select.disabled).toBe(true);
+    expect(
+      [...target.querySelectorAll<HTMLButtonElement>('.field-add-actions button')].every(
+        (button) => button.disabled
+      )
+    ).toBe(true);
   });
 });

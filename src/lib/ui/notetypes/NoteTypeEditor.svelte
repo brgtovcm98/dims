@@ -708,7 +708,7 @@
   <title>{isNew ? '새 노트 유형' : '노트 유형 편집'} · Dims</title>
 </svelte:head>
 
-<div class="dims-page editor-page">
+<div class="dims-page editor-page" class:templates-tab={!isNew && activeTab === 'templates'}>
   <header class="top-bar">
     {#if isNew}
       <div class="top-left">
@@ -744,6 +744,7 @@
             />
           {:else}
             <h1>{editName || typeRow?.name || '노트 유형'}</h1>
+            <span class="mobile-template-label" aria-hidden="true">템플릿</span>
             {#if !readOnly && typeRow}
               <button
                 type="button"
@@ -770,7 +771,12 @@
             aria-label="변경 사항 저장"
           >
             <Icon name="check" size={16} />
-            {busy ? '저장 중…' : '변경 사항 저장'}
+            {#if busy}
+              저장 중…
+            {:else}
+              <span class="save-label-full">변경 사항 저장</span>
+              <span class="save-label-short">저장</span>
+            {/if}
           </button>
         </div>
       {/if}
@@ -908,16 +914,7 @@
       </nav>
 
       {#if activeTab === 'templates'}
-        <section class="dims-card templates-panel" aria-label="카드 템플릿">
-          <div class="templates-toolbar">
-            <div>
-              <h2>카드 템플릿</h2>
-              <p class="muted small">
-                방향별로 필드를 앞면·뒷면에 배치하고 텍스트 스타일을 정합니다. 저장하지 않은 변경은
-                새 버전 저장 확인창에 반영됩니다.
-              </p>
-            </div>
-          </div>
+        <section class="templates-panel" aria-label="카드 템플릿">
           {#if validationErrors.length > 0 && showErrors}
             <ul class="error-list" role="alert">
               {#each validationErrors as message, index (index)}
@@ -1115,30 +1112,36 @@
 
 <ConfirmDialog
   open={pendingBlocksConversion !== null}
-  title="블록 방식으로 되돌리기"
-  confirmLabel="블록으로 되돌리기"
+  title="블록 방식으로 전환할까요?"
+  chip="HTML/CSS → 블록"
+  confirmLabel="블록 방식으로 전환"
+  tone="danger"
+  wide
   onconfirm={confirmBlocksConversion}
   oncancel={() => (pendingBlocksConversion = null)}
 >
   {#if pendingBlocksConversion}
-    <p class="dialog-lead">
-      <strong>{pendingBlocksConversion.templateName}</strong> 템플릿의 HTML을 버리고 블록 방식으로 되돌립니다.
+    <p class="save-subject">
+      {editName || typeRow?.name || '노트 유형'} · {pendingBlocksConversion.templateName}
     </p>
-    <div class="dialog-section">
-      <h3>바뀌는 내용</h3>
-      <ul>
-        <li>
-          버릴 HTML 줄: {pendingBlocksConversion.preview.lineCount}줄 (앞면
-          {pendingBlocksConversion.preview.frontLineCount}줄, 뒷면
-          {pendingBlocksConversion.preview.backLineCount}줄)
-        </li>
-        <li>
-          블록으로 옮길 필드: {pendingBlocksConversion.preview.fieldCount}개 (블록
-          {pendingBlocksConversion.preview.blockCount}개)
-        </li>
-      </ul>
+    <div class="save-stats" role="group" aria-label="전환 요약">
+      <div class="save-stat">
+        <span class="save-stat-label">버릴 HTML</span>
+        <strong class="save-stat-value">
+          {`앞면 ${pendingBlocksConversion.preview.frontLineCount}줄 · 뒷면 ${pendingBlocksConversion.preview.backLineCount}줄`}
+        </strong>
+      </div>
+      <div class="save-stat">
+        <span class="save-stat-label">블록으로 옮길 필드</span>
+        <strong class="save-stat-value">
+          {`${pendingBlocksConversion.preview.fieldCount}개 · 블록 ${pendingBlocksConversion.preview.blockCount}개`}
+        </strong>
+      </div>
     </div>
-    <p class="muted small">유형 CSS는 유지됩니다.</p>
+    <p class="dialog-lead">
+      삭제 범위: HTML 앞면·뒷면 코드 {pendingBlocksConversion.preview.lineCount}줄을 버리고 참조된
+      필드만 본문 블록으로 옮깁니다. 유형 CSS는 유지됩니다.
+    </p>
   {/if}
 </ConfirmDialog>
 
@@ -1292,15 +1295,11 @@
     gap: var(--dims-space-2);
     min-width: 0;
     max-width: 100%;
-    padding: var(--dims-space-3);
   }
 
-  .templates-toolbar {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--dims-space-2);
-    flex-wrap: wrap;
+  .mobile-template-label,
+  .save-label-short {
+    display: none;
   }
 
   .dialog-field {
@@ -1737,6 +1736,29 @@
       min-height: 36px;
       padding: 0 0.75rem;
       font-size: var(--dims-text-xs);
+    }
+
+    .save-label-full {
+      display: none;
+    }
+
+    .save-label-short {
+      display: inline;
+    }
+
+    .editor-page.templates-tab .title-wrap h1,
+    .editor-page.templates-tab .title-pencil {
+      display: none;
+    }
+
+    .editor-page.templates-tab .mobile-template-label {
+      display: inline;
+      font-size: var(--dims-text-md);
+      font-weight: 700;
+    }
+
+    .editor-page.templates-tab .back::after {
+      content: '취소';
     }
 
     .new-meta-grid {

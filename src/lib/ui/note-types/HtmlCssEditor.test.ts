@@ -80,7 +80,27 @@ describe('HtmlCssEditor', () => {
     await flush();
     expect(textarea(target, '유형 CSS').value).toBe('.card { color: red; }');
     expect(target.textContent).toContain('이 유형의 모든 HTML 템플릿에 적용됩니다');
-    expect(target.querySelector('.fields')).toBeNull();
+    // Left insertion pane stays visible in the 3-column layout, but the existing
+    // rule keeps field insertion disabled on the type-wide CSS tab.
+    expect(target.querySelector('.palette-pane')).not.toBeNull();
+    expect(fieldButton(target, '단어').disabled).toBe(true);
+    expect(target.textContent).toContain('CSS 탭에서는 필드를 삽입할 수 없습니다');
+  });
+
+  it('renders the field palette, code editor and preview as separate columns', async () => {
+    const target = render({
+      frontHtml: '<div>{{단어}}</div>',
+      backHtml: '<div>{{뜻}}</div>',
+      css: ''
+    });
+    await flush();
+
+    const workspace = target.querySelector('.workspace')!;
+    const columns = [...workspace.children].map((element) => element.getAttribute('aria-label'));
+    expect(columns).toEqual(['필드 삽입', '코드 편집', '미리보기']);
+    expect(target.querySelector('.palette-pane .field-list')).not.toBeNull();
+    expect(target.querySelector('.editor-pane .tabs')).not.toBeNull();
+    expect(target.querySelector('.preview-pane .card-host')).not.toBeNull();
   });
 
   it('inserts {{필드}} at the cursor and reports changes', async () => {
@@ -115,9 +135,17 @@ describe('HtmlCssEditor', () => {
 
     expect(target.querySelector('.gutter')?.textContent).toContain('1');
     expect(target.querySelector('.gutter')?.textContent).toContain('2');
+    expect(target.querySelector('.gutter')?.querySelectorAll('span')).toHaveLength(2);
     const issueText = target.querySelector('.issues')?.textContent ?? '';
     expect(issueText).toContain('앞면 HTML 2번째 줄');
     expect(issueText).toContain('오류');
+    expect(target.querySelector('.issues-summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      `문제 ${target.querySelectorAll('.issues li.error').length} · 경고 0`
+    );
+    expect(target.querySelectorAll('.issues li.error').length).toBeGreaterThan(0);
+    expect(
+      target.querySelector('.issues .issue-message')?.textContent?.trim().length
+    ).toBeGreaterThan(0);
 
     typeInto(textarea(target, '앞면 HTML'), '{{단어}}');
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -136,6 +164,9 @@ describe('HtmlCssEditor', () => {
     const issueText = target.querySelector('.issues')?.textContent ?? '';
     expect(issueText).toContain('CSS 2번째 줄');
     expect(issueText).toContain('경고');
+    expect(
+      target.querySelector('.issues-summary')?.textContent?.replace(/\s+/g, ' ').trim()
+    ).toMatch(/^문제 0 · 경고 \d+$/);
     expect(target.querySelectorAll('.issues li.error')).toHaveLength(0);
     expect(target.querySelectorAll('.issues li.warning').length).toBeGreaterThan(0);
   });
