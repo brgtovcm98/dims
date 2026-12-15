@@ -285,6 +285,10 @@ function textSize(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
+function faceLabel(face: TemplateFace): string {
+  return face === 'front' ? '앞면' : '뒷면';
+}
+
 function compileFace(
   source: string,
   fields: readonly NoteTypeField[],
@@ -292,7 +296,7 @@ function compileFace(
   templateId?: string
 ): CompileTemplateResult {
   const analysis = analyzeTemplateFace(source, fields, face);
-  const scope = templateId === undefined ? '' : ` (template "${templateId}", ${face} face)`;
+  const scope = templateId === undefined ? '' : ` (템플릿 "${templateId}", ${faceLabel(face)})`;
   const errors: TemplateCodeIssue[] = analysis.issues.map((issue) => ({
     severity: 'error',
     section: face,
@@ -309,8 +313,8 @@ function compileFace(
       code: 'template_html_too_large',
       message:
         templateId === undefined
-          ? `${face} HTML exceeds ${TEMPLATE_FACE_MAX_BYTES} bytes`
-          : `template "${templateId}" ${face} HTML exceeds ${TEMPLATE_FACE_MAX_BYTES} bytes`,
+          ? `${faceLabel(face)} HTML이 ${TEMPLATE_FACE_MAX_BYTES}바이트를 넘습니다.`
+          : `템플릿 "${templateId}"의 ${faceLabel(face)} HTML이 ${TEMPLATE_FACE_MAX_BYTES}바이트를 넘습니다.`,
       line: 1
     });
   }
@@ -324,8 +328,8 @@ function compileFace(
       code: 'template_face_empty',
       message:
         templateId === undefined
-          ? `needs at least one valid field on the ${face} face`
-          : `template "${templateId}" needs at least one valid field on the ${face} face`,
+          ? `${faceLabel(face)}에 유효한 필드가 하나 이상 필요합니다.`
+          : `템플릿 "${templateId}"의 ${faceLabel(face)}에 유효한 필드가 하나 이상 필요합니다.`,
       line: 1
     });
   }
@@ -373,7 +377,7 @@ export function analyzeTemplateCode(input: TemplateCodeInput): TemplateCodeAnaly
       severity: 'error',
       section: 'css',
       code: 'css_too_large',
-      message: `type CSS exceeds ${NOTE_TYPE_CSS_MAX_BYTES} bytes`,
+      message: `유형 CSS가 ${NOTE_TYPE_CSS_MAX_BYTES}바이트를 넘습니다.`,
       line: 1
     });
   }
