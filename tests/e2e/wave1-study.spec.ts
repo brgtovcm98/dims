@@ -30,8 +30,13 @@ test('group study mixes cards from decks in the same group', async ({ context })
   await waitForHome(page);
   await waitForDeck(page, firstName);
 
-  const section = page.locator('section.group').filter({ hasText: group });
-  await section.getByRole('link', { name: '그룹 학습' }).press('Enter');
+  const groupRow = page.locator('tr.group-row').filter({ hasText: group });
+  if (test.info().project.name === 'phone-chromium') {
+    await groupRow.getByRole('button', { name: `${group} 그룹 메뉴` }).click();
+    await page.getByRole('menuitem', { name: '그룹 학습' }).press('Enter');
+  } else {
+    await groupRow.getByRole('link', { name: '그룹 학습' }).press('Enter');
+  }
   await expect(page).toHaveURL(/\/study\/group\?name=/);
 
   const seen = new Set<string>();

@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { expectNoHorizontalOverflow, goOffline, openWithSession, unique } from './helpers';
+import {
+  expectNoHorizontalOverflow,
+  goOffline,
+  openWithSession,
+  unique,
+  waitForHome
+} from './helpers';
 
 test('P07 general settings save works with the compact segmented rows', async ({ context }) => {
   const page = await openWithSession(context, { path: '/settings' });
@@ -27,9 +33,7 @@ test('P07 general settings save works with the compact segmented rows', async ({
 
 test('P07 D05 reset shows the pending-changes warning variant', async ({ context }) => {
   const page = await openWithSession(context);
-  await expect(page.getByRole('heading', { name: '무엇을 공부할까요?' })).toBeVisible({
-    timeout: 20_000
-  });
+  await waitForHome(page);
   await goOffline(context, page);
 
   const deckName = unique('C9 D05 Deck');

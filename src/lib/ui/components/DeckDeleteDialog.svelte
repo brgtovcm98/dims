@@ -1,0 +1,105 @@
+<script lang="ts">
+  import ConfirmDialog from './ConfirmDialog.svelte';
+
+  let {
+    open,
+    deckName,
+    groupName = null,
+    counts,
+    busy = false,
+    onconfirm,
+    oncancel
+  }: {
+    open: boolean;
+    deckName: string;
+    groupName?: string | null;
+    counts: { notes: number; cards: number } | null;
+    busy?: boolean;
+    onconfirm: () => void | Promise<void>;
+    oncancel: () => void;
+  } = $props();
+</script>
+
+<ConfirmDialog
+  {open}
+  wide
+  title="덱을 삭제할까요?"
+  confirmLabel="덱 삭제"
+  confirmIcon="trash"
+  tone="danger"
+  {busy}
+  {onconfirm}
+  {oncancel}
+>
+  <p class="path">{groupName ? `${groupName} / ${deckName}` : deckName}</p>
+  <div class="stats" aria-label="삭제 범위">
+    <div class="stat">
+      <span class="stat-label">삭제할 노트</span>
+      <strong class="stat-value">{counts ? `${counts.notes}개` : '—'}</strong>
+    </div>
+    <div class="stat">
+      <span class="stat-label">삭제할 카드</span>
+      <strong class="stat-value">{counts ? `${counts.cards}장` : '—'}</strong>
+    </div>
+  </div>
+  <p class="warning">덱에 포함된 노트와 카드가 모두 삭제됩니다. 복구할 수 없습니다.</p>
+</ConfirmDialog>
+
+<style>
+  .path {
+    margin: 0;
+    color: var(--dims-body);
+    font-size: var(--dims-text-md);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 14px 22px;
+    background: var(--dims-canvas);
+    border-radius: var(--dims-radius);
+  }
+
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .stat + .stat {
+    padding-left: 32px;
+    border-left: 1px solid var(--dims-line);
+  }
+
+  .stat-label {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+  }
+
+  .stat-value {
+    font-size: var(--dims-text-lg);
+    line-height: 1.25;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .warning {
+    margin: 0;
+    color: var(--dims-danger);
+    font-size: var(--dims-text-sm);
+    line-height: 1.5;
+  }
+
+  @media (max-width: 767px) {
+    .stats {
+      padding: 12px 16px;
+    }
+
+    .stat + .stat {
+      padding-left: 16px;
+    }
+  }
+</style>

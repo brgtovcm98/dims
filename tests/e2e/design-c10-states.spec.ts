@@ -3,7 +3,7 @@ import { expectNoHorizontalOverflow, goOffline, openWithSession, unique } from '
 
 test('C4 426 modal shows preserved local data from the real outbox', async ({ context }) => {
   const page = await openWithSession(context);
-  await expect(page.getByRole('heading', { name: '무엇을 공부할까요?', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '오늘의 학습', exact: true })).toBeVisible({
     timeout: 20_000
   });
   await goOffline(context, page);
