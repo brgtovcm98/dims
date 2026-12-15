@@ -87,18 +87,26 @@
     {#if showUpdateBanner || showClockSkew || showLimitWarning || showBackupWarning}
       <div class="global-banner">
         {#if showUpdateBanner}
-          <AlertBanner inline tone="neutral" icon="sync" title={updateContent.title}>
-            {#if updateContent.pendingMessage}
-              <span>· {updateContent.pendingMessage}</span>
-            {/if}
+          <AlertBanner inline tone="neutral" icon="sync">
+            {updateContent.message}
             {#snippet action()}
+              {#if updateContent.hasPending}
+                <button
+                  type="button"
+                  class="banner-button"
+                  disabled={pwaUpdate.applying}
+                  onclick={() => void app.syncNow()}
+                >
+                  {updateContent.syncLabel}
+                </button>
+              {/if}
               <button
                 type="button"
                 class="banner-button"
                 disabled={pwaUpdate.applying}
                 onclick={() => void pwaUpdate.applyUpdate()}
               >
-                {updateContent.actionLabel}
+                {updateContent.refreshLabel}
               </button>
             {/snippet}
           </AlertBanner>
@@ -232,6 +240,12 @@
   @media (max-width: 767px) {
     .global-banner {
       padding: var(--dims-space-2) var(--dims-space-2) 0;
+    }
+
+    .banner-button {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 12px;
     }
   }
 </style>

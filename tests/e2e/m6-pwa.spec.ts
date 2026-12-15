@@ -171,10 +171,11 @@ test('M6 C2: a waiting service worker shows the update banner and applies only o
   const page = await openWithSession(context);
   await waitForHome(page);
 
-  await expect(page.getByText('새 버전이 있습니다', { exact: true })).toBeVisible();
   await expect(
-    page.getByRole('button', { name: '새로고침하여 업데이트', exact: true })
+    page.getByText('새 버전이 준비되었습니다. 새로고침하여 업데이트하세요.', { exact: true })
   ).toBeVisible();
+  await expect(page.getByRole('button', { name: '새로고침', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '먼저 동기화', exact: true })).toHaveCount(0);
   expect(
     await page.evaluate(
       () => (window as unknown as { __dimsSwMessages: unknown[] }).__dimsSwMessages
@@ -182,14 +183,31 @@ test('M6 C2: a waiting service worker shows the update banner and applies only o
   ).toEqual([]);
 
   await context.route('**/api/v1/sync/push', (route) => route.abort());
+  const deckName = `C2 Outbox Deck ${Date.now()}`;
   await page.getByRole('button', { name: '덱 만들기', exact: true }).first().click();
-  await page.getByRole('textbox', { name: '덱 이름*', exact: true }).fill('C2 Outbox Deck');
+  await page.getByRole('textbox', { name: '덱 이름*', exact: true }).fill(deckName);
   await page.getByRole('dialog').getByRole('button', { name: '덱 만들기', exact: true }).click();
-  await expect(page.getByText('미전송 변경이 있습니다. 먼저 동기화하세요.')).toBeVisible({
-    timeout: 15_000
-  });
+  const pendingBanner = page.getByText(
+    '새 버전이 준비되었습니다. 새로고침하여 업데이트하세요. (미전송 1건 · 먼저 동기화 권장)',
+    { exact: true }
+  );
+  await expect(pendingBanner).toBeVisible({ timeout: 15_000 });
+  const syncFirst = page.getByRole('button', { name: '먼저 동기화', exact: true });
+  await expect(syncFirst).toBeVisible();
 
-  await page.getByRole('button', { name: '새로고침하여 업데이트', exact: true }).click();
+  await context.unroute('**/api/v1/sync/push');
+  await syncFirst.click();
+  await expect(
+    page.getByText('새 버전이 준비되었습니다. 새로고침하여 업데이트하세요.', { exact: true })
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(syncFirst).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __dimsSwMessages: unknown[] }).__dimsSwMessages
+    )
+  ).toEqual([]);
+
+  await page.getByRole('button', { name: '새로고침', exact: true }).click();
   await expect
     .poll(() =>
       page.evaluate(() => (window as unknown as { __dimsSwMessages: unknown[] }).__dimsSwMessages)
