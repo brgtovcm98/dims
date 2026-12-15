@@ -6,6 +6,7 @@
   import StatusPill from '../components/StatusPill.svelte';
   import TextField from '../components/TextField.svelte';
   import { MEDIA_CACHE_LIMIT_BYTES } from '#lib/client/index.js';
+  import { settingsNeedsNormalization } from '#lib/shared/settings.js';
   import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
   import { createHttpLoginTransport } from '../auth.js';
@@ -54,7 +55,7 @@
   let revokeTarget = $state<DeviceItem | null>(null);
   let revokeBusy = $state(false);
   let logoutWarningSnapshot = '0:0';
-  let resetWarningSnapshot = '0:0';
+  let resetPendingSnapshot = $state({ changes: 0, media: 0 });
   let tabList: HTMLDivElement | undefined = $state();
   let pendingFocusTab = $state<SettingsTab | null>(null);
 
@@ -139,6 +140,7 @@
     }
     saving = true;
     try {
+      const adjusted = settingsNeedsNormalization(settingsState.row);
       const saved = await settingsState.saveSettings(patch);
       if (saved) {
         const next = settingsFormFromRow(saved);
@@ -146,7 +148,7 @@
         baseline = next;
         baselineLoaded = true;
       }
-      app.toast('설정을 저장했습니다.');
+      app.toast(adjusted ? '일부 값이 허용 범위를 벗어나 조정됨' : '설정을 저장했습니다.');
     } catch (cause) {
       app.toast(cause instanceof Error ? cause.message : '설정을 저장하지 못했습니다.');
     } finally {
@@ -190,7 +192,7 @@
   async function openReset(): Promise<void> {
     try {
       const pending = await settingsState.refreshPending();
-      resetWarningSnapshot = pendingSignature(pending);
+      resetPendingSnapshot = { changes: pending.changes, media: pending.media };
       resetOpen = true;
     } catch (cause) {
       app.toast(cause instanceof Error ? cause.message : '초기화 확인을 열지 못했습니다.');
@@ -225,20 +227,28 @@
 
   async function confirmReset(): Promise<void> {
     if (resetBusy) return;
+    if (!app.online) {
+      app.toast('오프라인이라 초기화하지 않음');
+      return;
+    }
     resetBusy = true;
     try {
-      const pending = await settingsState.refreshPending();
-      const signature = pendingSignature(pending);
-      if ((pending.changes > 0 || pending.media > 0) && signature !== resetWarningSnapshot) {
-        resetWarningSnapshot = signature;
+      const outcome = await settingsState.resetDevice(resetPendingSnapshot);
+      if (outcome.status === 'offline') {
+        app.toast('오프라인이라 초기화하지 않음');
         return;
       }
-      const result = await settingsState.resetDevice();
+      if (outcome.status === 'pending_changed') {
+        const pending = await settingsState.refreshPending();
+        resetPendingSnapshot = { changes: pending.changes, media: pending.media };
+        return;
+      }
       resetOpen = false;
-      if (result.state === 'idle') app.toast('이 기기를 초기화하고 서버와 다시 동기화했습니다.');
-      else if (result.state === 'offline')
-        app.toast('인터넷 연결 시 전체 동기화를 다시 시작합니다.');
-      else app.toast('초기화했지만 동기화를 끝내지 못했습니다.');
+      if (outcome.sync.state === 'idle') {
+        app.toast('이 기기를 초기화하고 서버와 다시 동기화했습니다.');
+      } else {
+        app.toast('초기화했지만 동기화를 끝내지 못했습니다.');
+      }
     } catch (cause) {
       app.toast(cause instanceof Error ? cause.message : '기기를 초기화하지 못했습니다.');
     } finally {
@@ -316,6 +326,13 @@
   </div>
 
   <div id="settings-panel" class="panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`}>
+    {#if settingsState.legacyValuesAdjusted && settingsState.row}
+      <div class="legacy-notice">
+        <AlertBanner tone="warning" title="일부 값이 허용 범위를 벗어나 조정됨">
+          저장하거나 테마를 바꾸면 허용된 하한과 기본값으로 조정되어 서버로 전송됩니다.
+        </AlertBanner>
+      </div>
+    {/if}
     {#if showSkeleton && settingsState.loading && !settingsState.loadedAt}
       <div class="skeleton-block skeleton" aria-hidden="true"></div>
     {:else if settingsState.error && !settingsState.row}
@@ -715,18 +732,22 @@
   confirmLabel="초기화"
   tone="danger"
   busy={resetBusy}
+  confirmDisabled={!app.online}
   onconfirm={confirmReset}
   oncancel={() => (resetOpen = false)}
 >
+  {#if !app.online}
+    <AlertBanner tone="warning" title="오프라인이라 초기화하지 않음">
+      인터넷 연결 후 다시 시도하세요. 로컬 사본은 그대로 유지됩니다.
+    </AlertBanner>
+  {/if}
   {#if settingsState.pendingChanges > 0 || settingsState.pendingMedia > 0}
     <AlertBanner tone="warning" title="먼저 동기화하세요">
       미전송 변경 {settingsState.pendingChanges}건 · 미전송 미디어 {settingsState.pendingMedia}개가
       있습니다. 초기화하면 이 미전송 데이터는 버려집니다.
     </AlertBanner>
   {/if}
-  <p class="muted small">
-    초기화 후 인터넷에 연결되어 있으면 서버에서 최신 데이터를 다시 받아옵니다.
-  </p>
+  <p class="muted small">초기화 후 서버에서 최신 데이터를 다시 받아옵니다.</p>
 </ConfirmDialog>
 
 <ConfirmDialog
@@ -797,6 +818,10 @@
 
   .panel {
     min-width: 0;
+  }
+
+  .legacy-notice {
+    margin-bottom: var(--dims-space-2);
   }
 
   .card {

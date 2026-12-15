@@ -5,6 +5,7 @@
 import { browser } from '$app/env';
 import type { SyncStatus } from '#lib/client/index.js';
 import { upsertSettingsLocally } from '#lib/client/index.js';
+import { settingsNeedsNormalization } from '#lib/shared/settings.js';
 import { getRuntime } from '../runtime.js';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
@@ -85,7 +86,11 @@ class AppState {
     const runtime = getRuntime();
     const row = await runtime.db.settings.get('singleton');
     if (row) {
+      const adjusted = settingsNeedsNormalization(row);
       await upsertSettingsLocally(runtime.store, { theme });
+      if (adjusted) {
+        this.toast('일부 값이 허용 범위를 벗어나 조정됨');
+      }
     }
   }
 

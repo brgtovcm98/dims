@@ -6,6 +6,7 @@ import { fireEvent, getByLabelText, getByRole } from '@testing-library/dom';
 import { render } from '@testing-library/svelte';
 import { INITIAL_SYNC_STATE } from '#lib/client/index.js';
 import { defaultSettingsRow } from '#lib/client/db/mappers.js';
+import { settingsPayloadSchema } from '#lib/shared/schema/sync.js';
 import { getRuntime } from '../runtime.js';
 import { app } from '../state/app.svelte.js';
 import SettingsScreen from './SettingsScreen.svelte';
@@ -549,5 +550,94 @@ describe('P07 settings screen (H P07)', () => {
     );
     await flush();
     expect(target.textContent).not.toContain('저장하지 않은 변경이 있습니다.');
+  });
+
+  it('warns about legacy settings values on load and normalizes them on theme change', async () => {
+    const runtime = getRuntime();
+    await runtime.db.settings.put({
+      ...defaultSettingsRow(NOW),
+      new_per_day: -5,
+      reviews_per_day: -1,
+      maximum_interval: 0,
+      leech_threshold: 0,
+      learning_steps: '',
+      relearning_steps: '   '
+    });
+    const target = mountScreen('general');
+    await waitForGeneral(target);
+    await waitFor(() => (target.textContent ?? '').includes('일부 값이 허용 범위를 벗어나 조정됨'));
+
+    await app.setTheme('dark');
+    let row = await runtime.db.settings.get('singleton');
+    for (let attempt = 0; attempt < 60 && row?.theme !== 'dark'; attempt += 1) {
+      await flush();
+      row = await runtime.db.settings.get('singleton');
+    }
+    expect(row).toMatchObject({
+      theme: 'dark',
+      new_per_day: 0,
+      reviews_per_day: 0,
+      maximum_interval: 1,
+      leech_threshold: 1,
+      learning_steps: '1m 10m',
+      relearning_steps: '10m'
+    });
+    const ops = await runtime.db.outbox.toArray();
+    expect(ops).toHaveLength(1);
+    expect(settingsPayloadSchema.safeParse(ops[0]!.payload).success).toBe(true);
+    expect(ops[0]!.payload).toMatchObject({
+      theme: 'dark',
+      new_per_day: 0,
+      maximum_interval: 1,
+      learning_steps: '1m 10m'
+    });
+    expect(app.toasts.some((toast) => toast.message.includes('허용 범위를 벗어나 조정됨'))).toBe(
+      true
+    );
+  });
+
+  it('keeps local data when the reset dialog goes offline before confirming', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ devices: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      )
+    );
+    const runtime = getRuntime();
+    await runtime.db.deck.put({
+      id: 'deck-keep',
+      group_name: null,
+      name: 'Keep deck',
+      description: '',
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      device_id: null,
+      server_seq: 1
+    });
+    const target = mountScreen('devices');
+    await waitFor(() => (target.textContent ?? '').includes('등록된 기기가 없습니다.'));
+
+    fireEvent.click(getByRole(target, 'button', { name: '이 기기 초기화' }));
+    await waitFor(() => currentDialog() !== null);
+    expect(dialogButton('초기화').disabled).toBe(false);
+
+    app.online = false;
+    await waitFor(() => dialogButton('초기화').disabled === true);
+    expect(currentDialog()?.textContent).toContain('오프라인이라 초기화하지 않음');
+
+    // Even a programmatic event bypassing disabled must not clear the local copy.
+    const confirm = dialogButton('초기화');
+    confirm.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await flush();
+    await flush();
+
+    expect(await runtime.db.settings.count()).toBe(1);
+    expect(await runtime.db.deck.get('deck-keep')).toBeDefined();
+    expect(currentDialog()).not.toBeNull();
   });
 });
