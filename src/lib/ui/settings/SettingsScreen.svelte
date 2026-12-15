@@ -1185,7 +1185,7 @@
     background: var(--dims-paper);
     color: var(--dims-ink);
     font-weight: 650;
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--dims-ink) 12%, transparent);
+    box-shadow: var(--dims-shadow-control);
   }
 
   .segment:has(input:focus-visible) {
@@ -1552,7 +1552,7 @@
     display: grid;
     place-items: center;
     padding: var(--dims-space-2);
-    background: rgb(11 11 12 / 48%);
+    background: var(--dims-scrim);
   }
 
   .reset-dialog {

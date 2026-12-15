@@ -1787,7 +1787,7 @@
   .panel-tabs button.active {
     background: var(--dims-paper);
     color: var(--dims-ink);
-    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+    box-shadow: var(--dims-shadow-control);
   }
 
   .panel-head-actions {
@@ -2888,7 +2888,7 @@
     .mobile-tabs button.active {
       background: var(--dims-paper);
       color: var(--dims-ink);
-      box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+      box-shadow: var(--dims-shadow-control);
     }
 
     .editor.mobile-preview .editor-pane {
@@ -3022,7 +3022,7 @@
     position: fixed;
     inset: 0;
     z-index: 60;
-    background: rgb(11 11 12 / 48%);
+    background: var(--dims-scrim);
   }
 
   .editor.study {
@@ -3045,7 +3045,7 @@
     border-radius: 0;
     background: var(--dims-paper);
     color: var(--dims-body);
-    box-shadow: -8px 0 24px rgb(20 20 20 / 12%);
+    box-shadow: var(--dims-shadow-panel);
   }
 
   .editor.study .editor-header {
@@ -3120,7 +3120,7 @@
   .study-mobile-tabs button.active {
     background: var(--dims-paper);
     color: var(--dims-ink);
-    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+    box-shadow: var(--dims-shadow-control);
   }
 
   .study-info-row {

@@ -699,7 +699,7 @@
       overflow-y: auto;
       background: var(--dims-paper);
       border-left: 1px solid var(--dims-line);
-      box-shadow: -8px 0 24px rgb(20 20 20 / 8%);
+      box-shadow: var(--dims-shadow-panel);
       z-index: 35;
     }
   }

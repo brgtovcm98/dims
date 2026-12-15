@@ -795,7 +795,7 @@
   .mode-switch button.active {
     background: var(--dims-paper);
     color: var(--dims-ink);
-    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+    box-shadow: var(--dims-shadow-control);
   }
 
   .mode-switch button:disabled:not(.active) {
@@ -929,7 +929,7 @@
   .toggle-btn.active {
     background: var(--dims-paper);
     color: var(--dims-ink);
-    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+    box-shadow: var(--dims-shadow-control);
   }
 
   .blocks-layout {
