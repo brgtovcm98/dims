@@ -96,7 +96,7 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
   await goOffline(context, page);
 
   await test.step('P05 delete note offline', async () => {
-    await page.getByRole('button', { name: '삭제', exact: true }).click();
+    await page.getByRole('button', { name: '노트 삭제', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: '노트를 삭제할까요?' })).toBeVisible();
     await expect(dialog).toContainText('이 노트와 카드, 태그를 삭제합니다');

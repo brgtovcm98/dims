@@ -799,7 +799,7 @@ export async function chooseNoteType(page: Page, typeId: string): Promise<void> 
 }
 
 export async function saveNote(page: Page): Promise<void> {
-  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await page.getByRole('button', { name: /^(노트 저장|변경 사항 저장|저장)$/ }).click();
   await page.waitForTimeout(500);
   await expect(page.getByText('저장했습니다', { exact: false })).toBeVisible({
     timeout: 10_000

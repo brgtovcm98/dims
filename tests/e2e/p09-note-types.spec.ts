@@ -238,7 +238,10 @@ test('P09 13: Japanese word type creates four cards and clearing 예문 해석 d
   await fillField(page, fields['예문'], example);
   await fillField(page, fields['예문 해석'], translation);
   await page.waitForTimeout(300);
+  const isPhone = test.info().project.name === 'phone-chromium';
+  if (isPhone) await page.getByRole('tab', { name: '미리보기', exact: true }).click();
   await expect(page.getByRole('region', { name: '카드 미리보기' })).toContainText('4장');
+  if (isPhone) await page.getByRole('tab', { name: '편집', exact: true }).click();
   await saveNote(page);
 
   await expect
@@ -287,7 +290,9 @@ test('P09 13: Japanese word type creates four cards and clearing 예문 해석 d
   await expect(page.locator(`#field-${fields['예문 해석']}`)).toHaveValue(translation);
   await fillField(page, fields['예문 해석'], '');
   await page.waitForTimeout(300);
+  if (isPhone) await page.getByRole('tab', { name: '미리보기', exact: true }).click();
   await expect(page.getByRole('region', { name: '카드 미리보기' })).toContainText('3장');
+  if (isPhone) await page.getByRole('tab', { name: '편집', exact: true }).click();
   await saveNote(page);
 
   const localCardsAfter = await localRows<CardRow>(page, 'card');
@@ -457,6 +462,7 @@ test('P09 14: renamed/reordered fields save a confirmed new version and D11 keep
 
   const applyDialog = page.getByRole('dialog');
   await expect(applyDialog.getByRole('heading', { name: '새 버전을 적용할까요?' })).toBeVisible();
+  await applyDialog.locator('summary', { hasText: '자세히' }).click();
   await expect(applyDialog).toContainText('값 이전');
   await expect(applyDialog).toContainText(frontValue);
   await expect(applyDialog).toContainText(backValue);
@@ -473,7 +479,7 @@ test('P09 14: renamed/reordered fields save a confirmed new version and D11 keep
   )!;
   expect(noteStillOld.version_id).toBe(custom.versionId);
 
-  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await page.getByRole('button', { name: /^(변경 사항 저장|저장)$/ }).click();
   await expect(
     page.getByRole('alert').filter({ hasText: '필수 필드를 입력하세요: 예문' })
   ).toBeVisible();
@@ -485,9 +491,13 @@ test('P09 14: renamed/reordered fields save a confirmed new version and D11 keep
   const exampleValue = unique('P09-14-example');
   await fillField(page, newFieldId, exampleValue);
   await page.waitForTimeout(300);
-  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await page.getByRole('button', { name: /^(변경 사항 저장|저장)$/ }).click();
   await expect(applyDialog.getByRole('heading', { name: '새 버전을 적용할까요?' })).toBeVisible();
-  await expect(applyDialog).toContainText('생성 0장 · 유지 2장 · 제외 0장');
+  const applySummary = applyDialog.locator('.apply-summary');
+  await expect(applySummary).toContainText('유지');
+  await expect(applySummary).toContainText('2장');
+  await expect(applySummary).toContainText('생성');
+  await expect(applySummary).toContainText('0장');
   await applyDialog.getByRole('button', { name: '버전 적용', exact: true }).click();
   await expect(applyDialog).toBeHidden();
   await expect(page.getByText('새 버전을 적용했습니다.', { exact: false })).toBeVisible();

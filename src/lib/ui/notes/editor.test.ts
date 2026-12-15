@@ -13,7 +13,8 @@ import {
   nextClozeOrdinal,
   parseTagInput,
   tagSuggestions,
-  wrapCloze
+  wrapCloze,
+  wrapMarkdown
 } from './editor.js';
 
 const definition: NoteTypeDefinition = {
@@ -125,6 +126,27 @@ describe('text insertion', () => {
       caret: 12
     });
     expect(wrapCloze('', 0, 0)).toEqual({ value: '{{c1::정답}}', caret: 10 });
+  });
+
+  it('wraps the selection with Markdown markers for toolbar buttons', () => {
+    expect(wrapMarkdown('hello world', 0, 5, 'bold')).toEqual({
+      value: '**hello** world',
+      caret: 9
+    });
+    expect(wrapMarkdown('hello world', 6, 11, 'italic')).toEqual({
+      value: 'hello *world*',
+      caret: 13
+    });
+    expect(wrapMarkdown('run code now', 4, 8, 'code')).toEqual({
+      value: 'run `code` now',
+      caret: 10
+    });
+  });
+
+  it('inserts empty Markdown marker pairs with the caret between them', () => {
+    expect(wrapMarkdown('abc', 3, 3, 'bold')).toEqual({ value: 'abc****', caret: 5 });
+    expect(wrapMarkdown('abc', 1, 1, 'italic')).toEqual({ value: 'a**bc', caret: 2 });
+    expect(wrapMarkdown('', 0, 0, 'code')).toEqual({ value: '``', caret: 1 });
   });
 
   it('builds media references per D 4절', () => {

@@ -387,7 +387,7 @@ test('scenario 10: the scenario 1 flow works with keyboard only', async ({ page 
   await page.keyboard.press('Tab');
   await page.keyboard.type('keyboard-back');
   await page.waitForTimeout(600);
-  await tabTo(page, /저장/);
+  await tabTo(page, /저장/, { shift: true });
   await page.keyboard.press('Enter');
   await expect(page.getByText('저장했습니다', { exact: false })).toBeVisible();
 
