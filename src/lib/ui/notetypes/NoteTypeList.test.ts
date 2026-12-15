@@ -137,6 +137,24 @@ describe('NoteTypeList (C11a)', () => {
     expect(document.querySelector('.dialog')?.textContent).toContain('유형 이름 변경');
   });
 
+  it('keeps an open type menu mounted when a live data refresh arrives', async () => {
+    const runtime = getRuntime();
+    const target = await mountList();
+    const customSection = target.querySelector('[aria-label="사용자 정의"]')!;
+    const menu = customSection.querySelector<HTMLDetailsElement>('details.type-menu')!;
+    menu.open = true;
+    expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(3);
+
+    runtime.bus.emit(['note_type'], 'sync');
+    await flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flush();
+
+    expect(target.contains(menu)).toBe(true);
+    expect(menu.open).toBe(true);
+    expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(3);
+  });
+
   it('renders built-in rows with lock, description, field-view link and copy button', async () => {
     const target = await mountList();
     const builtinSection = target.querySelector('[aria-label="기본 제공"]')!;
