@@ -54,11 +54,21 @@ describe('login transport against the real server pipeline', () => {
     // A wrong password: 401, message from the server, no lock yet.
     const wrong = await callRealLogin('wrong-password', hash, lockout);
     expect(wrong.status).toBe(401);
+    const wrongBody = (await wrong.clone().json()) as {
+      error: { details: { remaining_attempts: number; locked: boolean } };
+    };
+    expect(wrongBody.error.details).toMatchObject({ remaining_attempts: 4, locked: false });
     const wrongOutcome = await createHttpLoginTransport((async () => wrong) as typeof fetch).login({
       password: 'wrong-password',
       deviceId: null
     });
-    expect(wrongOutcome).toEqual({ ok: false, message: 'Invalid password', offline: false });
+    expect(wrongOutcome).toEqual({
+      ok: false,
+      code: 'unauthorized',
+      message: 'Invalid password',
+      remainingAttempts: 4,
+      offline: false
+    });
     expect(wrongOutcome.ok === false && wrongOutcome.lockedUntil).toBeUndefined();
 
     // Fill the failure window up to the threshold, then check the fifth and
@@ -70,9 +80,9 @@ describe('login transport against the real server pipeline', () => {
     const fifth = await callRealLogin('wrong-password', hash, lockout);
     expect(fifth.status).toBe(401);
     const fifthBody = (await fifth.clone().json()) as {
-      error: { details: { locked: boolean } };
+      error: { details: { locked: boolean; remaining_attempts: number } };
     };
-    expect(fifthBody.error.details.locked).toBe(true);
+    expect(fifthBody.error.details).toMatchObject({ locked: true, remaining_attempts: 0 });
     const fifthOutcome = await createHttpLoginTransport((async () => fifth) as typeof fetch).login({
       password: 'wrong-password',
       deviceId: null

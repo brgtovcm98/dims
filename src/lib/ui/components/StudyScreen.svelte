@@ -114,6 +114,19 @@
       .map((item) => `${item.rating}:${formatInterval(item.intervalMs)}`)
       .join(' ') ?? ''
   );
+
+  const completionTitle = $derived(
+    studyState.futureDueAt ? '지금 복습할 카드를 모두 마쳤습니다' : '오늘 학습 끝'
+  );
+
+  const completionBody = $derived.by(() => {
+    if (studyState.futureDueAt) {
+      return `${formatInterval(studyState.futureDueAt - Date.now())} 뒤에 카드 ${studyState.futureCount}장을 다시 학습할 수 있습니다.`;
+    }
+    return studyState.deckName
+      ? `${studyState.deckName} 덱의 오늘 학습을 마쳤습니다.`
+      : '예정된 카드가 없습니다.';
+  });
 </script>
 
 <svelte:head>
@@ -165,15 +178,8 @@
     {:else if studyState.finished}
       <div class="state-card completion">
         <span class="done-icon"><Icon name="check" size={24} /></span>
-        <h1>오늘 학습 끝</h1>
-        {#if studyState.futureDueAt}
-          <p class="muted">
-            {formatInterval(studyState.futureDueAt - Date.now())} 뒤 카드
-            {studyState.futureCount}장이 있습니다.
-          </p>
-        {:else}
-          <p class="muted">예정된 카드가 없습니다.</p>
-        {/if}
+        <h1>{completionTitle}</h1>
+        <p class="muted">{completionBody}</p>
         {#if studyState.limitMessage}
           <p class="muted small">{studyState.limitMessage}</p>
         {/if}
@@ -262,9 +268,9 @@
 
 <ConfirmDialog
   open={helpOpen}
-  title="평가 도움말"
+  title="어떻게 평가해야 할까요?"
   confirmLabel="확인"
-  cancelLabel="닫기"
+  showCancel={false}
   onconfirm={() => {
     helpOpen = false;
   }}

@@ -180,7 +180,7 @@ describe('NoteEditor D11 version apply (P05)', () => {
     expect(dialogText).toContain('legacy');
     expect(dialogText).toContain('생성 1장 · 유지 1장 · 제외 1장');
 
-    buttonByText(dialog, '적용').click();
+    buttonByText(dialog, '버전 적용').click();
     await waitFor(async () => (await runtime.db.note.get('note-1'))?.version_id === 'v2');
     await waitFor(() => document.querySelector('.dialog') === null);
 
@@ -224,7 +224,7 @@ describe('NoteEditor D11 version apply (P05)', () => {
 
     buttonByText(target, '새 버전 적용').click();
     await waitFor(() => document.querySelector('.dialog') !== null);
-    buttonByText(document.querySelector('.dialog') as HTMLElement, '적용').click();
+    buttonByText(document.querySelector('.dialog') as HTMLElement, '버전 적용').click();
     await waitFor(async () => (await runtime.db.note.get('note-1'))?.version_id === 'v2');
 
     const note = (await runtime.db.note.get('note-1'))!;
@@ -293,7 +293,7 @@ describe('NoteEditor D11 version apply (P05)', () => {
     expect((dialog.textContent ?? '').replace(/\s+/g, ' ')).toContain(
       '생성 1장 · 유지 1장 · 제외 1장'
     );
-    buttonByText(dialog, '적용').click();
+    buttonByText(dialog, '버전 적용').click();
     await waitFor(async () => (await runtime.db.note.get('note-1'))?.version_id === 'v2');
     const note = (await runtime.db.note.get('note-1'))!;
     expect(note.fields).toEqual({ f1: 'apple', f2: '사과', f4: 'apple example' });

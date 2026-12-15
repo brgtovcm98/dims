@@ -112,8 +112,9 @@ describe('NoteEditor delete (P05)', () => {
 
     deleteButton.click();
     await waitFor(() => document.querySelector('.dialog .actions button') !== null);
+    expect(document.querySelector('.dialog h2')?.textContent).toBe('노트를 삭제할까요?');
     const confirm = [...document.querySelectorAll('.dialog .actions button')].find(
-      (candidate) => candidate.textContent?.trim() === '삭제'
+      (candidate) => candidate.textContent?.trim() === '노트 삭제'
     ) as HTMLButtonElement;
     confirm.click();
     await waitFor(() => deleted);

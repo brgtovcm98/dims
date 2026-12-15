@@ -202,9 +202,9 @@
   function askDelete() {
     const deletePanel = panelNoteId !== null && selected.has(panelNoteId);
     confirmState = {
-      title: '노트 삭제',
+      title: '노트를 삭제할까요?',
       message: `선택한 노트 ${selected.size}개를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다.`,
-      confirmLabel: '삭제',
+      confirmLabel: '노트 삭제',
       run: async () => {
         await runBulk(async (note) => {
           await deleteNoteThroughContract(store, note.id);

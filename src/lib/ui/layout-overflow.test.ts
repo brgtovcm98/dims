@@ -16,6 +16,7 @@ const noteTypeEditor = read('notetypes/NoteTypeEditor.svelte');
 const importScreen = read('import/ImportScreen.svelte');
 const importRoute = read('../../routes/(online)/import/+page.svelte');
 const onlineLayout = read('../../routes/(online)/+layout.svelte');
+const onlineRequired = read('components/OnlineRequired.svelte');
 
 function zIndex(source: string, selector: string): number {
   const match = source.match(
@@ -103,8 +104,11 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
   });
 
   it('renders C7 online-required guidance in the (online) layout', () => {
-    expect(onlineLayout).toContain('인터넷에 연결되면 사용할 수 있습니다');
-    expect(onlineLayout).toContain("href={resolve('/(local)')}>홈으로</a>");
     expect(onlineLayout).toContain('{#if !app.online}');
+    expect(onlineLayout).toContain('<OnlineRequired />');
+    expect(onlineRequired).toContain('오프라인 · 온라인 전용');
+    expect(onlineRequired).toContain('인터넷에 연결되면 사용할 수 있습니다');
+    expect(onlineRequired).toContain("href={resolve('/(local)')}>홈으로</a>");
+    expect(onlineRequired).toContain('연결 다시 확인');
   });
 });

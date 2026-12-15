@@ -66,17 +66,18 @@
 <ConfirmDialog
   {open}
   title={deck ? '덱 수정' : '덱 만들기'}
-  confirmLabel={deck ? '저장' : '만들기'}
+  confirmLabel={deck ? '변경 사항 저장' : '덱 만들기'}
   busy={saving}
   onconfirm={save}
   oncancel={onclose}
 >
-  <TextField label="이름" bind:value={name} maxlength={80} />
+  <TextField label="덱 이름" requiredMark bind:value={name} maxlength={80} />
   <TextField
-    label="그룹 (비우면 최상위)"
+    label="그룹"
+    labelSuffix="선택"
     bind:value={group}
     list="deck-groups"
-    hint="기존 그룹을 선택하거나 새 이름을 입력하세요."
+    hint="기존 그룹을 선택하거나 새 이름을 입력하세요. 비우면 홈에 바로 표시됩니다."
     maxlength={80}
   />
   <datalist id="deck-groups">
@@ -84,7 +85,7 @@
       <option value={groupName}></option>
     {/each}
   </datalist>
-  <TextField label="설명 (선택)" bind:value={description} maxlength={200} />
+  <TextField label="설명" labelSuffix="선택" bind:value={description} maxlength={200} />
   {#if error}
     <p class="error" role="alert">{error}</p>
   {/if}

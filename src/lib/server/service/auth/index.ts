@@ -107,6 +107,7 @@ async function loginSerialized(
     const failure = deps.lockout.recordFailure(ctx.now);
     throw new DomainError('unauthorized', 'Invalid password', {
       reason: 'invalid_credentials',
+      remaining_attempts: deps.lockout.remainingAttempts(ctx.now),
       locked: failure.locked,
       ...(failure.locked ? { retry_after_ms: failure.retryAfterMs } : {})
     });

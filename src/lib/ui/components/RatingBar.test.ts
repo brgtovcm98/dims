@@ -35,10 +35,10 @@ describe('RatingBar', () => {
     const buttons = target.querySelectorAll('button');
     expect(buttons).toHaveLength(4);
     expect(buttons[0].textContent).toContain('다시');
-    expect(buttons[0].textContent).toContain('1분');
+    expect(buttons[0].textContent).toContain('1분 후');
     expect(buttons[2].textContent).toContain('좋음');
-    expect(buttons[2].textContent).toContain('1일');
-    expect(buttons[3].textContent).toContain('4일');
+    expect(buttons[2].textContent).toContain('1일 후');
+    expect(buttons[3].textContent).toContain('4일 후');
   });
 
   it('reports the chosen rating and respects disabled', () => {
