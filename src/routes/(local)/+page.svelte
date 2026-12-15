@@ -156,16 +156,6 @@
       </div>
     </section>
 
-    {#if homeState.limitWarning}
-      <AlertBanner tone="warning" title="복습이 밀려 있습니다">
-        신규 카드를 잠시 멈추고 복습을 먼저 끝내세요.
-        {#snippet action()}
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- t3g route -->
-          <a class="link" href="/settings">설정으로</a>
-        {/snippet}
-      </AlertBanner>
-    {/if}
-
     {#if homeState.decks.length === 0}
       <div class="dims-card">
         <EmptyState
@@ -589,11 +579,6 @@
     color: var(--dims-review);
     font-size: var(--dims-text-xs);
     font-weight: 650;
-  }
-
-  .link {
-    font-weight: 650;
-    text-decoration: underline;
   }
 
   .secondary-link {
