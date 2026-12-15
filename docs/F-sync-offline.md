@@ -38,7 +38,7 @@
 | device_seq | 기기 안에서 1씩 증가 |
 | kind | `review`, `undo`, `reset`, `upsert`, `delete` |
 | entity, entity_id | 대상 (`settings`, `deck`, `note_type`, `note`, `card`, `note_tag`) |
-| payload | `review`: 평가·시각·소요 시간·`*_before`·`buried_card_ids`. `reset`: `card_id`·시각. `upsert`: 바뀐 열과 전체 행 |
+| payload | `review`: 기기 생성 `id`·평가·시각·소요 시간·`*_before`·`buried_card_ids`. `reset`: `id`·`card_id`·시각. `undo`: `id`·`card_id`·`review_id`·시각. `upsert`: 바뀐 열과 전체 행 |
 | client_time | 기기 시각 (UTC ms) |
 
 - 카드 행 자체는 새로 생성하는 upsert를 보내지 않는다. 카드의 존재와 스케줄은 서버가 정한다(5절 카드 목록 결정, 복습 처리). 카드에 대해 보내는 `upsert`는 `suspended`, `buried_until` 열만 담는다(덱 이동은 `note.deck_id` upsert로 보내고, 기기와 서버가 해당 노트의 모든 `card.deck_id`를 함께 갱신한다).
