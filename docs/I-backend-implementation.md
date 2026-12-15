@@ -64,7 +64,7 @@ src/
 | `/api/v1/sync/pull` | GET | `sync.pull(deviceId, query)` | 세션 |
 | `/api/v1/media` | POST | `media.upload(deviceId, sha256, mime, stream)` | 세션 |
 | `/media/[sha256]` | GET | `media.open(sha256)` | 세션 |
-| `/api/v1/imports` | POST | `importer.preview(file, options)` | 세션 |
+| `/api/v1/imports` | POST | `importer.upload(file, query)` | 세션 |
 | `/api/v1/imports/[id]/preview` | POST | `importer.preview(id, options)` | 세션 |
 | `/api/v1/imports/[id]/run` | POST | `importer.run(id, options)` | 세션 |
 | `/api/v1/imports/[id]/errors.csv` | GET | `importer.errorCsv(id)` | 세션 |
@@ -267,7 +267,8 @@ kind별 처리기:
 - 다운로드: `Cache-Control: private, max-age=31536000, immutable`, `ETag: "<sha256>"`, `Content-Type`은 저장된 `mime`. 범위 요청(`Range`)은 오디오 탐색에 필요하므로 지원한다.
 
 ### import (`service/import`)
-- `preview(file, options)`: 크기·행 수 확인 → `core/import`로 파싱·구분자 감지 → `import_job(status='previewed')` 저장. 원본 파일은 `/data/imports/<job_id>.csv`에 보관한다(실행·오류 CSV용). 응답에 열 목록, 자동 매핑, 처음 20행의 필드 값, 행별 오류, 예상 결과.
+- `upload(file, query)`: 크기·행 수 확인 → `core/import`로 파싱·구분자 감지 → `import_job(status='previewed')` 저장. 원본 파일은 `/data/imports/<job_id>.csv`에 보관한다(실행·오류 CSV용). 응답에 열 목록, 자동 매핑, 처음 20행의 필드 값, 행별 오류, 예상 결과.
+- `preview(id, options)`: 저장된 원본을 옵션으로 다시 검증해 처음 20행·합계를 돌려준다(저장 상태는 `previewed` 유지, E 2절 형식).
 - `run(id, options)`: 상태가 `done`이면 이전 결과를 그대로 돌려준다(E 2절 재전송 중복). 선택한 버전이 현재 버전과 다르면 `409`(D 5절). 한 트랜잭션에서 노트·카드·태그·`note_fts` 생성 → `status='done'`, `summary`, `error_rows`. 실패하면 전체 롤백.
 - 임포트로 만든 행도 `server_seq`를 받아 다음 풀에서 기기로 간다.
 - 보관한 원본 파일은 정리 작업(8절)이 30일 뒤 지운다.
