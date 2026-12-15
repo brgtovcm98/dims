@@ -1,4 +1,4 @@
-import { and, count, eq } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Rating, State } from 'ts-fsrs';
 import type { TestDatabase } from '../../db/testing.js';
