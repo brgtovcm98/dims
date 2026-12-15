@@ -61,6 +61,9 @@ const FORBIDDEN_TEXT_PATTERNS: ReadonlyArray<{ pattern: RegExp; message: string 
 
 const URL_PATTERN = /url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi;
 
+const RESOURCE_FUNCTION_PATTERN =
+  /(?:^|[^\w-])(-(?:webkit|moz)-)?(image-set|image|cross-fade)\s*\(/gi;
+
 const FORBIDDEN_SELECTOR = /(?::host(?:-context)?|::slotted)(?![-\w])/i;
 
 export function sanitizeCss(css: string | undefined): string {
@@ -126,18 +129,64 @@ export function maskCssComments(css: string): string {
   return output;
 }
 
-export function decodeCssEscapes(text: string): string {
-  return text.replace(
-    /\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|\\([^\r\n\f])/g,
-    (_match, hex: string | undefined, escaped: string | undefined) => {
-      if (hex !== undefined) {
-        const code = Number.parseInt(hex, 16);
-        if (code === 0 || code > 0x10ffff) return '\uFFFD';
-        return String.fromCodePoint(code);
-      }
-      return escaped ?? '';
+function decodeCssEscapesWithMap(text: string): { decoded: string; map: number[] } {
+  const chars: string[] = [];
+  const map: number[] = [];
+  let index = 0;
+
+  const pushDecoded = (value: string, sourceOffset: number) => {
+    for (let unitIndex = 0; unitIndex < value.length; unitIndex += 1) {
+      chars.push(value[unitIndex]!);
+      map.push(sourceOffset);
     }
-  );
+  };
+
+  while (index < text.length) {
+    const char = text[index]!;
+    if (char !== '\\') {
+      chars.push(char);
+      map.push(index);
+      index += 1;
+      continue;
+    }
+
+    const escapeStart = index;
+    let cursor = index + 1;
+    if (cursor >= text.length) break;
+    const next = text[cursor]!;
+    if (next === '\r' || next === '\n' || next === '\f') {
+      if (next === '\r' && text[cursor + 1] === '\n') cursor += 2;
+      else cursor += 1;
+      index = cursor;
+      continue;
+    }
+
+    let hex = '';
+    while (cursor < text.length && hex.length < 6 && /[0-9a-fA-F]/.test(text[cursor]!)) {
+      hex += text[cursor];
+      cursor += 1;
+    }
+    if (hex.length > 0) {
+      if (cursor < text.length && /[ \t\r\n\f]/.test(text[cursor]!)) {
+        if (text[cursor] === '\r' && text[cursor + 1] === '\n') cursor += 2;
+        else cursor += 1;
+      }
+      const code = Number.parseInt(hex, 16);
+      const decoded = code === 0 || code > 0x10ffff ? '\uFFFD' : String.fromCodePoint(code);
+      pushDecoded(decoded, escapeStart);
+      index = cursor;
+      continue;
+    }
+
+    pushDecoded(next, escapeStart);
+    index += 2;
+  }
+
+  return { decoded: chars.join(''), map };
+}
+
+export function decodeCssEscapes(text: string): string {
+  return decodeCssEscapesWithMap(text).decoded;
 }
 
 export function isForbiddenCssSelector(prelude: string): boolean {
@@ -175,17 +224,19 @@ function collectForbiddenTextFindings(
   end: number,
   findings: CssSanitizeFinding[]
 ): boolean {
-  const text = source.slice(start, end);
+  const { decoded, map } = decodeCssEscapesWithMap(source.slice(start, end));
   const before = findings.length;
+  const originalOffset = (decodedIndex: number | undefined): number =>
+    start + (map[decodedIndex ?? 0] ?? decodedIndex ?? 0);
 
   for (const { pattern, message } of FORBIDDEN_TEXT_PATTERNS) {
     pattern.lastIndex = 0;
     let match: RegExpExecArray | null;
-    while ((match = pattern.exec(text)) !== null) {
+    while ((match = pattern.exec(decoded)) !== null) {
       findings.push({
         code: 'sanitize_css_directive',
         message,
-        offset: start + (match.index ?? 0)
+        offset: originalOffset(match.index)
       });
       if (match[0].length === 0) pattern.lastIndex += 1;
     }
@@ -193,15 +244,26 @@ function collectForbiddenTextFindings(
 
   URL_PATTERN.lastIndex = 0;
   let urlMatch: RegExpExecArray | null;
-  while ((urlMatch = URL_PATTERN.exec(text)) !== null) {
+  while ((urlMatch = URL_PATTERN.exec(decoded)) !== null) {
     const value = (urlMatch[1] ?? urlMatch[2] ?? urlMatch[3] ?? '').trim();
     if (!isMediaPath(value)) {
       findings.push({
         code: 'sanitize_css_url',
         message: 'url() is limited to /media/<sha256> in card CSS',
-        offset: start + (urlMatch.index ?? 0)
+        offset: originalOffset(urlMatch.index)
       });
     }
+  }
+
+  RESOURCE_FUNCTION_PATTERN.lastIndex = 0;
+  let functionMatch: RegExpExecArray | null;
+  while ((functionMatch = RESOURCE_FUNCTION_PATTERN.exec(decoded)) !== null) {
+    const name = `${functionMatch[1] ?? ''}${functionMatch[2] ?? ''}`.toLowerCase();
+    findings.push({
+      code: 'sanitize_css_url',
+      message: `${name}() is removed from card CSS`,
+      offset: originalOffset(functionMatch.index)
+    });
   }
 
   return findings.length > before;

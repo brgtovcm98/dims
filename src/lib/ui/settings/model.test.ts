@@ -137,6 +137,32 @@ describe('settings validation (C 2·3절)', () => {
     expect(errors.leechThreshold).toContain('1 이상의 정수');
   });
 
+  it('rejects integers outside the safe integer range', () => {
+    const unsafe = '9007199254740992';
+    const errors = validateSettingsForm({
+      ...settingsFormFromRow(explicitRow()),
+      newPerDay: unsafe,
+      reviewsPerDay: unsafe,
+      maximumInterval: unsafe,
+      leechThreshold: unsafe
+    }).errors;
+    expect(errors.newPerDay).toBeDefined();
+    expect(errors.reviewsPerDay).toBeDefined();
+    expect(errors.maximumInterval).toBeDefined();
+    expect(errors.leechThreshold).toBeDefined();
+
+    const maxSafe = '9007199254740991';
+    expect(
+      validateSettingsForm({
+        ...settingsFormFromRow(explicitRow()),
+        newPerDay: maxSafe,
+        reviewsPerDay: maxSafe,
+        maximumInterval: maxSafe,
+        leechThreshold: maxSafe
+      }).errors
+    ).toEqual({});
+  });
+
   it('rejects empty learning and relearning steps', () => {
     const { errors } = validateSettingsForm({
       ...settingsFormFromRow(explicitRow()),

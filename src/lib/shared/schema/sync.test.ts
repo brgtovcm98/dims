@@ -34,6 +34,14 @@ describe('settingsPayloadSchema value rules (C 2절)', () => {
         leech_threshold: 10_000
       }).success
     ).toBe(true);
+    expect(
+      parseSettings({
+        new_per_day: Number.MAX_SAFE_INTEGER,
+        reviews_per_day: Number.MAX_SAFE_INTEGER,
+        maximum_interval: Number.MAX_SAFE_INTEGER,
+        leech_threshold: Number.MAX_SAFE_INTEGER
+      }).success
+    ).toBe(true);
   });
 
   it('rejects integers below the minimums and empty/whitespace steps', () => {
@@ -47,7 +55,11 @@ describe('settingsPayloadSchema value rules (C 2절)', () => {
       { learning_steps: '' },
       { learning_steps: '   ' },
       { relearning_steps: '' },
-      { relearning_steps: '  ' }
+      { relearning_steps: '  ' },
+      { new_per_day: Number.MAX_SAFE_INTEGER + 1 },
+      { reviews_per_day: Number.MAX_SAFE_INTEGER + 1 },
+      { maximum_interval: Number.MAX_SAFE_INTEGER + 1 },
+      { leech_threshold: Number.MAX_SAFE_INTEGER + 1 }
     ];
     for (const extra of invalid) {
       expect(parseSettings(extra).success, JSON.stringify(extra)).toBe(false);

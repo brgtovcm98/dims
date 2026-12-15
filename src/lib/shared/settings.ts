@@ -15,7 +15,7 @@ export const SETTINGS_INTEGER_MINIMUMS = {
 export type SettingsIntegerField = keyof typeof SETTINGS_INTEGER_MINIMUMS;
 
 export function isSettingsIntegerValid(field: SettingsIntegerField, value: number): boolean {
-  return Number.isInteger(value) && value >= SETTINGS_INTEGER_MINIMUMS[field];
+  return Number.isSafeInteger(value) && value >= SETTINGS_INTEGER_MINIMUMS[field];
 }
 
 /** C 2절: learning_steps / relearning_steps must not be empty. */

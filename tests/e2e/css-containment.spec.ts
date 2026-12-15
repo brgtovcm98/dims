@@ -136,3 +136,75 @@ for (const attack of CASES) {
       .toBe(reviewsBefore + 1);
   });
 }
+
+test('CSS URL sanitization blocks external resource requests', async ({ context }) => {
+  const css = [
+    '.escaped-url { background-image: u\\72l(https://evil.test/escaped-url.png); }',
+    '.image-set { background-image: image-set("https://evil.test/image-set.png" 1x); }',
+    '.webkit-image-set { background-image: -webkit-image-set("https://evil.test/webkit-image-set.png" 1x); }',
+    '.css-image { background-image: image("https://evil.test/css-image.png"); }',
+    '.cross-fade { background-image: cross-fade("https://evil.test/cross-fade.png" 50%, "https://evil.test/cross-fade2.png" 50%); }',
+    '@media (min-width: 1px) { .media-url { background: \\75rl("https://evil.test/media-url.png"); } }',
+    '.comment-split { background: u/**/rl(https://evil.test/comment-split.png); }',
+    '@font-face { font-family: Evil; src: u\\72l("https://evil.test/font.woff2"); }',
+    '@\\69mport "https://evil.test/imported.css";'
+  ].join('\n');
+  const attackClasses = [
+    'escaped-url',
+    'image-set',
+    'webkit-image-set',
+    'css-image',
+    'cross-fade',
+    'media-url',
+    'comment-split'
+  ];
+  const definition: NoteTypeDefinition = {
+    ...attackDefinition(css),
+    templates: [
+      {
+        id: 't1',
+        name: 'URL 공격 템플릿',
+        mode: 'html',
+        front_html: `<div class="evil-front">${attackClasses
+          .map((name) => `<div class="${name}">${name}</div>`)
+          .join('')}{{front}}</div>`,
+        back_html: '<div class="evil-back">{{back}}</div>'
+      }
+    ]
+  };
+  const custom = await seedCustomType({ name: unique('CSS URL type'), definition });
+  const deckName = unique('CSS URL deck');
+  const deckId = await seedDeck({ name: deckName });
+  await seedNote({
+    deckId,
+    notetype: custom.typeId,
+    versionId: custom.versionId,
+    definition,
+    fields: { front: 'URL 공격 카드', back: '뒷면' }
+  });
+
+  const externalRequests: string[] = [];
+  const onRequest = (request: { url(): string }) => {
+    if (request.url().includes('evil.test')) externalRequests.push(request.url());
+  };
+  context.on('request', onRequest);
+
+  try {
+    const page = await openWithSession(context);
+    await waitForHome(page);
+    await waitForDeck(page, deckName);
+    await page.getByRole('link', { name: deckName }).press('Enter');
+    await expect(page).toHaveURL(/\/study\//);
+    const host = page.locator('.card-host').first();
+    await expect(host).toHaveAttribute('data-card-mode', 'html');
+    await expect
+      .poll(async () =>
+        host.evaluate((element) => Boolean(element.shadowRoot?.querySelector('.card.front')))
+      )
+      .toBe(true);
+    await page.waitForTimeout(800);
+    expect(externalRequests).toEqual([]);
+  } finally {
+    context.off('request', onRequest);
+  }
+});
