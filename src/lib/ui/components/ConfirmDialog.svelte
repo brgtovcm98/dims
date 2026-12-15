@@ -9,6 +9,7 @@
     description,
     confirmLabel = '확인',
     cancelLabel = '취소',
+    showCancel = true,
     tone = 'primary',
     busy = false,
     confirmDisabled = false,
@@ -22,6 +23,7 @@
     description?: string;
     confirmLabel?: string;
     cancelLabel?: string;
+    showCancel?: boolean;
     tone?: 'primary' | 'danger';
     busy?: boolean;
     confirmDisabled?: boolean;
@@ -87,7 +89,9 @@
         <div class="content">{@render children()}</div>
       {/if}
       <div class="actions">
-        <Button variant="secondary" onclick={oncancel} disabled={busy}>{cancelLabel}</Button>
+        {#if showCancel}
+          <Button variant="secondary" onclick={oncancel} disabled={busy}>{cancelLabel}</Button>
+        {/if}
         <Button
           variant={tone === 'danger' ? 'danger' : 'primary'}
           onclick={() => void onconfirm()}

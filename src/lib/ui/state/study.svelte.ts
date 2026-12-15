@@ -49,6 +49,7 @@ export interface RemainingCounts {
 class StudyState {
   target = $state<StudyTarget | null>(null);
   targetName = $state('');
+  deckName = $state('');
   loading = $state(true);
   error = $state('');
   current = $state<StudyCardView | null>(null);
@@ -69,6 +70,7 @@ class StudyState {
 
   start(target: StudyTarget): void {
     this.target = target;
+    this.deckName = '';
     this.reviewStack = [];
     this.undoCount = 0;
     this.loading = true;
@@ -107,12 +109,14 @@ class StudyState {
       const now = Date.now();
       if (this.target.type === 'deck') {
         const deck = await db.deck.get(this.target.deckId);
+        this.deckName = deck?.name ?? '';
         this.targetName = deck
           ? deck.group_name
             ? `${deck.group_name} / ${deck.name}`
             : deck.name
           : '덱';
       } else {
+        this.deckName = '';
         this.targetName = this.target.name;
       }
       const queue = await buildQueueForTarget(db, {

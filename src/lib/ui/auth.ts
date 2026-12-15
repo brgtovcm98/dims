@@ -1,4 +1,6 @@
 /** Login/logout wire contract for P01 (E 4절). t3d owns the server route. */
+import type { LoginErrorDetails } from '../shared/schema/auth.js';
+
 export interface LoginAttempt {
   password: string;
   /** The device id stored from a previous session, if any (E 4절). */
@@ -9,9 +11,13 @@ export type LoginOutcome =
   | { ok: true; deviceId: string; redirectTo?: string }
   | {
       ok: false;
+      /** E 2절 error code (`unauthorized`, `invalid_input`, ...). */
+      code?: string;
       message: string;
+      /** Failures still allowed before the lock engages (E 4절). */
+      remainingAttempts?: number;
       /**
-       * Server-side lockout (E 4절): the fifth failure answers 401 with
+       * Server-side lockout (E 4절): a locked failure answers 401 with
        * `details.locked`, later attempts answer 429 with
        * `details.retry_after_ms`. Resolved to an absolute timestamp.
        */
@@ -29,7 +35,7 @@ export interface LoginTransport {
 interface LoginErrorEnvelope {
   code?: string;
   message?: string;
-  details?: { locked?: boolean; retry_after_ms?: number };
+  details?: LoginErrorDetails;
 }
 
 interface LoginResponseBody {
@@ -41,6 +47,10 @@ interface LoginResponseBody {
 const DEFAULT_MESSAGE = '로그인하지 못했습니다.';
 const LOCKED_MESSAGE = '로그인 시도가 너무 많습니다. 잠시 뒤 다시 시도하세요.';
 const OFFLINE_MESSAGE = '서버에 연결할 수 없습니다.';
+const VALIDATION_MESSAGE = '비밀번호를 입력하세요.';
+const INVALID_PASSWORD_MESSAGE = '비밀번호가 올바르지 않습니다.';
+const LOCK_NOTICE_PREFIX = '5회 연속 실패했습니다.';
+const LOCKED_PLACEHOLDER = '비밀번호 입력 잠김';
 
 export function createHttpLoginTransport(
   fetchImpl: typeof fetch = fetch,
@@ -71,12 +81,24 @@ export function createHttpLoginTransport(
         const details = body.error?.details;
         const retryAfterMs =
           typeof details?.retry_after_ms === 'number' ? details.retry_after_ms : undefined;
+        const remainingAttempts =
+          typeof details?.remaining_attempts === 'number' &&
+          Number.isInteger(details.remaining_attempts) &&
+          details.remaining_attempts >= 0
+            ? details.remaining_attempts
+            : undefined;
         const locked = details?.locked === true || response.status === 429;
+        const code =
+          typeof body.error?.code === 'string' && body.error.code.length > 0
+            ? body.error.code
+            : undefined;
 
         return {
           ok: false,
+          ...(code !== undefined ? { code } : {}),
           message:
             body.error?.message ?? (response.status === 429 ? LOCKED_MESSAGE : DEFAULT_MESSAGE),
+          ...(remainingAttempts !== undefined ? { remainingAttempts } : {}),
           ...(locked && retryAfterMs !== undefined
             ? { lockedUntil: Date.now() + retryAfterMs }
             : {}),
@@ -100,10 +122,72 @@ export function createHttpLoginTransport(
   };
 }
 
-export function loginErrorMessage(outcome: LoginOutcome): string {
-  if (outcome.ok) return '';
-  if (outcome.lockedUntil) {
-    return '로그인 5회 실패로 잠겼습니다. 15분 뒤 다시 시도하세요.';
+const lockTimeFormatter = new Intl.DateTimeFormat('ko-KR', {
+  hour: 'numeric',
+  minute: '2-digit'
+});
+
+/** Local clock time for the lock release notice (H P01). */
+export function formatLockTime(timestamp: number): string {
+  return lockTimeFormatter.format(new Date(timestamp));
+}
+
+export function lockNoticeMessage(lockedUntil: number): string {
+  return `${LOCK_NOTICE_PREFIX} ${formatLockTime(lockedUntil)} 이후 다시 시도할 수 있습니다.`;
+}
+
+export function lockCountdownLabel(lockedUntil: number, now: number): string {
+  const remaining = Math.max(0, lockedUntil - now);
+  const minutes = Math.max(1, Math.floor(remaining / 60_000));
+  return `${minutes}분 뒤 다시 시도`;
+}
+
+export interface LoginLockState {
+  locked: boolean;
+  inputDisabled: boolean;
+  buttonDisabled: boolean;
+  placeholder: string | undefined;
+  notice: string;
+  buttonLabel: string;
+}
+
+/** Locked input/button state resolved against an injected clock (H P01). */
+export function loginLockState(
+  lockedUntil: number | null | undefined,
+  now: number
+): LoginLockState {
+  if (lockedUntil === null || lockedUntil === undefined || now >= lockedUntil) {
+    return {
+      locked: false,
+      inputDisabled: false,
+      buttonDisabled: false,
+      placeholder: undefined,
+      notice: '',
+      buttonLabel: '로그인'
+    };
   }
-  return outcome.message;
+  return {
+    locked: true,
+    inputDisabled: true,
+    buttonDisabled: true,
+    placeholder: LOCKED_PLACEHOLDER,
+    notice: lockNoticeMessage(lockedUntil),
+    buttonLabel: lockCountdownLabel(lockedUntil, now)
+  };
+}
+
+export function loginErrorMessage(outcome: LoginOutcome, now: number = Date.now()): string {
+  if (outcome.ok) return '';
+  if (outcome.offline) return outcome.message;
+  if (outcome.lockedUntil !== undefined && outcome.lockedUntil > now) {
+    return lockNoticeMessage(outcome.lockedUntil);
+  }
+  if (outcome.code === 'invalid_input') return VALIDATION_MESSAGE;
+  if (outcome.code === 'unauthorized') {
+    if (outcome.remainingAttempts !== undefined) {
+      return `${INVALID_PASSWORD_MESSAGE} ${outcome.remainingAttempts}회 더 실패하면 15분 동안 로그인할 수 없습니다.`;
+    }
+    return INVALID_PASSWORD_MESSAGE;
+  }
+  return DEFAULT_MESSAGE;
 }

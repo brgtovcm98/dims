@@ -168,7 +168,10 @@
 
     {#if homeState.decks.length === 0}
       <div class="dims-card">
-        <EmptyState title="덱이 없습니다" description="첫 덱을 만들고 카드를 추가해 보세요.">
+        <EmptyState
+          title="아직 만든 덱이 없습니다"
+          description="새 덱을 만들어 학습을 시작하거나, 기존 CSV/TSV 파일로 노트를 한꺼번에 가져올 수 있습니다."
+        >
           {#snippet action()}
             <Button
               variant="primary"
@@ -179,7 +182,7 @@
             >
               덱 만들기
             </Button>
-            <a class="secondary-link" href={resolve('/(online)/import')}>임포트</a>
+            <a class="secondary-link" href={resolve('/(online)/import')}>CSV 임포트</a>
           {/snippet}
         </EmptyState>
       </div>
@@ -246,9 +249,11 @@
                     <details class="deck-menu">
                       <summary aria-label={`${deck.name} 덱 메뉴`}><Icon name="more" /></summary>
                       <div class="menu-pop">
-                        <button type="button" onclick={() => void openEditDeck(deck)}>수정</button>
+                        <button type="button" onclick={() => void openEditDeck(deck)}>
+                          덱 수정
+                        </button>
                         <button type="button" class="danger" onclick={() => void openDelete(deck)}>
-                          삭제
+                          덱 삭제
                         </button>
                       </div>
                     </details>
@@ -296,9 +301,9 @@
                   <details class="deck-menu">
                     <summary aria-label={`${deck.name} 덱 메뉴`}><Icon name="more" /></summary>
                     <div class="menu-pop">
-                      <button type="button" onclick={() => void openEditDeck(deck)}>수정</button>
+                      <button type="button" onclick={() => void openEditDeck(deck)}>덱 수정</button>
                       <button type="button" class="danger" onclick={() => void openDelete(deck)}>
-                        삭제
+                        덱 삭제
                       </button>
                     </div>
                   </details>
@@ -322,9 +327,9 @@
 
 <ConfirmDialog
   open={deleteTarget !== null}
-  title="덱 삭제"
+  title="덱을 삭제할까요?"
   description="덱과 포함된 노트·카드가 삭제됩니다. 삭제는 되돌릴 수 없습니다."
-  confirmLabel="삭제"
+  confirmLabel="덱 삭제"
   tone="danger"
   busy={deleting}
   onconfirm={confirmDelete}

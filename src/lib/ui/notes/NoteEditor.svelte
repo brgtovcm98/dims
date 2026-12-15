@@ -877,9 +877,9 @@
 
 <ConfirmDialog
   open={confirmOpen}
-  title="노트 삭제"
+  title="노트를 삭제할까요?"
   message="이 노트와 카드, 태그를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다."
-  confirmLabel="삭제"
+  confirmLabel="노트 삭제"
   danger
   onconfirm={deleteNote}
   oncancel={() => (confirmOpen = false)}
@@ -887,8 +887,10 @@
 
 <Dialog
   open={applyOpen}
-  title="새 버전 적용"
-  confirmLabel={applyPlan && applyPlan.missingRequired.length > 0 ? '새 버전으로 편집' : '적용'}
+  title="새 버전을 적용할까요?"
+  confirmLabel={applyPlan && applyPlan.missingRequired.length > 0
+    ? '새 버전으로 편집'
+    : '버전 적용'}
   busy={applyingVersion || saving}
   onconfirm={confirmApplyDialog}
   oncancel={() => {
