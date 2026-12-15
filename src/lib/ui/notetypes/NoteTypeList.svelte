@@ -55,7 +55,7 @@
       if (
         message.tables.some((table) => ['note_type', 'note_type_version', 'note'].includes(table))
       ) {
-        void load();
+        void load(false);
       }
     });
   });
@@ -64,8 +64,8 @@
     unsubscribe?.();
   });
 
-  async function load() {
-    loading = true;
+  async function load(showLoading = true) {
+    if (showLoading) loading = true;
     error = '';
     try {
       const [typeRows, versionRows, noteRows] = await Promise.all([
@@ -79,7 +79,7 @@
     } catch (cause) {
       error = cause instanceof Error ? cause.message : '노트 유형을 불러오지 못했습니다.';
     } finally {
-      loading = false;
+      if (showLoading) loading = false;
     }
   }
 
