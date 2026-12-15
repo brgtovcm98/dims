@@ -69,8 +69,8 @@ async function typeSelect(): Promise<HTMLSelectElement> {
   document.body.append(target);
   targets.push(target);
   instances.push(mount(NoteEditor, { target, props: { noteId: null } }));
-  await waitFor(() => target.querySelector<HTMLSelectElement>('select') !== null);
-  const select = target.querySelector<HTMLSelectElement>('select')!;
+  await waitFor(() => target.querySelector<HTMLSelectElement>('#note-type') !== null);
+  const select = target.querySelector<HTMLSelectElement>('#note-type')!;
   await waitFor(() => select.value !== '');
   return select;
 }

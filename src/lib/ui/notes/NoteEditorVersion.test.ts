@@ -174,11 +174,24 @@ describe('NoteEditor D11 version apply (P05)', () => {
     await waitFor(() => document.querySelector('.dialog') !== null);
     const dialog = document.querySelector('.dialog') as HTMLElement;
     const dialogText = (dialog.textContent ?? '').replace(/\s+/g, ' ');
+    expect(dialogText).toContain('이 노트에만 적용됩니다. 다른 노트는 변경되지 않습니다.');
+    const summary = [...dialog.querySelectorAll('.apply-stat')].map((stat) => ({
+      label: stat.querySelector('.apply-stat-label')?.textContent?.trim(),
+      value: stat.querySelector('.apply-stat-value')?.textContent?.trim()
+    }));
+    expect(summary).toEqual([
+      { label: '유지', value: '1장' },
+      { label: '생성', value: '1장' },
+      { label: '제외', value: '1장' }
+    ]);
+    expect(dialogText).toContain('기존 필드 값과 카드의 학습 기록이 유지됩니다.');
+    const details = dialog.querySelector<HTMLDetailsElement>('details.apply-details');
+    expect(details).not.toBeNull();
+    expect(details?.open).toBe(false);
     expect(dialogText).toContain('값 이전');
     expect(dialogText).toContain('apple');
     expect(dialogText).toContain('제외될 필드 값');
     expect(dialogText).toContain('legacy');
-    expect(dialogText).toContain('생성 1장 · 유지 1장 · 제외 1장');
 
     buttonByText(dialog, '버전 적용').click();
     await waitFor(async () => (await runtime.db.note.get('note-1'))?.version_id === 'v2');
@@ -213,7 +226,7 @@ describe('NoteEditor D11 version apply (P05)', () => {
     const target = mountEditor();
 
     await waitFor(() => target.textContent?.includes('새 버전 적용') ?? false);
-    const deckSelect = target.querySelectorAll<HTMLSelectElement>('select')[1]!;
+    const deckSelect = target.querySelector<HTMLSelectElement>('#note-deck')!;
     deckSelect.value = 'deck-2';
     deckSelect.dispatchEvent(new Event('change', { bubbles: true }));
     const tagInput = target.querySelector<HTMLInputElement>('input[placeholder^="태그 입력"]')!;
@@ -287,7 +300,7 @@ describe('NoteEditor D11 version apply (P05)', () => {
     await flush();
     await waitFor(() => !(target.textContent?.includes('카드가 0장') ?? false));
 
-    buttonByText(target, '저장').click();
+    buttonByText(target, '변경 사항 저장').click();
     await waitFor(() => document.querySelector('.dialog') !== null);
     dialog = document.querySelector('.dialog') as HTMLElement;
     expect((dialog.textContent ?? '').replace(/\s+/g, ' ')).toContain(

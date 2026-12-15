@@ -114,7 +114,7 @@ async function saveOfflineNote(
   await fillField(page, 'front', marker);
   await fillField(page, 'back', `${marker}-back`);
   await page.waitForTimeout(300);
-  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await page.getByRole('button', { name: /^(노트 저장|변경 사항 저장|저장)$/ }).click();
   await expect.poll(async () => localOutboxCount(page), { timeout: 10_000 }).toBe(expectedOutbox);
 }
 

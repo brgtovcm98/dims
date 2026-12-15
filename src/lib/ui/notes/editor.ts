@@ -101,6 +101,31 @@ export function insertText(
   };
 }
 
+export type MarkdownFormat = 'bold' | 'italic' | 'code';
+
+/**
+ * Wraps the selected Markdown text in the inline formatting markers from
+ * D 3절 (strong/em/code are on the safe tag list). An empty selection inserts
+ * the marker pair and puts the caret between the markers.
+ */
+export function wrapMarkdown(
+  value: string,
+  start: number,
+  end: number,
+  format: MarkdownFormat
+): { value: string; caret: number } {
+  const marker = format === 'bold' ? '**' : format === 'italic' ? '*' : '`';
+  const from = Math.max(0, Math.min(start, value.length));
+  const to = Math.max(from, Math.min(end, value.length));
+  const selected = value.slice(from, to);
+  if (selected.length === 0) {
+    const result = insertText(value, from, to, `${marker}${marker}`);
+    return { value: result.value, caret: from + marker.length };
+  }
+  const result = insertText(value, from, to, `${marker}${selected}${marker}`);
+  return { value: result.value, caret: to + marker.length * 2 };
+}
+
 export function nextClozeOrdinal(text: string): number {
   return scanCloze(text).tokens.reduce((max, token) => Math.max(max, token.number), 0) + 1;
 }
