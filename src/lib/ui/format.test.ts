@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatInterval, formatPercent, formatRelativeFuture, formatStudyTime } from './format.js';
+import {
+  formatInterval,
+  formatPercent,
+  formatRelativeFuture,
+  formatStudyTime,
+  formatStudyTimeDetailed
+} from './format.js';
 
 describe('format', () => {
   it('formats scheduler intervals', () => {
@@ -17,6 +23,10 @@ describe('format', () => {
     expect(formatStudyTime(5 * 60_000)).toBe('5분');
     expect(formatStudyTime(65 * 60_000)).toBe('1시간 5분');
     expect(formatStudyTime(120 * 60_000)).toBe('2시간');
+    expect(formatStudyTimeDetailed(0)).toBe('0초');
+    expect(formatStudyTimeDetailed(3 * 60_000 + 20_000)).toBe('3분 20초');
+    expect(formatStudyTimeDetailed(2 * 60_000)).toBe('2분');
+    expect(formatStudyTimeDetailed(65 * 60_000)).toBe('1시간 5분');
     expect(formatPercent(0.923)).toBe('92%');
     expect(formatPercent(null)).toBe('—');
   });
