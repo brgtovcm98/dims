@@ -106,8 +106,8 @@ describe('NoteEditor delete (P05)', () => {
       })
     );
 
-    await waitFor(() => buttonByTextOrNull(target, '삭제') !== null);
-    const deleteButton = buttonByText(target, '삭제');
+    await waitFor(() => buttonByTextOrNull(target, '노트 삭제') !== null);
+    const deleteButton = buttonByText(target, '노트 삭제');
     expect(deleteButton.disabled).toBe(false);
 
     deleteButton.click();

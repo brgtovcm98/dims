@@ -1,0 +1,73 @@
+import { expect, test } from '@playwright/test';
+import type { NoteRow } from '../../src/lib/client/db/tables.js';
+import {
+  expectNoHorizontalOverflow,
+  fillField,
+  localRows,
+  openWithSession,
+  saveNote,
+  seedDeck,
+  unique
+} from './helpers';
+
+test('C7 new note live preview updates and saves from the header', async ({
+  context
+}, testInfo) => {
+  const deckName = unique('C7 Deck');
+  const deckId = await seedDeck({ name: deckName });
+  const front = unique('C7 front');
+  const back = unique('C7 back');
+  const isPhone = testInfo.project.name.includes('phone');
+  const page = await openWithSession(context, { path: '/notes/new' });
+  await expect(page.getByRole('heading', { name: '노트 추가', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+  await page.getByLabel('노트 유형').selectOption('basic');
+  await page.getByLabel('덱').selectOption(deckId);
+  await fillField(page, 'front', `${front} **bold**`);
+  await fillField(page, 'back', back);
+
+  if (isPhone) {
+    await page.getByRole('tab', { name: '미리보기', exact: true }).click();
+  }
+  const preview = page.getByRole('region', { name: '카드 미리보기' });
+  await expect(preview).toContainText(front, { timeout: 10_000 });
+  await expect(preview).toContainText('앞면 → 뒷면');
+  await expect(preview).toContainText('1장');
+  if (isPhone) {
+    await page.getByRole('tab', { name: '편집', exact: true }).click();
+  }
+
+  await saveNote(page);
+  await expect(page.locator('#field-front')).toHaveValue('');
+  const rows = await localRows<NoteRow>(page, 'note');
+  const saved = rows.find((row) => row.fields.front?.includes(front));
+  expect(saved).toBeTruthy();
+  expect(saved?.fields.back).toBe(back);
+  expect(saved?.deck_id).toBe(deckId);
+  await expectNoHorizontalOverflow(page);
+});
+
+test('C7 phone edit/preview tabs keep entered values', async ({ context }, testInfo) => {
+  const page = await openWithSession(context, { path: '/notes/new' });
+  await expect(page.getByRole('heading', { name: '노트 추가', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+  const value = unique('C7 tab value');
+  await fillField(page, 'front', value);
+  const tablist = page.getByRole('tablist', { name: '편집/미리보기 전환' });
+
+  if (testInfo.project.name.includes('phone')) {
+    await expect(tablist).toBeVisible();
+    await page.getByRole('tab', { name: '미리보기', exact: true }).click();
+    await expect(page.getByRole('region', { name: '카드 미리보기' })).toBeVisible();
+    await expect(page.locator('#field-front')).toBeHidden();
+    await page.getByRole('tab', { name: '편집', exact: true }).click();
+    await expect(page.locator('#field-front')).toHaveValue(value);
+  } else {
+    await expect(tablist).toBeHidden();
+    await expect(page.locator('#field-front')).toHaveValue(value);
+    await expect(page.getByRole('region', { name: '카드 미리보기' })).toBeVisible();
+  }
+  await expectNoHorizontalOverflow(page);
+});

@@ -25,6 +25,11 @@
     | 'eyeOff'
     | 'panel'
     | 'cloud-check'
+    | 'tag'
+    | 'image'
+    | 'audio'
+    | 'chevronLeft'
+    | 'chevronRight'
     | 'folder'
     | 'chevronRight'
     | 'layers'
@@ -62,6 +67,11 @@
     panel: 'M4 5h16v14H4zM9 5v14',
     'cloud-check':
       'M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 9.1 4.5 4.5 0 0 1 17.5 18H7ZM9.5 13.5l2 2 3.5-4',
+    tag: 'M3 12V4h8l10 10-8 8L3 12ZM7.5 8.5h.01',
+    image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
+    audio: 'M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4',
+    chevronLeft: 'm15 6-6 6 6 6',
+    chevronRight: 'm9 6 6 6-6 6',
     folder: 'M3 6h6l2 2h10v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6z',
     chevronRight: 'm9 6 6 6-6 6',
     layers: 'm12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5',

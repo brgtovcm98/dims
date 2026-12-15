@@ -35,19 +35,22 @@
     normalizeFieldValues,
     parseTagInput,
     tagSuggestions,
-    wrapCloze
+    wrapCloze,
+    wrapMarkdown,
+    type MarkdownFormat
   } from './editor.js';
   import {
     cardStateLabel,
     deckLabel,
     defaultNoteTypeId,
     findDuplicateNote,
-    formatDue,
-    statusLabel
+    formatDue
   } from './model.js';
   import { attachEditorFile } from './media.js';
   import { getNoteScreenStore } from './store.js';
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
+  import AlertBanner from '../components/AlertBanner.svelte';
+  import Icon from '../components/Icon.svelte';
   import CardView from '../components/CardView.svelte';
   import Dialog from '../components/ConfirmDialog.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
@@ -69,6 +72,7 @@
   interface PreviewCard {
     key: string;
     label: string;
+    direction: string;
     front: string;
     back: string;
     mode: RenderMode;
@@ -109,8 +113,13 @@
   let activePreview = $state(0);
   let mediaPreview = $state<Record<string, string>>({});
   let confirmOpen = $state(false);
+  let leaveOpen = $state(false);
+  let mobileTab = $state<'edit' | 'preview'>('edit');
+  let activeFieldId = $state('');
+  let attachTargetFieldId = $state('');
+  let mediaInput = $state<HTMLInputElement>();
 
-  let textareas: Record<string, HTMLTextAreaElement | undefined> = {};
+  let textareas = $state<Record<string, HTMLTextAreaElement | undefined>>({});
   let fieldMediaUrls: string[] = [];
   let previewTimer: ReturnType<typeof setTimeout> | undefined;
   let previewSeq = 0;
@@ -120,6 +129,7 @@
   let applyPlan = $state<VersionApplyPlan | null>(null);
   let applyTargetVersionId = $state('');
   let applyTargetDefinition = $state<NoteTypeDefinition | null>(null);
+  let applyFromDefinition = $state<NoteTypeDefinition | null>(null);
   let applyingVersion = $state(false);
 
   let suggestions = $derived(tagSuggestions(allTags, tagInput));
@@ -136,6 +146,36 @@
       !isBuiltinNoteTypeId(selectedTypeId)
     )
   );
+  let saveLabel = $derived(noteId ? '변경 사항 저장' : '노트 저장');
+  let isCustomType = $derived(!isBuiltinNoteTypeId(selectedTypeId));
+  let applySummary = $derived.by(() => {
+    const plan = applyPlan;
+    if (!plan) return [];
+    return [
+      { key: 'keep', label: '유지', count: plan.cards.keep.length },
+      { key: 'create', label: '생성', count: plan.cards.create.length + plan.cards.revive.length },
+      { key: 'drop', label: '제외', count: plan.cards.drop.length }
+    ];
+  });
+  let applyChangeLine = $derived.by(() => {
+    const plan = applyPlan;
+    const from = applyFromDefinition;
+    const to = applyTargetDefinition ?? definition;
+    if (!plan || !from || !to) return '';
+    const fromIds = new Set(from.fields.map((field) => field.id));
+    const added = to.fields.filter((field) => !fromIds.has(field.id));
+    const parts: string[] = [];
+    if (added.length > 0) {
+      parts.push(`필드 ${added.map((field) => `‘${field.name}’`).join(', ')}가 추가됩니다.`);
+    }
+    if (plan.droppedFields.length > 0) {
+      parts.push(
+        `필드 ${plan.droppedFields.map((field) => `‘${field.name}’`).join(', ')} 값이 제외됩니다.`
+      );
+    }
+    if (parts.length === 0) parts.push('카드 구성과 필드 설정이 새 버전으로 바뀝니다.');
+    return parts.join(' ');
+  });
 
   onMount(() => {
     void loadAll();
@@ -191,6 +231,7 @@
         fields = definition ? emptyFields(definition) : {};
       }
 
+      activeFieldId = firstMarkdownFieldId();
       await refreshPreview();
       await refreshFieldMedia();
     } catch (cause) {
@@ -198,6 +239,23 @@
     } finally {
       loading = false;
     }
+  }
+
+  function firstMarkdownFieldId(): string {
+    const def = definition;
+    if (!def) return '';
+    return (
+      def.fields.find((field) => fieldKind(def, field.id) === 'markdown')?.id ??
+      def.fields[0]?.id ??
+      ''
+    );
+  }
+
+  function activeMarkdownFieldId(): string {
+    const def = definition;
+    if (!def) return '';
+    if (activeFieldId && fieldKind(def, activeFieldId) === 'markdown') return activeFieldId;
+    return def.fields.find((field) => fieldKind(def, field.id) === 'markdown')?.id ?? '';
   }
 
   async function loadVersion(versionId: string) {
@@ -221,6 +279,7 @@
     loadedVersionId = '';
     if (type) await loadVersion(type.current_version_id);
     fields = definition ? emptyFields(definition) : {};
+    activeFieldId = firstMarkdownFieldId();
     dirty = false;
     await refreshPreview();
     await refreshFieldMedia();
@@ -266,7 +325,36 @@
     });
   }
 
-  async function attachFile(fieldId: string, event: Event) {
+  function insertMarkdownFormat(format: MarkdownFormat) {
+    const fieldId = activeMarkdownFieldId();
+    if (!fieldId) return;
+    const current = fields[fieldId] ?? '';
+    const element = textareas[fieldId];
+    const start = element?.selectionStart ?? current.length;
+    const end = element?.selectionEnd ?? current.length;
+    const result = wrapMarkdown(current, start, end, format);
+    setField(fieldId, result.value);
+    void tick().then(() => {
+      element?.focus();
+      element?.setSelectionRange(result.caret, result.caret);
+    });
+  }
+
+  function openMediaPicker(kind?: 'image' | 'audio', fieldId?: string) {
+    const def = definition;
+    if (!def) return;
+    if (fieldId) {
+      attachTargetFieldId = fieldId;
+    } else if (kind) {
+      const mediaField = def.fields.find((field) => fieldKind(def, field.id) === kind);
+      attachTargetFieldId = mediaField?.id ?? activeMarkdownFieldId();
+    } else {
+      attachTargetFieldId = '';
+    }
+    mediaInput?.click();
+  }
+
+  async function onMediaFile(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
@@ -274,6 +362,15 @@
     error = '';
     try {
       const attached = await attachEditorFile(store, file);
+      let fieldId = attachTargetFieldId;
+      const def = definition;
+      if (!fieldId && def) {
+        fieldId =
+          def.fields.find((field) => fieldKind(def, field.id) === attached.kind)?.id ??
+          activeMarkdownFieldId();
+      }
+      attachTargetFieldId = '';
+      if (!fieldId) return;
       insertInto(fieldId, mediaReference(attached.kind, attached.sha256));
       notice = '미디어를 첨부했습니다. 동기화할 때 업로드됩니다.';
       await refreshFieldMedia();
@@ -349,6 +446,24 @@
     return `카드 ${input.cardOrd + 1}`;
   }
 
+  function cardDirection(input: { cardOrd: number; templateId: string | null }): string {
+    if (selectedTypeId === 'reversed') {
+      return input.cardOrd === 1 ? '뒷면 → 앞면' : '앞면 → 뒷면';
+    }
+    if (selectedTypeId === 'cloze') return `빈칸 c${input.cardOrd}`;
+    if (selectedTypeId === 'basic' || selectedTypeId === 'type') return '앞면 → 뒷면';
+    if (definition && input.templateId) {
+      const template = definition.templates.find((row) => row.id === input.templateId);
+      return template?.name ?? input.templateId;
+    }
+    return `카드 ${input.cardOrd + 1}`;
+  }
+
+  function stepPreview(delta: number) {
+    if (previewCards.length === 0) return;
+    activePreview = (activePreview + delta + previewCards.length) % previewCards.length;
+  }
+
   async function refreshPreview() {
     const seq = ++previewSeq;
     if (!definition || !loadedVersionId) {
@@ -407,6 +522,7 @@
       next.push({
         key: card.id,
         label: cardLabel(card),
+        direction: cardDirection(card),
         front: rendered.front,
         back: rendered.back,
         mode: rendered.mode,
@@ -440,6 +556,7 @@
       });
       applyTargetVersionId = currentVersion;
       applyTargetDefinition = targetDefinition;
+      applyFromDefinition = definition;
       applyPlan = plan;
       applyOpen = true;
     } catch (cause) {
@@ -542,6 +659,7 @@
         }
         applyTargetVersionId = loadedVersionId;
         applyTargetDefinition = definition;
+        applyFromDefinition = definition;
         applyPlan = plan;
         applyOpen = true;
       } catch (cause) {
@@ -620,258 +738,472 @@
     if (onClose) onClose();
     else void goto(resolve('/(local)/notes'));
   }
+
+  function requestClose() {
+    if (dirty) {
+      leaveOpen = true;
+      return;
+    }
+    close();
+  }
+
+  function confirmLeave() {
+    leaveOpen = false;
+    close();
+  }
 </script>
 
-<section class="editor" class:panel={mode === 'panel'}>
-  <header>
-    <div class="title-row">
-      <h1>{noteId ? '노트 편집' : '노트 추가'}</h1>
-      {#if dirty}
-        <span class="dirty">저장되지 않은 변경</span>
-      {/if}
-      {#if mode === 'panel'}
-        <button type="button" class="ghost" onclick={close} aria-label="편집 닫기">닫기</button>
-      {:else}
-        <a class="ghost" href={resolve('/(local)/notes')}>목록으로</a>
-      {/if}
+<section
+  class="editor"
+  class:panel={mode === 'panel'}
+  class:mobile-preview={mobileTab === 'preview'}
+>
+  <header class="editor-header">
+    <div class="title-group">
+      <div class="title-row">
+        <h1>{noteId ? '노트 편집' : '노트 추가'}</h1>
+        {#if dirty}
+          <span class="dirty">저장되지 않은 변경</span>
+        {/if}
+      </div>
     </div>
-    {#if original}
-      <p class="meta">
-        상태 {statusLabel(original.status)} · 버전 {original.version_id}
-      </p>
-    {/if}
+    <div class="header-actions desktop-actions">
+      {#if mode === 'panel'}
+        <button type="button" class="btn secondary" aria-label="편집 닫기" onclick={requestClose}>
+          닫기
+        </button>
+      {:else}
+        <button type="button" class="btn secondary" onclick={requestClose}>취소</button>
+      {/if}
+      <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
+        {#if saving}
+          <span class="spinner" aria-hidden="true"></span>
+        {:else}
+          <Icon name="check" />
+        {/if}
+        {saving ? '저장 중…' : saveLabel}
+      </button>
+    </div>
+    <div class="header-actions mobile-actions">
+      <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
+        {saving ? '저장 중…' : '저장'}
+      </button>
+    </div>
   </header>
 
   {#if loading}
     <p class="empty">불러오는 중…</p>
   {:else if error && !definition}
-    <p class="error" role="alert">{error}</p>
+    <AlertBanner tone="alert">{error}</AlertBanner>
   {:else}
-    <div class="form-grid">
-      <label>
-        <span>노트 유형</span>
-        <select value={selectedTypeId} onchange={onTypeChange} disabled={Boolean(noteId)}>
-          {#each types.filter((type) => type.archived_at === null || type.id === selectedTypeId) as type (type.id)}
-            <option value={type.id}>{type.name}</option>
-          {/each}
-        </select>
-      </label>
-
-      <label>
-        <span>덱</span>
-        <select bind:value={deckId}>
-          {#each decks as deck (deck.id)}
-            <option value={deck.id}>{deckLabel(deck)}</option>
-          {/each}
-        </select>
-      </label>
+    <div class="mobile-tabs" role="tablist" aria-label="편집/미리보기 전환">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={mobileTab === 'edit'}
+        class:active={mobileTab === 'edit'}
+        onclick={() => (mobileTab = 'edit')}
+      >
+        편집
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={mobileTab === 'preview'}
+        class:active={mobileTab === 'preview'}
+        onclick={() => (mobileTab = 'preview')}
+      >
+        미리보기
+      </button>
     </div>
 
-    <p class="link-line">
-      <a href={resolve('/(local)/note-types')}>노트 유형 관리</a>
-      {#if showApplyButton}
-        <span> · 새 버전이 있습니다.</span>
-        <button type="button" class="tool" onclick={startVersionApply} disabled={saving}>
-          새 버전 적용
-        </button>
-      {:else if currentVersion && currentVersion !== loadedVersionId && !original}
-        <span> · 현재 버전 {currentVersion}</span>
-      {/if}
-    </p>
-
-    {#if definition}
-      <div class="fields">
-        {#each definition.fields as field (field.id)}
-          {@const kind = fieldKind(definition, field.id)}
-          <div class="field">
-            <label for={`field-${field.id}`}>
-              <span>{field.name}</span>
-              {#if isRequiredField(selectedTypeId, field)}<span class="required">필수</span>{/if}
-              <span class="kind">
-                {kind === 'markdown' ? 'Markdown' : kind === 'image' ? '이미지' : '오디오'}
-              </span>
+    <div class="editor-body">
+      <div class="editor-pane">
+        <div class="form-grid">
+          <div class="field-select deck-field">
+            <label for="note-deck">
+              <span class="label-desktop">덱</span>
+              <span class="label-mobile">대상 덱</span>
             </label>
-            <textarea
-              id={`field-${field.id}`}
-              bind:this={textareas[field.id]}
-              value={fields[field.id] ?? ''}
-              rows={kind === 'markdown' ? 4 : 2}
-              oninput={(event) => setField(field.id, event.currentTarget.value)}></textarea>
+            <select id="note-deck" bind:value={deckId} onchange={() => (dirty = true)}>
+              {#each decks as deck (deck.id)}
+                <option value={deck.id}>{deckLabel(deck)}</option>
+              {/each}
+            </select>
+          </div>
 
-            <div class="field-tools">
-              {#if selectedTypeId === 'cloze'}
-                <button type="button" class="tool" onclick={() => insertCloze(field.id)}>
-                  빈칸 삽입
-                </button>
-              {/if}
-              {#if kind === 'image' || kind === 'audio'}
-                <label class="tool file">
-                  {kind === 'image' ? '이미지 첨부' : '오디오 첨부'}
-                  <input
-                    type="file"
-                    accept={MEDIA_ACCEPT}
-                    onchange={(event) => attachFile(field.id, event)}
-                  />
-                </label>
-                {#if mediaPreview[field.id]}
-                  {#if kind === 'image'}
-                    <img
-                      class="media-preview"
-                      src={mediaPreview[field.id]}
-                      alt={`${field.name} 미리보기`}
-                    />
-                  {:else}
-                    <audio class="media-preview" controls src={mediaPreview[field.id]}></audio>
-                  {/if}
-                {/if}
+          <div class="field-select type-field">
+            <div class="label-row">
+              <label for="note-type">노트 유형</label>
+              <a class="type-manage" href={resolve('/(local)/note-types')}>노트 유형 관리</a>
+            </div>
+            <div class="type-select-wrap">
+              <select
+                id="note-type"
+                value={selectedTypeId}
+                onchange={onTypeChange}
+                disabled={Boolean(noteId)}
+              >
+                {#each types.filter((type) => type.archived_at === null || type.id === selectedTypeId) as type (type.id)}
+                  <option value={type.id}>{type.name}</option>
+                {/each}
+              </select>
+              {#if noteId}
+                <span class="lock-icon" aria-hidden="true"><Icon name="lock" /></span>
               {/if}
             </div>
           </div>
-        {/each}
-      </div>
-
-      <div class="tags">
-        <span class="tags-label">태그</span>
-        <div class="chips">
-          {#each tags as tag (tag)}
-            <span class="chip">
-              {tag}
-              <button type="button" onclick={() => removeTag(tag)} aria-label={`${tag} 제거`}>
-                ×
-              </button>
-            </span>
-          {/each}
         </div>
-        <input
-          bind:value={tagInput}
-          onkeydown={onTagKeydown}
-          placeholder="태그 입력 후 Enter (예: 영어::구동사)"
-          list="tag-suggestions"
-        />
-        <datalist id="tag-suggestions">
-          {#each suggestions as tag (tag)}
-            <option value={tag}></option>
-          {/each}
-        </datalist>
-      </div>
 
-      {#if missing.length > 0}
-        <p class="warning" role="status">
-          필수 값이 비어 있습니다:
-          {missing
-            .map((id) => definition?.fields.find((field) => field.id === id)?.name ?? id)
-            .join(', ')}
-        </p>
-      {/if}
-      {#if nested.length > 0}
-        <p class="warning" role="status">
-          중첩 클로즈가 있습니다({nested.length}개 필드). 저장은 가능하지만 렌더링이 의도와 다를 수
-          있습니다.
-        </p>
-      {/if}
-      {#if noCards}
-        <p class="error" role="alert">카드가 0장이라 저장할 수 없습니다. 필수 값을 채우세요.</p>
-      {/if}
-      {#if duplicate}
-        <p class="warning" role="status">
-          같은 유형에 정렬 값이 같은 노트가 있습니다. 중복일 수 있습니다(저장 가능).
-        </p>
-      {/if}
-      {#if error && definition}
-        <p class="error" role="alert">{error}</p>
-      {/if}
-      {#if notice}
-        <p class="notice" role="status">{notice}</p>
-      {/if}
-
-      <div class="actions">
-        <button type="button" class="primary" onclick={save} disabled={saving}>
-          {saving ? '저장 중…' : '저장'}
-        </button>
-        {#if original}
-          <button
-            type="button"
-            class="danger"
-            onclick={() => (confirmOpen = true)}
-            disabled={saving || !deleteReady}
-            title={deleteReady ? undefined : '삭제 동작 연결 대기 중'}
-          >
-            삭제
-          </button>
-        {/if}
-      </div>
-
-      {#if original && cards.length > 0}
-        <section class="cards" aria-label="카드 상태">
-          <h2>카드 상태</h2>
-          <ul>
-            {#each cards as card (card.id)}
-              <li>
-                <span class="card-name">
-                  {cardLabel({ cardOrd: card.card_ord, templateId: card.template_id })}
-                </span>
-                <span>{cardStateLabel(card.state)}</span>
-                <span>{formatDue(card.due_at, Date.now(), settings?.timezone ?? 'UTC')}</span>
-                {#if card.suspended === 1}<span class="chip">보류</span>{/if}
-                {#if card.lapses >= (settings?.leech_threshold ?? 8)}<span class="chip">
-                    거머리
-                  </span>{/if}
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
-
-      <section class="preview" aria-label="카드 미리보기">
-        <div class="preview-head">
-          <h2>미리보기</h2>
-          <span>{previewCards.length}장</span>
-        </div>
-        {#if previewCards.length === 0}
-          <p class="empty">생성될 카드가 없습니다.</p>
-        {:else}
-          <div class="preview-tabs" role="tablist">
-            {#each previewCards as card, index (card.key)}
+        {#if definition}
+          <div class="field-box">
+            <div class="format-toolbar" role="toolbar" aria-label="서식과 첨부">
               <button
                 type="button"
-                role="tab"
-                aria-selected={activePreview === index}
-                class:active={activePreview === index}
-                onclick={() => (activePreview = index)}
+                class="tb-btn bold"
+                aria-label="굵게"
+                title="굵게 (**텍스트**)"
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => insertMarkdownFormat('bold')}
               >
-                {card.label}
+                B
               </button>
-            {/each}
-          </div>
-          <div class="faces">
-            <div>
-              <h3>앞면</h3>
-              {#key previewCards[activePreview]?.mode}
-                <CardView
-                  html={previewCards[activePreview]?.front ?? ''}
-                  mode={previewCards[activePreview]?.mode ?? 'blocks'}
-                  face="front"
-                  css={previewCards[activePreview]?.css ?? ''}
-                  db={store.db}
-                />
-              {/key}
+              <button
+                type="button"
+                class="tb-btn italic"
+                aria-label="기울임"
+                title="기울임 (*텍스트*)"
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => insertMarkdownFormat('italic')}
+              >
+                I
+              </button>
+              <button
+                type="button"
+                class="tb-btn code"
+                aria-label="코드"
+                title="코드 (`텍스트`)"
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => insertMarkdownFormat('code')}
+              >
+                &lt;/&gt;
+              </button>
+              <span class="tb-divider" aria-hidden="true"></span>
+              <button type="button" class="tb-btn labeled" onclick={() => openMediaPicker('image')}>
+                <Icon name="image" />
+                <span>이미지</span>
+              </button>
+              <button type="button" class="tb-btn labeled" onclick={() => openMediaPicker('audio')}>
+                <Icon name="audio" />
+                <span>오디오</span>
+              </button>
+              {#if selectedTypeId === 'cloze'}
+                <button
+                  type="button"
+                  class="cloze-btn"
+                  onmousedown={(event) => event.preventDefault()}
+                  onclick={() => insertCloze(activeMarkdownFieldId())}
+                >
+                  <span aria-hidden="true">[…]</span> 클로즈
+                </button>
+              {/if}
+              <span class="tb-kind">Markdown</span>
             </div>
-            <div>
-              <h3>뒷면</h3>
-              {#key previewCards[activePreview]?.mode}
-                <CardView
-                  html={previewCards[activePreview]?.back ?? ''}
-                  mode={previewCards[activePreview]?.mode ?? 'blocks'}
-                  face="back"
-                  css={previewCards[activePreview]?.css ?? ''}
-                  db={store.db}
-                />
-              {/key}
+
+            <div class="fields">
+              {#each definition.fields as field (field.id)}
+                {@const kind = fieldKind(definition, field.id)}
+                {@const required = isRequiredField(selectedTypeId, field)}
+                {@const compact = isCustomType}
+                {#if kind === 'image' || kind === 'audio'}
+                  <div class="field media-field" class:compact class:block={!compact}>
+                    <label class="field-label" for={`field-${field.id}`}>
+                      <span>{field.name}</span>
+                      {#if required}<span class="required-mark" aria-label="필수">*</span>{/if}
+                      {#if !required}<span class="optional">선택</span>{/if}
+                    </label>
+                    <div class="media-cell">
+                      <input
+                        id={`field-${field.id}`}
+                        class="media-value"
+                        value={fields[field.id] ?? ''}
+                        readonly
+                        tabindex="-1"
+                      />
+                      <button
+                        type="button"
+                        class="attach-button"
+                        onclick={() => openMediaPicker(kind, field.id)}
+                      >
+                        <Icon name={kind === 'image' ? 'image' : 'audio'} />
+                        {kind === 'image' ? '이미지 첨부' : '오디오 첨부'}
+                      </button>
+                      {#if mediaPreview[field.id]}
+                        {#if kind === 'image'}
+                          <img
+                            class="media-preview"
+                            src={mediaPreview[field.id]}
+                            alt={`${field.name} 미리보기`}
+                          />
+                        {:else}
+                          <audio class="media-preview" controls src={mediaPreview[field.id]}
+                          ></audio>
+                        {/if}
+                      {/if}
+                    </div>
+                  </div>
+                {:else}
+                  <div class="field" class:compact class:block={!compact}>
+                    <label class="field-label" for={`field-${field.id}`}>
+                      <span>{field.name}</span>
+                      {#if required}<span class="required-mark" aria-label="필수">*</span>{/if}
+                      {#if !required && !compact}<span class="optional">선택</span>{/if}
+                    </label>
+                    <textarea
+                      id={`field-${field.id}`}
+                      bind:this={textareas[field.id]}
+                      value={fields[field.id] ?? ''}
+                      rows={compact ? 1 : field.id === 'memo' ? 2 : 3}
+                      onfocus={() => (activeFieldId = field.id)}
+                      oninput={(event) => setField(field.id, event.currentTarget.value)}></textarea>
+                  </div>
+                {/if}
+              {/each}
+            </div>
+
+            <input
+              bind:this={mediaInput}
+              class="media-file-input"
+              type="file"
+              accept={MEDIA_ACCEPT}
+              tabindex="-1"
+              aria-label="미디어 파일 선택"
+              onchange={onMediaFile}
+            />
+          </div>
+
+          <div class="tags">
+            <label class="tags-label" for="note-tags">태그</label>
+            <div class="tag-box">
+              <span class="tag-icon" aria-hidden="true"><Icon name="tag" /></span>
+              {#if tags.length > 0}
+                <div class="chips">
+                  {#each tags as tag (tag)}
+                    <span class="chip">
+                      {tag}
+                      <button
+                        type="button"
+                        onclick={() => removeTag(tag)}
+                        aria-label={`${tag} 제거`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              <input
+                id="note-tags"
+                bind:value={tagInput}
+                onkeydown={onTagKeydown}
+                placeholder="태그 입력 후 Enter (예: 영어::구동사)"
+                list="tag-suggestions"
+              />
+              <datalist id="tag-suggestions">
+                {#each suggestions as tag (tag)}
+                  <option value={tag}></option>
+                {/each}
+              </datalist>
+            </div>
+          </div>
+
+          <div class="mobile-tools">
+            <button type="button" class="mobile-media-button" onclick={() => openMediaPicker()}>
+              미디어 첨부
+            </button>
+          </div>
+
+          {#if !original}
+            <p class="persist-note">저장 후에도 덱, 노트 유형, 태그는 유지됩니다.</p>
+          {/if}
+
+          {#if missing.length > 0 || nested.length > 0 || noCards || duplicate || (error && definition) || notice}
+            <div class="messages">
+              {#if missing.length > 0}
+                <AlertBanner tone="warning">
+                  필수 값이 비어 있습니다:
+                  {missing
+                    .map((id) => definition?.fields.find((field) => field.id === id)?.name ?? id)
+                    .join(', ')}
+                </AlertBanner>
+              {/if}
+              {#if nested.length > 0}
+                <AlertBanner tone="warning">
+                  중첩 클로즈가 있습니다({nested.length}개 필드). 저장은 가능하지만 렌더링이 의도와
+                  다를 수 있습니다.
+                </AlertBanner>
+              {/if}
+              {#if noCards}
+                <AlertBanner tone="alert">
+                  카드가 0장이라 저장할 수 없습니다. 필수 값을 채우세요.
+                </AlertBanner>
+              {/if}
+              {#if duplicate}
+                <AlertBanner tone="warning">
+                  같은 유형에 정렬 값이 같은 노트가 있습니다. 중복일 수 있습니다(저장 가능).
+                </AlertBanner>
+              {/if}
+              {#if error && definition}
+                <AlertBanner tone="alert">{error}</AlertBanner>
+              {/if}
+              {#if notice}
+                <AlertBanner tone="success">{notice}</AlertBanner>
+              {/if}
+            </div>
+          {/if}
+
+          <div class="left-footer">
+            {#if original}
+              <button
+                type="button"
+                class="delete-link"
+                onclick={() => (confirmOpen = true)}
+                disabled={saving || !deleteReady}
+                title={deleteReady ? undefined : '삭제 동작 연결 대기 중'}
+              >
+                <Icon name="trash" /> 노트 삭제
+              </button>
+            {/if}
+            <div class="version-slot">
+              {#if showApplyButton}
+                <span class="version-notice">새 버전이 있습니다.</span>
+                <button
+                  type="button"
+                  class="btn secondary apply-btn"
+                  onclick={startVersionApply}
+                  disabled={saving}
+                >
+                  새 버전 적용
+                </button>
+              {:else if currentVersion && currentVersion !== loadedVersionId && !original}
+                <span class="version-notice">현재 버전 {currentVersion}</span>
+              {/if}
             </div>
           </div>
         {/if}
-      </section>
-    {/if}
+      </div>
+
+      {#if definition}
+        <section class="preview-pane" aria-label="카드 미리보기">
+          <div class="preview-panel">
+            <div class="panel-head">
+              <span class="panel-title"><Icon name="eye" /> 카드 미리보기</span>
+              <div class="preview-nav">
+                <button
+                  type="button"
+                  aria-label="이전 카드"
+                  onclick={() => stepPreview(-1)}
+                  disabled={previewCards.length <= 1}
+                >
+                  <Icon name="chevronLeft" />
+                </button>
+                <span>{previewCards.length ? activePreview + 1 : 0} / {previewCards.length}</span>
+                <button
+                  type="button"
+                  aria-label="다음 카드"
+                  onclick={() => stepPreview(1)}
+                  disabled={previewCards.length <= 1}
+                >
+                  <Icon name="chevronRight" />
+                </button>
+              </div>
+            </div>
+            {#if previewCards.length === 0}
+              <div class="preview-card empty-preview">
+                <p class="empty">생성될 카드가 없습니다.</p>
+              </div>
+            {:else}
+              <div class="preview-card">
+                <div class="face">
+                  {#key previewCards[activePreview]?.mode}
+                    <CardView
+                      html={previewCards[activePreview]?.front ?? ''}
+                      mode={previewCards[activePreview]?.mode ?? 'blocks'}
+                      face="front"
+                      css={previewCards[activePreview]?.css ?? ''}
+                      db={store.db}
+                    />
+                  {/key}
+                </div>
+                <div class="face back">
+                  {#key previewCards[activePreview]?.mode}
+                    <CardView
+                      html={previewCards[activePreview]?.back ?? ''}
+                      mode={previewCards[activePreview]?.mode ?? 'blocks'}
+                      face="back"
+                      css={previewCards[activePreview]?.css ?? ''}
+                      db={store.db}
+                    />
+                  {/key}
+                </div>
+              </div>
+            {/if}
+          </div>
+
+          <section
+            class="generated-panel"
+            class:status-panel={Boolean(original)}
+            aria-label={original ? '카드 상태' : '생성될 카드'}
+          >
+            <div class="panel-head">
+              <span class="panel-title">{original ? '카드 상태' : '생성될 카드'}</span>
+              <span class="panel-count">{previewCards.length}장</span>
+            </div>
+            {#if previewCards.length === 0}
+              <p class="empty">생성될 카드가 없습니다.</p>
+            {:else}
+              <table class="generated-table">
+                <thead class="visually-hidden">
+                  <tr>
+                    <th>카드</th>
+                    <th>방향</th>
+                    <th>상태</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each previewCards as card, index (card.key)}
+                    {@const existing = cards.find((row) => row.id === card.key)}
+                    <tr class:active={activePreview === index}>
+                      <td class="gc-name">카드 {index + 1}</td>
+                      <td class="gc-dir">{card.direction}</td>
+                      <td class="gc-state">
+                        {#if original && existing}
+                          <span
+                            class="state-dot"
+                            class:learning={existing.state === 1 || existing.state === 3}
+                            class:review={existing.state === 2}
+                          ></span>
+                          <span>{cardStateLabel(existing.state)}</span>
+                          <span class="gc-due">
+                            {formatDue(existing.due_at, Date.now(), settings?.timezone ?? 'UTC')}
+                          </span>
+                        {:else}
+                          <span class="state-dot new"></span>
+                          <span>신규</span>
+                        {/if}
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            {/if}
+            {#if isCustomType}
+              <p class="generated-note">* 필수 입력 · 값이 없는 선택 필드는 숨겨집니다.</p>
+            {/if}
+          </section>
+        </section>
+      {/if}
+    </div>
   {/if}
 </section>
 
@@ -883,6 +1215,16 @@
   danger
   onconfirm={deleteNote}
   oncancel={() => (confirmOpen = false)}
+/>
+
+<Dialog
+  open={leaveOpen}
+  title="저장하지 않은 변경"
+  description="저장하지 않은 변경 사항이 있습니다. 나가면 변경 내용이 사라집니다."
+  confirmLabel="나가기"
+  cancelLabel="취소"
+  onconfirm={confirmLeave}
+  oncancel={() => (leaveOpen = false)}
 />
 
 <Dialog
@@ -899,43 +1241,21 @@
   }}
 >
   {#if applyPlan && definition}
-    <p class="apply-lead">
-      노트 값을 필드 ID 기준으로 새 버전에 옮깁니다. 적용하면 이 노트는 새 버전을 사용합니다.
-    </p>
-    <div class="apply-section">
-      <h3>값 이전</h3>
-      {#if Object.values(applyPlan.fields).some((value) => value.trim().length > 0)}
-        <ul>
-          {#each applyTargetDefinition?.fields ?? definition.fields as field (field.id)}
-            {#if (applyPlan.fields[field.id] ?? '').trim().length > 0}
-              <li>
-                <strong>{field.name}</strong>:
-                {(applyPlan.fields[field.id] ?? '').length > 80
-                  ? `${(applyPlan.fields[field.id] ?? '').slice(0, 80)}…`
-                  : applyPlan.fields[field.id]}
-              </li>
-            {/if}
-          {/each}
-        </ul>
-      {:else}
-        <p class="muted">유지할 필드 값이 없습니다.</p>
-      {/if}
+    <p class="apply-lead">이 노트에만 적용됩니다. 다른 노트는 변경되지 않습니다.</p>
+    <div class="apply-summary" role="group" aria-label="카드 변경 요약">
+      {#each applySummary as item (item.key)}
+        <div class="apply-stat" data-key={item.key}>
+          <span class="apply-stat-label">{item.label}</span>
+          <strong class="apply-stat-value">{item.count}장</strong>
+        </div>
+      {/each}
     </div>
-    {#if applyPlan.droppedFields.length > 0}
-      <div class="apply-section">
-        <h3>제외될 필드 값</h3>
-        <ul>
-          {#each applyPlan.droppedFields as dropped (dropped.fieldId)}
-            <li>
-              <strong>{dropped.name}</strong>:
-              {dropped.value.trim().length === 0 ? '(빈 값)' : dropped.value}
-            </li>
-          {/each}
-        </ul>
-      </div>
+    {#if applyChangeLine}
+      <p class="apply-change">{applyChangeLine}</p>
     {/if}
+    <p class="apply-keep-note">기존 필드 값과 카드의 학습 기록이 유지됩니다.</p>
     {#if applyPlan.missingRequired.length > 0}
-      <p class="warning" role="alert">
+      <AlertBanner tone="warning">
         미입력 필수 필드:
         {applyPlan.missingRequired
           .map(
@@ -945,82 +1265,207 @@
               )?.name ?? fieldId
           )
           .join(', ')}. 새 버전 필드로 편집한 뒤 저장하세요.
-      </p>
+      </AlertBanner>
     {/if}
     {#if error}
-      <p class="error" role="alert">{error}</p>
+      <AlertBanner tone="alert">{error}</AlertBanner>
     {/if}
-    <div class="apply-section">
-      <h3>카드</h3>
-      {#if applyPlan.missingRequired.length > 0}
-        <p class="muted">미입력 필수 필드를 채운 뒤 카드 수를 확인하세요.</p>
-      {:else}
-        <p>
-          생성 {applyPlan.cards.create.length}장 · 유지 {applyPlan.cards.keep.length}장 · 제외
-          {applyPlan.cards.drop.length}장
-          {#if applyPlan.cards.revive.length > 0}
-            · 되살림 {applyPlan.cards.revive.length}장
+    <details class="apply-details">
+      <summary>자세히</summary>
+      <div class="apply-details-body">
+        <div class="apply-section">
+          <h3>값 이전</h3>
+          {#if Object.values(applyPlan.fields).some((value) => value.trim().length > 0)}
+            <ul>
+              {#each applyTargetDefinition?.fields ?? definition.fields as field (field.id)}
+                {#if (applyPlan.fields[field.id] ?? '').trim().length > 0}
+                  <li>
+                    <strong>{field.name}</strong>:
+                    {(applyPlan.fields[field.id] ?? '').length > 80
+                      ? `${(applyPlan.fields[field.id] ?? '').slice(0, 80)}…`
+                      : applyPlan.fields[field.id]}
+                  </li>
+                {/if}
+              {/each}
+            </ul>
+          {:else}
+            <p class="muted">유지할 필드 값이 없습니다.</p>
           {/if}
-        </p>
-      {/if}
-      <p class="muted small">같은 템플릿 ID의 카드는 ID·복습 기록·학습 상태를 유지합니다.</p>
-    </div>
+        </div>
+        {#if applyPlan.droppedFields.length > 0}
+          <div class="apply-section">
+            <h3>제외될 필드 값</h3>
+            <ul>
+              {#each applyPlan.droppedFields as dropped (dropped.fieldId)}
+                <li>
+                  <strong>{dropped.name}</strong>:
+                  {dropped.value.trim().length === 0 ? '(빈 값)' : dropped.value}
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+        <div class="apply-section">
+          <h3>카드</h3>
+          <p>
+            생성 {applyPlan.cards.create.length}장 · 유지 {applyPlan.cards.keep.length}장 · 제외
+            {applyPlan.cards.drop.length}장
+            {#if applyPlan.cards.revive.length > 0}
+              · 되살림 {applyPlan.cards.revive.length}장
+            {/if}
+          </p>
+          <p class="muted small">같은 템플릿 ID의 카드는 ID·복습 기록·학습 상태를 유지합니다.</p>
+        </div>
+      </div>
+    </details>
   {/if}
 </Dialog>
 
 <style>
   .editor {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-3);
     min-width: 0;
     max-width: 100%;
-    padding: 24px;
+    padding: 42px 60px 32px;
+    width: 100%;
+    margin: 0 auto;
     color: var(--dims-body);
   }
 
-  .editor.panel {
-    padding: 16px;
+  .editor:not(.panel) {
+    max-width: 1056px;
   }
 
-  header {
-    display: grid;
-    gap: 4px;
+  .editor.panel {
+    padding: var(--dims-space-2);
+    gap: var(--dims-space-2);
+  }
+
+  .editor-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--dims-space-2);
+    padding-bottom: var(--dims-space-3);
+    border-bottom: 1px solid var(--dims-line);
+    min-width: 0;
+  }
+
+  .title-group {
+    min-width: 0;
   }
 
   .title-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: var(--dims-space-1);
   }
 
   h1 {
     margin: 0;
-    font-size: 22px;
+    font-size: var(--dims-text-xl);
+    line-height: 1.35;
+    font-weight: 700;
   }
 
-  h2 {
-    margin: 0;
-    font-size: 16px;
-  }
-
-  h3 {
-    margin: 0 0 8px;
-    font-size: 13px;
-    color: var(--dims-ink-muted);
-  }
-
-  .meta,
-  .link-line {
-    margin: 0;
-    color: var(--dims-ink-muted);
-    font-size: 13px;
+  .editor.panel h1 {
+    font-size: var(--dims-text-lg);
   }
 
   .dirty {
     color: var(--dims-learning);
-    font-size: 12px;
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--dims-space-1);
+    flex: 0 0 auto;
+  }
+
+  .mobile-actions {
+    display: none;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--dims-button-h);
+    padding: 0 var(--dims-space-2);
+    border: 1px solid transparent;
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font: inherit;
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .btn.secondary {
+    border-color: var(--dims-border);
+  }
+
+  .btn.secondary:hover:not(:disabled) {
+    background: var(--dims-soft);
+  }
+
+  .btn.primary {
+    background: var(--dims-ink);
+    color: var(--dims-on-primary);
+  }
+
+  .btn.primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--dims-ink) 88%, transparent);
+  }
+
+  .btn:disabled,
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 700ms linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .mobile-tabs {
+    display: none;
+  }
+
+  .editor-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .editor-pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
+    min-width: 0;
+    max-width: 100%;
   }
 
   .form-grid {
@@ -1030,13 +1475,58 @@
     min-width: 0;
   }
 
-  label {
-    display: grid;
-    gap: 4px;
+  .field-select {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     min-width: 0;
     max-width: 100%;
-    font-size: 13px;
+  }
+
+  .field-select label,
+  .label-row label {
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    color: var(--dims-ink);
+  }
+
+  .label-mobile {
+    display: none;
+  }
+
+  .label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+    min-height: 21px;
+  }
+
+  .type-manage {
     color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .type-manage:hover {
+    color: var(--dims-ink);
+    text-decoration: underline;
+  }
+
+  .type-select-wrap {
+    position: relative;
+    min-width: 0;
+  }
+
+  .lock-icon {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    color: var(--dims-ink-muted);
+    pointer-events: none;
   }
 
   select,
@@ -1049,126 +1539,315 @@
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
-    color: var(--dims-body);
+    color: var(--dims-ink);
     font: inherit;
+    font-size: var(--dims-text-sm);
   }
 
   select,
   input {
-    min-height: 40px;
-    padding: 0 8px;
+    min-height: var(--dims-field-h);
+    padding: 0 12px;
   }
 
-  textarea {
-    padding: 8px;
-    resize: vertical;
-    line-height: 1.5;
+  select {
+    font-size: var(--dims-text-md);
   }
 
-  .fields {
-    display: grid;
-    gap: 16px;
+  select:disabled {
+    background: var(--dims-soft);
+    color: var(--dims-ink-muted);
+    opacity: 1;
+    padding-right: 32px;
   }
 
-  .field label {
+  .field-box {
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .format-toolbar {
     display: flex;
     align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 2px;
+    min-height: 48px;
+    padding: 0 10px;
+    background: var(--dims-soft);
+    border-bottom: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius) var(--dims-radius) 0 0;
   }
 
-  .required {
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--dims-surface-alert);
-    color: var(--dims-danger);
-    font-size: 11px;
+  .tb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 32px;
+    min-width: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-body);
+    font: inherit;
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    cursor: pointer;
   }
 
-  .kind {
-    margin-left: auto;
-    font-size: 11px;
+  .tb-btn:hover:not(:disabled) {
+    background: var(--dims-active);
+    color: var(--dims-ink);
+  }
+
+  .tb-btn.bold {
+    font-weight: 800;
+  }
+
+  .tb-btn.italic {
+    font-style: italic;
+    font-weight: 700;
+  }
+
+  .tb-btn.code {
+    font-family: var(--dims-font-mono);
+    font-size: 12px;
+  }
+
+  .tb-btn.labeled {
+    padding: 0 8px;
+    font-weight: 500;
+  }
+
+  .tb-btn.labeled :global(svg) {
     color: var(--dims-ink-muted);
   }
 
-  .field-tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-top: 4px;
+  .tb-divider {
+    width: 1px;
+    height: 20px;
+    margin: 0 6px;
+    background: var(--dims-line);
   }
 
-  button,
-  .tool,
-  .ghost {
-    min-height: 40px;
-    padding: 0 12px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+  .cloze-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);
     color: var(--dims-body);
     font: inherit;
-    cursor: pointer;
-  }
-
-  .ghost {
-    display: inline-flex;
-    align-items: center;
-    border-color: transparent;
-    background: transparent;
-    text-decoration: none;
-  }
-
-  button.primary {
-    border-color: transparent;
-    background: var(--dims-ink);
-    color: var(--dims-on-primary);
+    font-size: var(--dims-text-xs);
     font-weight: 600;
+    cursor: pointer;
   }
 
-  button.danger {
-    border-color: var(--dims-border-danger);
+  .cloze-btn:hover {
+    background: var(--dims-tint);
+  }
+
+  .tb-kind {
+    margin-left: auto;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    padding-left: var(--dims-space-1);
+  }
+
+  .fields {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .field {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 14px 18px;
+  }
+
+  .field + .field {
+    border-top: 1px solid var(--dims-line);
+  }
+
+  .field.block {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field.compact {
+    grid-template-columns: 108px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    min-height: 50px;
+    padding: 0 18px;
+  }
+
+  .field-label {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .field.block .field-label {
+    font-size: var(--dims-text-sm);
+  }
+
+  .required-mark {
     color: var(--dims-danger);
+    font-weight: 700;
   }
 
-  button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+  .optional {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 400;
   }
 
-  .file {
-    position: relative;
+  textarea {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 4px 0 2px;
+    resize: vertical;
+    line-height: 1.6;
+    font-size: var(--dims-text-md);
+    color: var(--dims-ink);
+  }
+
+  .field.block textarea {
+    min-height: 64px;
+  }
+
+  .field.compact textarea {
+    min-height: 44px;
+    padding: 10px 0;
+    resize: vertical;
+    line-height: 1.45;
+    font-size: var(--dims-text-md);
+  }
+
+  .field:focus-within {
+    background: var(--dims-tint);
+  }
+
+  .field textarea:focus-visible {
+    outline: var(--dims-focus-ring) solid var(--dims-focus);
+    outline-offset: 2px;
+  }
+
+  .media-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--dims-space-1);
+    min-width: 0;
+  }
+
+  .field.block .media-cell {
+    padding-top: 4px;
+  }
+
+  .media-value {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    border: 0;
+    white-space: nowrap;
+  }
+
+  .attach-button {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
-    padding: 0 12px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    gap: 6px;
+    min-height: var(--dims-button-h);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--dims-ink);
+    font: inherit;
+    font-size: var(--dims-text-sm);
     cursor: pointer;
-    color: var(--dims-body);
   }
 
-  .file input {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    cursor: pointer;
+  .attach-button:hover {
+    text-decoration: underline;
+  }
+
+  .attach-button :global(svg) {
+    color: var(--dims-ink-muted);
   }
 
   .media-preview {
     max-width: 100%;
-    max-height: 160px;
-    border-radius: var(--dims-radius);
+    max-height: 120px;
+    border-radius: var(--dims-radius-sm);
+  }
+
+  .media-file-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    border: 0;
+    white-space: nowrap;
   }
 
   .tags {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 8px;
+    min-width: 0;
   }
 
   .tags-label {
-    font-size: 13px;
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    color: var(--dims-ink);
+  }
+
+  .tag-box {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 49px;
+    padding: 6px 12px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+  }
+
+  .tag-box:focus-within {
+    outline: var(--dims-focus-ring) solid var(--dims-focus);
+    outline-offset: var(--dims-focus-offset);
+  }
+
+  .tag-icon {
+    display: inline-flex;
     color: var(--dims-ink-muted);
+    flex: 0 0 auto;
   }
 
   .chips {
@@ -1181,110 +1860,376 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--dims-tint);
-    font-size: 12px;
+    min-height: 28px;
+    padding: 0 8px;
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
   }
 
   .chip button {
     min-height: 20px;
-    padding: 0 4px;
+    padding: 0 2px;
     border: 0;
     background: transparent;
-    color: inherit;
+    color: var(--dims-ink-muted);
+    cursor: pointer;
   }
 
-  .actions {
-    display: flex;
-    gap: 8px;
+  .tag-box input {
+    flex: 1 1 120px;
+    min-height: 32px;
+    width: auto;
+    border: 0;
+    padding: 0 2px;
+    background: transparent;
+    font-size: var(--dims-text-sm);
   }
 
-  .cards ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: grid;
-    gap: 4px;
+  .tag-box input:focus-visible {
+    outline: none;
   }
 
-  .cards li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 8px;
+  .mobile-tools {
+    display: none;
+  }
+
+  .mobile-media-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    padding: 0 12px;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
-    font-size: 13px;
-  }
-
-  .card-name {
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font: inherit;
+    font-size: var(--dims-text-sm);
     font-weight: 600;
+    cursor: pointer;
   }
 
-  .preview {
-    display: grid;
-    gap: 8px;
+  .persist-note {
+    margin: 0;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
   }
 
-  .preview-head {
+  .messages {
     display: flex;
-    align-items: baseline;
+    flex-direction: column;
+    gap: var(--dims-space-1);
+    margin: 0;
+  }
+
+  .left-footer {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--dims-space-1);
+    min-height: 38px;
+  }
+
+  .delete-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--dims-danger);
+    font: inherit;
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .delete-link:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+
+  .version-slot {
+    display: flex;
+    align-items: center;
+    gap: var(--dims-space-1);
+    margin-left: auto;
+  }
+
+  .version-notice {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+  }
+
+  .apply-btn {
+    min-height: 36px;
+  }
+
+  .preview-pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .preview-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
+    padding: 20px;
+    background: var(--dims-tint);
+    border-radius: var(--dims-radius-lg);
+    min-width: 0;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+    min-width: 0;
+  }
+
+  .panel-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+    font-weight: 700;
+  }
+
+  .panel-title :global(svg) {
     color: var(--dims-ink-muted);
   }
 
-  .preview-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .preview-tabs button.active {
-    border-color: var(--dims-ink);
-    background: var(--dims-tint);
+  .panel-count {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
     font-weight: 600;
   }
 
-  .faces {
+  .preview-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 34px;
+    padding: 0 4px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .preview-nav button {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+    cursor: pointer;
+  }
+
+  .preview-nav button:hover:not(:disabled) {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .preview-card {
+    display: flex;
+    flex-direction: column;
+    min-height: 423px;
+    padding: 20px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    justify-content: center;
+    min-width: 0;
+  }
+
+  .preview-card.empty-preview {
+    min-height: 220px;
+  }
+
+  .preview-card .face {
+    padding: 14px 4px;
+    min-width: 0;
+  }
+
+  .preview-card .face.back {
+    border-top: 1px solid var(--dims-line);
+  }
+
+  .preview-card :global(.card-host) {
+    text-align: center;
+  }
+
+  .generated-panel {
+    display: flex;
+    flex-direction: column;
     gap: 12px;
+    padding: 18px 20px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    min-width: 0;
   }
 
-  .warning {
-    margin: 0;
-    padding: 8px 12px;
-    border-radius: var(--dims-radius);
-    background: var(--dims-surface-warning);
-    color: var(--dims-learning);
+  .generated-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
   }
 
-  .error {
-    margin: 0;
-    padding: 8px 12px;
-    border-radius: var(--dims-radius);
-    background: var(--dims-surface-alert);
-    color: var(--dims-danger);
+  .generated-table td {
+    padding: 8px 0;
+    vertical-align: middle;
+    font-size: var(--dims-text-sm);
+    border-top: 1px solid var(--dims-line);
   }
 
-  .notice {
+  .generated-table tbody tr:first-child td {
+    border-top: 0;
+  }
+
+  .generated-table tr.active td {
+    font-weight: 600;
+  }
+
+  .gc-name {
+    width: 70px;
+    color: var(--dims-ink);
+    font-weight: 600;
+  }
+
+  .gc-dir {
+    color: var(--dims-body);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-right: 8px !important;
+  }
+
+  .gc-state {
+    width: 104px;
+    text-align: right;
+    color: var(--dims-ink-muted);
+    white-space: nowrap;
+  }
+
+  .gc-due {
+    display: block;
+    font-size: var(--dims-text-xs);
+    color: var(--dims-ink-muted);
+    font-weight: 400;
+  }
+
+  .state-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--dims-ink-muted);
+    vertical-align: middle;
+  }
+
+  .state-dot.new {
+    background: var(--dims-ink);
+  }
+
+  .state-dot.learning {
+    background: var(--dims-learning);
+  }
+
+  .state-dot.review {
+    background: var(--dims-review);
+  }
+
+  .generated-note {
     margin: 0;
-    padding: 8px 12px;
-    border-radius: var(--dims-radius);
-    background: var(--dims-surface-success);
-    color: var(--dims-review);
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
   }
 
   .empty {
     padding: 16px;
     text-align: center;
     color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
   }
 
-  .apply-lead {
+  .apply-lead,
+  .apply-change,
+  .apply-keep-note {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--dims-text-sm);
+  }
+
+  .apply-change {
+    color: var(--dims-ink);
+    font-weight: 600;
+  }
+
+  .apply-keep-note {
+    color: var(--dims-ink-muted);
+  }
+
+  .apply-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--dims-space-1);
+    padding: 14px 20px;
+    background: var(--dims-canvas);
+    border-radius: var(--dims-radius);
+  }
+
+  .apply-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .apply-stat-label {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+  }
+
+  .apply-stat-value {
+    font-size: var(--dims-text-lg);
+    line-height: 1.25;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .apply-details {
+    border-top: 1px solid var(--dims-line);
+    padding-top: 10px;
+    font-size: var(--dims-text-sm);
+  }
+
+  .apply-details summary {
+    cursor: pointer;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+  }
+
+  .apply-details-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 10px;
   }
 
   .apply-section {
@@ -1294,7 +2239,8 @@
 
   .apply-section h3 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--dims-text-xs);
+    color: var(--dims-ink-muted);
   }
 
   .apply-section ul {
@@ -1302,22 +2248,220 @@
     padding-left: 18px;
     display: grid;
     gap: 2px;
-    font-size: 13px;
+    font-size: var(--dims-text-xs);
   }
 
   .apply-section p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--dims-text-xs);
   }
 
   .apply-section .small {
-    font-size: 12px;
+    font-size: var(--dims-text-xs);
     color: var(--dims-ink-muted);
   }
 
+  @media (min-width: 768px) {
+    .editor:not(.panel) .editor-body {
+      grid-template-columns: minmax(0, 508fr) minmax(0, 396fr);
+      align-items: start;
+    }
+
+    .editor:not(.panel) .form-grid {
+      grid-template-columns: minmax(0, 314fr) minmax(0, 178fr);
+      align-items: start;
+    }
+
+    .editor:not(.panel) .deck-field {
+      order: 1;
+    }
+
+    .editor:not(.panel) .type-field {
+      order: 2;
+    }
+  }
+
   @media (max-width: 767px) {
-    .editor {
-      padding: 16px;
+    .editor:not(.panel) {
+      padding: var(--dims-space-2);
+      padding-bottom: calc(84px + env(safe-area-inset-bottom));
+      gap: var(--dims-space-2);
+    }
+
+    .editor:not(.panel) .editor-header {
+      padding-bottom: var(--dims-space-2);
+      align-items: center;
+    }
+
+    .editor:not(.panel) h1 {
+      font-size: var(--dims-text-xl);
+    }
+
+    .desktop-actions {
+      display: none;
+    }
+
+    .mobile-actions {
+      display: flex;
+    }
+
+    .mobile-actions .btn {
+      min-height: var(--dims-field-compact-h);
+      padding: 0 12px;
+      border-radius: var(--dims-radius);
+    }
+
+    .mobile-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+      padding: 4px;
+      border-radius: var(--dims-radius);
+      background: var(--dims-soft);
+    }
+
+    .mobile-tabs button {
+      min-height: 26px;
+      border: 0;
+      border-radius: var(--dims-radius-sm);
+      background: transparent;
+      color: var(--dims-ink-muted);
+      font: inherit;
+      font-size: var(--dims-text-xs);
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .mobile-tabs button.active {
+      background: var(--dims-paper);
+      color: var(--dims-ink);
+      box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+    }
+
+    .editor.mobile-preview .editor-pane {
+      display: none;
+    }
+
+    .editor:not(.mobile-preview) .preview-pane {
+      display: none;
+    }
+
+    .editor-body {
+      gap: var(--dims-space-2);
+    }
+
+    .form-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--dims-space-1);
+    }
+
+    .deck-field {
+      order: 2;
+    }
+
+    .type-field {
+      order: 1;
+    }
+
+    .label-desktop {
+      display: none;
+    }
+
+    .label-mobile {
+      display: inline;
+    }
+
+    select,
+    input {
+      min-height: var(--dims-field-compact-h);
+      padding: 0 8px;
+      font-size: var(--dims-text-sm);
+    }
+
+    .type-manage {
+      font-size: 11px;
+    }
+
+    .format-toolbar {
+      display: none;
+    }
+
+    .field {
+      padding: 12px 14px;
+    }
+
+    .field.compact {
+      grid-template-columns: 84px minmax(0, 1fr);
+      min-height: 44px;
+      padding: 0 14px;
+    }
+
+    .field-label {
+      font-size: var(--dims-text-xs);
+    }
+
+    .field.block textarea {
+      min-height: 64px;
+      font-size: var(--dims-text-sm);
+    }
+
+    .field.compact textarea {
+      min-height: 48px;
+      padding: 10px 0;
+      font-size: var(--dims-text-sm);
+    }
+
+    .tag-box {
+      min-height: 41px;
+      padding: 4px 10px;
+      gap: 4px;
+    }
+
+    .chip {
+      min-height: 24px;
+      font-size: var(--dims-text-xs);
+    }
+
+    .tag-box input {
+      min-height: 30px;
+      font-size: var(--dims-text-xs);
+    }
+
+    .mobile-tools {
+      display: flex;
+    }
+
+    .persist-note {
+      font-size: var(--dims-text-xs);
+    }
+
+    .left-footer {
+      gap: var(--dims-space-1);
+    }
+
+    .version-slot {
+      flex-wrap: wrap;
+    }
+
+    .preview-panel {
+      padding: 14px;
+    }
+
+    .preview-card {
+      min-height: 300px;
+      padding: 14px;
+    }
+
+    .generated-panel {
+      padding: 14px;
+    }
+
+    .apply-summary {
+      padding: 12px 14px;
+    }
+
+    .apply-stat-value {
+      font-size: var(--dims-text-md);
     }
   }
 </style>
