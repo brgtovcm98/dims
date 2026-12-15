@@ -649,43 +649,12 @@ export async function login(page: Page, password = TEST_PASSWORD): Promise<void>
 }
 
 /**
- * Prepares the local sync state for the login form. A fresh device sends
- * `device_id: null`, which the current login schema rejects; a local pending
- * device id keeps the request valid while the server still issues a new device.
+ * Opens the login form without seeding a device id or server epoch. A fresh
+ * IndexedDB must be able to complete its first login through the real form.
  */
 export async function prepareLogin(page: Page): Promise<void> {
   await page.goto('/login');
   await waitForDimsDb(page);
-  await page.evaluate(async (protocol) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('dims');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('sync_state', 'readwrite');
-      const store = tx.objectStore('sync_state');
-      const read = store.get('singleton');
-      read.onsuccess = () => {
-        const row = read.result ?? {
-          id: 'singleton',
-          next_device_seq: 1,
-          ack_seq: 0,
-          last_server_seq: 0,
-          last_backup_at: null,
-          clock_offset_ms: 0,
-          protocol
-        };
-        if (!row.device_id) {
-          store.put({ ...row, device_id: `e2e-${crypto.randomUUID()}` });
-        }
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  }, SYNC_PROTOCOL);
-  await primeServerEpoch(page, await serverEpoch());
 }
 
 /** Waits for the first pull to deliver at least one deck row. */
