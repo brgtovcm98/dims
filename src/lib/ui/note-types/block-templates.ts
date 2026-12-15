@@ -9,10 +9,8 @@ import type {
   BlockStyle,
   NoteTypeBlock,
   NoteTypeDefinition,
-  NoteTypeField,
   NoteTypeTemplate,
-  NoteTypeTemplateBlocks,
-  NoteTypeTemplateHtml
+  NoteTypeTemplateBlocks
 } from '#lib/shared/types.js';
 import { uuidv7 } from '#lib/core/ids/uuidv7.js';
 import { renderFaces, type RenderFacesResult } from '#lib/core/render/index.js';
@@ -399,8 +397,3 @@ export function blockTemplateAvailability(
     generatesCard: requiredMissing.length === 0 && frontFilled && backFilled
   };
 }
-
-/** Exposed for tests/consumers that need the raw template shape. */
-export type BlockTemplateEditorDefinition = NoteTypeDefinition;
-export type BlockTemplateEditorField = NoteTypeField;
-export type BlockTemplateEditorHtml = NoteTypeTemplateHtml;

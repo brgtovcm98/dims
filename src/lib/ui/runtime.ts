@@ -19,7 +19,6 @@ import {
   type DimsDB,
   type FetchedMedia,
   type PendingDeviceWork,
-  type SyncStatus,
   type SyncTransport
 } from '#lib/client/index.js';
 import { deleteNoteLocally } from '#lib/client/write/actions/delete.js';
@@ -135,16 +134,8 @@ export function getRuntime(): ClientRuntime {
   return runtime;
 }
 
-export function isRuntimeStarted(): boolean {
-  return runtime?.isStarted() ?? false;
-}
-
 export function syncNow(): Promise<void> {
   return getRuntime()
     .engine.request('manual', { counts: true })
     .then(() => undefined);
-}
-
-export function statusSnapshot(): SyncStatus {
-  return getRuntime().engine.getStatus();
 }

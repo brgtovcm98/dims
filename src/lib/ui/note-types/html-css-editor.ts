@@ -4,7 +4,6 @@ import type { TemplateCodeIssue } from '../../core/notetype/html-template.js';
 import type { NoteTypeField } from '../../shared/types.js';
 
 export type HtmlCssTab = 'front' | 'back' | 'css';
-export type HtmlCssMobileView = 'edit' | 'preview';
 
 export interface HtmlCssValue {
   frontHtml: string;

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   SIDEBAR_STORAGE_KEY,
-  countVisibleNotes,
   formatNoteBadge,
   formatSyncMeta,
   formatSyncTime,
@@ -13,6 +12,16 @@ import {
   writeSidebarCollapsed,
   type ShellStorage
 } from './shell.js';
+
+function countVisibleNotes(
+  notes: readonly { deleted_at: number | null; status: string }[]
+): number {
+  let count = 0;
+  for (const note of notes) {
+    if (isCountedNote(note)) count += 1;
+  }
+  return count;
+}
 
 function memoryStorage(initial: Record<string, string> = {}): ShellStorage & {
   values: Map<string, string>;

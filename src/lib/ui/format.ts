@@ -45,10 +45,6 @@ export function formatDateTime(timestamp: number | null): string {
   }).format(new Date(timestamp));
 }
 
-export function formatRelativeFuture(timestamp: number, now: number): string {
-  return formatInterval(Math.max(0, timestamp - now));
-}
-
 /** Completion card duration: shows seconds like the Figma "3분 20초" value. */
 export function formatStudyTimeDetailed(milliseconds: number): string {
   const totalSeconds = Math.round(Math.max(0, milliseconds) / 1000);

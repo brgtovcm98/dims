@@ -668,18 +668,6 @@ export async function waitForDeck(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('link', { name })).toBeVisible({ timeout: 20_000 });
 }
 
-/**
- * P02 `HomeState.reload()` returns early when a bus event arrives while a
- * reload is already running, so a local deck write can leave the list stale
- * (reported as an app bug). Remounting reads the committed IndexedDB rows.
- */
-export async function remountHome(page: Page): Promise<void> {
-  await page.getByRole('link', { name: /^노트 \d+건$/ }).click();
-  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: '홈', exact: true }).click();
-  await waitForHome(page);
-}
-
 /** Phone 360px layout guard (H 9절): no page-level horizontal overflow. */
 export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const size = await page.evaluate(() => ({

@@ -24,7 +24,6 @@ import type { NoteTypeDefinition, NoteTypeField } from '../../shared/types.js';
 import { definitionOfVersion, versionNumber } from '../notetypes/model.js';
 import type {
   ColumnMap,
-  Delimiter,
   DelimiterChoice,
   DuplicateMode,
   ImportApiError,
@@ -198,16 +197,6 @@ export function isVersionConflict(error: unknown): boolean {
   );
 }
 
-export function isAlreadyDoneError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const apiError = error as ImportApiError;
-  return (
-    apiError.name === 'ImportApiError' &&
-    apiError.status === 409 &&
-    apiError.details?.reason === 'already_done'
-  );
-}
-
 /** 422 mapping validation failure (missing/duplicate fields or column count mismatch). */
 export function isMappingValidationError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -251,10 +240,6 @@ export const DELIMITER_OPTIONS: readonly { id: DelimiterChoice; label: string }[
   { id: 'semicolon', label: '세미콜론' },
   { id: 'pipe', label: '파이프' }
 ];
-
-export function delimiterLabel(delimiter: Delimiter | DelimiterChoice): string {
-  return DELIMITER_OPTIONS.find((option) => option.id === delimiter)?.label ?? delimiter;
-}
 
 export const DUPLICATE_OPTIONS: readonly {
   id: DuplicateMode;
