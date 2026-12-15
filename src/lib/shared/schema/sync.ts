@@ -11,6 +11,9 @@ import { SYNC_PUSH_MAX_OPS } from '../limits.js';
 import { SETTINGS_INTEGER_MINIMUMS, hasNonEmptySettingsSteps } from '../settings.js';
 
 const integer = z.number().int();
+const settingsInteger = integer.refine(Number.isSafeInteger, {
+  message: 'expected a safe integer'
+});
 const nullableInteger = integer.nullable();
 const timestamp = integer.min(0);
 const nullableTimestamp = nullableInteger;
@@ -76,15 +79,21 @@ export const settingsPayloadSchema = z.object({
     .refine(hasNonEmptySettingsSteps, { message: 'relearning_steps must not be empty' })
     .optional()
     .default('10m'),
-  maximum_interval: integer
+  maximum_interval: settingsInteger
     .min(SETTINGS_INTEGER_MINIMUMS.maximumInterval)
     .optional()
     .default(36500),
   enable_fuzz: z.boolean().optional().default(true),
-  new_per_day: integer.min(SETTINGS_INTEGER_MINIMUMS.newPerDay).optional().default(20),
-  reviews_per_day: integer.min(SETTINGS_INTEGER_MINIMUMS.reviewsPerDay).optional().default(200),
+  new_per_day: settingsInteger.min(SETTINGS_INTEGER_MINIMUMS.newPerDay).optional().default(20),
+  reviews_per_day: settingsInteger
+    .min(SETTINGS_INTEGER_MINIMUMS.reviewsPerDay)
+    .optional()
+    .default(200),
   bury_siblings: z.boolean().optional().default(true),
-  leech_threshold: integer.min(SETTINGS_INTEGER_MINIMUMS.leechThreshold).optional().default(8),
+  leech_threshold: settingsInteger
+    .min(SETTINGS_INTEGER_MINIMUMS.leechThreshold)
+    .optional()
+    .default(8),
   leech_action: z.string().optional().default('tag_and_suspend'),
   model: z.string().optional().default('FSRS-7'),
   weights: z.array(z.number()).optional().default([]),

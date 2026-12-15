@@ -144,6 +144,57 @@ describe('CSS sanitization', () => {
     ]);
   });
 
+  it('rejects escaped url() function names and image loader functions', () => {
+    const attacks = [
+      '.escaped { background-image: u\\72l(https://evil.test/escaped.png); }',
+      '.escaped-case { background-image: U\\000072 L(https://evil.test/upper.png); }',
+      '.image-set { background-image: image-set("https://evil.test/image-set.png" 1x); }',
+      '.webkit-set { background-image: -webkit-image-set("https://evil.test/webkit.png" 1x); }',
+      '.image { background-image: image("https://evil.test/image.png"); }',
+      '.cross { background-image: cross-fade("https://evil.test/a.png" 50%, "https://evil.test/b.png" 50%); }'
+    ];
+    for (const css of attacks) {
+      const { css: output, findings } = sanitizeCssWithFindings(`${css}\n.ok { color: green; }`);
+      expect(output).not.toContain('evil.test');
+      expect(output).toContain('.ok');
+      expect(output).toContain('color: green');
+      expect(findings.some((finding) => finding.code === 'sanitize_css_url')).toBe(true);
+    }
+  });
+
+  it('rejects escaped URLs nested in at-rules and escaped @import/@font-face names', () => {
+    const output = sanitizeCss(
+      '@media (min-width: 1px) { .nested { background: \\75rl("https://evil.test/media.png"); } }' +
+        '@\\66 ont-face { font-family: Evil; src: u\\72l("https://evil.test/font.woff2"); }' +
+        '@\\69 mport "https://evil.test/import.css";' +
+        '.ok { color: blue; }'
+    );
+    expect(output).not.toContain('evil.test');
+    expect(output).not.toContain('font-face');
+    expect(output).not.toContain('@import');
+    expect(output).not.toContain('\\(https:');
+    expect(output).toContain('.ok');
+    expect(output).toContain('color: blue');
+  });
+
+  it('does not treat comment-split url tokens as loadable CSS', () => {
+    const output = sanitizeCss(
+      '.comment { background: u/**/rl(https://evil.test/comment.png); color: red; }'
+    );
+    expect(output).toContain('.comment');
+    expect(output).toContain('color: red');
+  });
+
+  it('keeps media url() and rejects case-insensitive variants of external URLs', () => {
+    const output = sanitizeCss(
+      `.good { background: URL(${MEDIA}); }` +
+        '.bad { background: URL(HTTPS://evil.test/case.png); }' +
+        '.bad2 { background: uRl(https://evil.test/mixed.png); }'
+    );
+    expect(output).toContain(`URL(${MEDIA})`);
+    expect(output).not.toContain('evil.test');
+  });
+
   it('returns containment even when the user CSS is empty or fully removed', () => {
     expect(sanitizeCss('')).toBe(HOST_CONTAINMENT_CSS);
     expect(sanitizeCss('@import url(https://evil.test/x.css);')).toBe(HOST_CONTAINMENT_CSS);
