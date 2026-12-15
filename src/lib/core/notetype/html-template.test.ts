@@ -6,6 +6,7 @@ import {
   compileTemplate,
   htmlToBlocksPreview,
   insertFieldReference,
+  lineStartOffset,
   starterTemplate,
   starterTemplateFromBlocks,
   starterTemplateFromFields,
@@ -100,6 +101,75 @@ describe('htmlToBlocksPreview / templateToBlocks', () => {
       fieldCount: 0,
       blockCount: 0
     });
+  });
+});
+
+describe('lineStartOffset', () => {
+  it('matches the gutter for LF, CRLF, lone CR and empty lines', () => {
+    expect(lineStartOffset('a\nb\nc', 1)).toBe(0);
+    expect(lineStartOffset('a\nb\nc', 2)).toBe(2);
+    expect(lineStartOffset('a\nb\nc', 3)).toBe(4);
+
+    expect(lineStartOffset('a\r\nb\r\nc', 2)).toBe(3);
+    expect(lineStartOffset('a\r\nb\r\nc', 3)).toBe(6);
+
+    expect(lineStartOffset('a\rb\rc', 2)).toBe(2);
+    expect(lineStartOffset('a\rb\rc', 3)).toBe(4);
+
+    expect(lineStartOffset('a\n\nb', 3)).toBe(3);
+    expect(lineStartOffset('a\n', 2)).toBe(2);
+    expect(lineStartOffset('abc', 9)).toBe(3);
+  });
+});
+
+describe('analyzeTemplateCode CRLF/CR line consistency', () => {
+  it('reports HTML and CSS warnings on the same lines as the gutter', () => {
+    const crlf = analyzeTemplateCode({
+      fields,
+      frontHtml: '{{단어}}\r\n\r\n<script>x</script>',
+      backHtml: '{{뜻}}',
+      css: '/*\r\n@import url(x);\r\n*/\r.card { overflow: visible; color: red; }'
+    });
+    expect(crlf.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          severity: 'warning',
+          section: 'front',
+          code: 'sanitize_tag',
+          line: 3
+        }),
+        expect.objectContaining({
+          severity: 'warning',
+          section: 'css',
+          code: 'sanitize_css_property',
+          line: 4
+        })
+      ])
+    );
+    expect(crlf.warnings.filter((issue) => issue.section === 'css')).toHaveLength(1);
+
+    const cr = analyzeTemplateCode({
+      fields,
+      frontHtml: '{{단어}}\r\r<script>x</script>',
+      backHtml: '{{뜻}}',
+      css: '.card { contain: none; color: red; }'
+    });
+    expect(cr.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          severity: 'warning',
+          section: 'front',
+          code: 'sanitize_tag',
+          line: 3
+        }),
+        expect.objectContaining({
+          severity: 'warning',
+          section: 'css',
+          code: 'sanitize_css_property',
+          line: 1
+        })
+      ])
+    );
   });
 });
 

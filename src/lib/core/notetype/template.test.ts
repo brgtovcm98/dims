@@ -51,9 +51,32 @@ describe('analyzeTemplateFace', () => {
 });
 
 describe('lineOf', () => {
-  it('counts newlines before the index', () => {
+  it('counts LF, CRLF and lone CR newlines before the index', () => {
     expect(lineOf('a\nb\nc', 0)).toBe(1);
     expect(lineOf('a\nb\nc', 2)).toBe(2);
     expect(lineOf('a\nb\nc', 4)).toBe(3);
+
+    expect(lineOf('a\r\nb\r\nc', 0)).toBe(1);
+    expect(lineOf('a\r\nb\r\nc', 3)).toBe(2);
+    expect(lineOf('a\r\nb\r\nc', 6)).toBe(3);
+
+    expect(lineOf('a\rb\rc', 0)).toBe(1);
+    expect(lineOf('a\rb\rc', 2)).toBe(2);
+    expect(lineOf('a\rb\rc', 4)).toBe(3);
+
+    expect(lineOf('a\n\nb', 3)).toBe(3);
+    expect(lineOf('a\n', 2)).toBe(2);
+  });
+
+  it('reports unknown references after CRLF and lone CR on the real line', () => {
+    expect(analyzeTemplateFace('line1\r\n{{missing}}', fields, 'front').issues).toEqual([
+      expect.objectContaining({ code: 'template_unknown_field', line: 2 })
+    ]);
+    expect(analyzeTemplateFace('line1\r{{missing}}', fields, 'front').issues).toEqual([
+      expect.objectContaining({ code: 'template_unknown_field', line: 2 })
+    ]);
+    expect(analyzeTemplateFace('line1\n\n{{missing}}', fields, 'front').issues).toEqual([
+      expect.objectContaining({ code: 'template_unknown_field', line: 3 })
+    ]);
   });
 });

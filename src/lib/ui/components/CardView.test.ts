@@ -54,7 +54,11 @@ describe('CardView', () => {
       html: '<div class="answer">Shadow answer</div>',
       mode: 'html',
       face: 'back',
-      css: '.answer { color: rgb(255, 0, 0); } :host { contain: none; }'
+      css:
+        '.answer { color: rgb(255, 0, 0); } ' +
+        ':host { contain: none; } ' +
+        ':host(.card-host) { contain: none !important; overflow: visible !important; } ' +
+        '@layer evil { .answer { display: none; } }'
     });
     await flush();
 
@@ -75,6 +79,9 @@ describe('CardView', () => {
     expect(sheetText).toContain('contain: layout paint !important');
     expect(sheetText).toContain('overflow: hidden !important');
     expect(sheetText).toContain('.answer');
+    expect(sheetText).not.toContain('contain: none');
+    expect(sheetText).not.toContain('overflow: visible');
+    expect(sheetText).not.toContain('@layer');
 
     // User CSS stays inside the shadow tree, never in the document.
     const appStyles = Array.from(document.querySelectorAll('style'))

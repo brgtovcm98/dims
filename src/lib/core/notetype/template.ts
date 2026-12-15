@@ -37,8 +37,13 @@ const TOKEN_PATTERN = /\{\{([^{}]*)\}\}/g;
 
 export function lineOf(text: string, index: number): number {
   let line = 1;
-  for (let cursor = 0; cursor < index && cursor < text.length; cursor += 1) {
-    if (text[cursor] === '\n') {
+  const end = Math.min(index, text.length);
+  for (let cursor = 0; cursor < end; cursor += 1) {
+    const char = text[cursor];
+    if (char === '\r') {
+      if (text[cursor + 1] === '\n' && cursor + 1 < end) cursor += 1;
+      line += 1;
+    } else if (char === '\n') {
       line += 1;
     }
   }

@@ -138,6 +138,24 @@ function codeLineCount(text: string): number {
   return text.split(/\r\n|\r|\n/).length;
 }
 
+/** Start offset of a 1-based line, using the same line breaks as the gutter. */
+export function lineStartOffset(text: string, line: number): number {
+  if (line <= 1) return 0;
+  let currentLine = 1;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '\r') {
+      if (text[index + 1] === '\n') index += 1;
+      currentLine += 1;
+      if (currentLine === line) return index + 1;
+    } else if (char === '\n') {
+      currentLine += 1;
+      if (currentLine === line) return index + 1;
+    }
+  }
+  return text.length;
+}
+
 /**
  * Preview for switching an HTML template back to blocks (D 1절, H P09):
  * referenced fields become body blocks in first-seen order per face, plus the

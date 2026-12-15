@@ -37,6 +37,7 @@ export {
   htmlToBlocksPreview,
   insertFieldReference,
   insertTextAtSelection,
+  lineStartOffset,
   starterTemplate,
   starterTemplateFromBlocks,
   starterTemplateFromFields,
