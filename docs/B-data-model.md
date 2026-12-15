@@ -83,6 +83,7 @@ deck (group_name, name) 1─N note (deck_id, notetype, version_id)
 | source_ref | text null | 임포트 작업 id, MCP 호출 id 등 |
 
 - `status != 'active'`인 노트의 카드는 학습 큐에서 제외한다(C 문서 4절).
+- 동기화 `upsert note`는 `status`·`source`를 위 허용 값으로만 받고 다른 값은 `invalid_input`으로 거부한다.
 - MCP가 `delete_notes`를 호출하면 노트를 즉시 지우지 않고 `status = 'pending_delete'`로 바꾼다. 사람이 웹 UI에서 최종 확인해야 `deleted_at`이 기록된다(E 문서 3절).
 
 ### note_tag
@@ -93,6 +94,8 @@ deck (group_name, name) 1─N note (deck_id, notetype, version_id)
 | note_id | text | |
 | tag | text | 소문자 정규화 문자열. `영어::구동사`처럼 `::`로 계층 표현 가능 |
 | 동기화 열 | | 복합 기본 키 `(note_id, tag)`. 삭제도 소프트 삭제 |
+
+- 동기화 `note_tag` upsert·delete는 정규화 결과가 빈 문자열인 태그를 `invalid_input`으로 거부한다.
 
 ### card
 | 열 | 타입 | 설명 |
