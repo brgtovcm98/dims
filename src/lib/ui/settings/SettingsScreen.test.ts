@@ -219,7 +219,8 @@ describe('P07 settings screen (H P07)', () => {
     expect(target.textContent).toContain('이 기기');
     expect(target.textContent).toContain('device-local');
     expect(target.textContent).toContain('1건');
-    expect(target.textContent).toContain('HTTP 500');
+    expect(target.textContent).toContain('서버 오류로 미디어를 업로드하지 못했습니다.');
+    expect(target.textContent).not.toContain('HTTP 500');
     expect(target.textContent).toContain('기기 시계가 빠름');
     expect(target.textContent).toContain('저장소 사용량');
     expect(target.textContent).toContain('지속 저장');

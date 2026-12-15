@@ -40,6 +40,37 @@ afterEach(() => {
   app.online = true;
 });
 
+describe('SettingsState error copy (M-7)', () => {
+  it('maps legacy stored English upload errors and sync errors to Korean while keeping details internal', async () => {
+    const runtime = getRuntime();
+    await runtime.db.media_cache.put({
+      sha256: 'a'.repeat(64),
+      mime: 'image/png',
+      size: 4,
+      blob: new Blob(['data']),
+      uploaded: 0,
+      upload_error: 'Failed to fetch',
+      last_used_at: NOW
+    });
+    const previous = app.status;
+    app.status = {
+      ...previous,
+      errors: ['reset pull: HTTP 503']
+    };
+    try {
+      const state = new SettingsState();
+      await state.reload();
+      expect(state.failedMedia[0]?.error).toMatch(/[가-힣]/);
+      expect(state.failedMedia[0]?.error).not.toContain('Failed to fetch');
+      expect(state.failedMedia[0]?.detail).toBe('Failed to fetch');
+      expect(state.syncErrors).toEqual(['동기화하지 못했습니다. 잠시 후 다시 시도해 주세요.']);
+      expect(state.syncErrors.join(' ')).not.toContain('HTTP');
+    } finally {
+      app.status = previous;
+    }
+  });
+});
+
 describe('SettingsState.resetDevice guards (F 6절)', () => {
   it('returns offline before clearing anything when app.online is false', async () => {
     const runtime = getRuntime();

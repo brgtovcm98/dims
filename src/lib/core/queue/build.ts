@@ -32,6 +32,8 @@ export interface QueueResult {
     reviews: number;
     new: number;
   };
+  /** Eligible Review-state cards due before today's end, before daily limits (C 4절 C9). */
+  dueReviews: number;
   remaining: {
     new: number;
     reviews: number;
@@ -199,6 +201,7 @@ function buildQueueWith(
       reviews: reviewShown.length - dayLearningShown,
       new: newShown.length
     },
+    dueReviews: reviews.length,
     remaining: {
       new: Math.max(0, limits.newRemaining - shownNewIds.size),
       reviews: Math.max(0, limits.reviewRemaining - shownReviewIds.size - shownNewIds.size)

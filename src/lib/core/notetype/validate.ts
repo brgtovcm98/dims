@@ -91,29 +91,33 @@ export function validateFieldName(
   const trimmed = typeof name === 'string' ? name.trim() : '';
 
   if (trimmed.length === 0) {
-    errors.push({ code: 'field_name_empty', message: 'field name must not be empty' });
+    errors.push({ code: 'field_name_empty', message: '필드 표시 이름을 입력하세요.' });
     return errors;
   }
 
   if (fields.some((field) => field.id !== excludeFieldId && field.name.trim() === trimmed)) {
     errors.push({
       code: 'field_name_duplicate',
-      message: `duplicate field name "${trimmed}"`
+      message: `필드 표시 이름 "${trimmed}"이(가) 중복되었습니다.`
     });
   }
   if (trimmed.includes('{') || trimmed.includes('}')) {
     errors.push({
       code: 'field_name_invalid_character',
-      message: `field name "${trimmed}" must not contain "{" or "}"`
+      message: `필드 이름 "${trimmed}"에는 "{" 또는 "}"를 쓸 수 없습니다.`
     });
   }
   if (FORBIDDEN_NAME_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
     errors.push({
       code: 'field_name_invalid_prefix',
-      message: `field name "${trimmed}" must not start with #, ^, / or @`
+      message: `필드 이름 "${trimmed}"은(는) #, ^, /, @로 시작할 수 없습니다.`
     });
   }
   return errors;
+}
+
+function faceLabel(face: 'front' | 'back'): string {
+  return face === 'front' ? '앞면' : '뒷면';
 }
 
 function textSize(text: string): number {
@@ -128,12 +132,12 @@ function validateFields(fields: readonly NoteTypeField[], errors: NoteTypeValida
     if (typeof field.id !== 'string' || field.id.trim().length === 0) {
       errors.push({
         code: 'field_id_empty',
-        message: `field #${index + 1} has an empty id`
+        message: `필드 #${index + 1}의 ID가 비어 있습니다.`
       });
     } else if (ids.has(field.id)) {
       errors.push({
         code: 'field_id_duplicate',
-        message: `duplicate field id "${field.id}"`,
+        message: `필드 ID "${field.id}"가 중복되었습니다.`,
         fieldId: field.id
       });
     } else {
@@ -144,14 +148,14 @@ function validateFields(fields: readonly NoteTypeField[], errors: NoteTypeValida
     if (name.length === 0) {
       errors.push({
         code: 'field_name_empty',
-        message: `field "#${field.id ?? index}" has an empty name`,
+        message: `필드 "#${field.id ?? index}"의 표시 이름이 비어 있습니다.`,
         fieldId: field.id
       });
     } else {
       if (names.has(name)) {
         errors.push({
           code: 'field_name_duplicate',
-          message: `duplicate field name "${name}"`,
+          message: `필드 표시 이름 "${name}"이(가) 중복되었습니다.`,
           fieldId: field.id
         });
       }
@@ -160,14 +164,14 @@ function validateFields(fields: readonly NoteTypeField[], errors: NoteTypeValida
       if (name.includes('{') || name.includes('}')) {
         errors.push({
           code: 'field_name_invalid_character',
-          message: `field name "${name}" must not contain "{" or "}"`,
+          message: `필드 이름 "${name}"에는 "{" 또는 "}"를 쓸 수 없습니다.`,
           fieldId: field.id
         });
       }
       if (FORBIDDEN_NAME_PREFIXES.some((prefix) => name.startsWith(prefix))) {
         errors.push({
           code: 'field_name_invalid_prefix',
-          message: `field name "${name}" must not start with #, ^, / or @`,
+          message: `필드 이름 "${name}"은(는) #, ^, /, @로 시작할 수 없습니다.`,
           fieldId: field.id
         });
       }
@@ -176,14 +180,14 @@ function validateFields(fields: readonly NoteTypeField[], errors: NoteTypeValida
     if (!FIELD_KINDS.has(field.kind)) {
       errors.push({
         code: 'field_kind_invalid',
-        message: `field "${field.id}" has an unknown kind "${String(field.kind)}"`,
+        message: `필드 "${field.id}"에 알 수 없는 형식 "${String(field.kind)}"이 지정되었습니다.`,
         fieldId: field.id
       });
     }
     if (typeof field.required !== 'boolean') {
       errors.push({
         code: 'field_required_invalid',
-        message: `field "${field.id}" must define required as a boolean`,
+        message: `필드 "${field.id}"의 필수 여부는 true 또는 false여야 합니다.`,
         fieldId: field.id
       });
     }
@@ -201,21 +205,21 @@ function validateSortField(
   if (sortField === undefined) {
     errors.push({
       code: 'sort_field_missing',
-      message: `sort_field_id "${String(definition.sort_field_id)}" does not exist`
+      message: `정렬 기준 필드 "${String(definition.sort_field_id)}"를 찾을 수 없습니다.`
     });
     return;
   }
   if (sortField.kind !== 'markdown') {
     errors.push({
       code: 'sort_field_not_text',
-      message: 'sort field must be a markdown field',
+      message: '정렬 기준은 Markdown 필드여야 합니다.',
       fieldId: sortField.id
     });
   }
   if (!sortField.required) {
     errors.push({
       code: 'sort_field_not_required',
-      message: 'sort field must be required',
+      message: '정렬 기준 필드는 필수여야 합니다.',
       fieldId: sortField.id
     });
   }
@@ -341,56 +345,42 @@ export function htmlSanitizeWarnings(html: string, templateId?: string): NoteTyp
 
   for (const tag of scanHtmlTags(html)) {
     if (!isAllowedSanitizeTag(tag.lower, 'html')) {
-      push('sanitize_tag', `<${tag.lower}> is removed by sanitizing`, tag.offset);
+      push('sanitize_tag', `<${tag.lower}> 태그는 제거됩니다`, tag.offset);
     }
 
     for (const attribute of tag.attributes) {
       const lower = attribute.lower;
       if (/^on[a-z]/.test(lower)) {
-        push(
-          'sanitize_attribute',
-          'event handler attributes are removed by sanitizing',
-          attribute.offset
-        );
+        push('sanitize_attribute', '이벤트 처리 속성은 제거됩니다', attribute.offset);
         continue;
       }
       if (!isAllowedSanitizeAttr(lower, 'html')) {
         push(
           'sanitize_attribute',
-          lower === 'style'
-            ? 'style attributes are removed by sanitizing'
-            : `attribute "${lower}" is removed by sanitizing`,
+          lower === 'style' ? 'style 속성은 제거됩니다' : `"${lower}" 속성은 제거됩니다`,
           attribute.offset
         );
         continue;
       }
       if (lower === 'src') {
         if (tag.lower !== 'img' && tag.lower !== 'audio') {
-          push(
-            'sanitize_attribute',
-            `src attribute on <${tag.lower}> is removed by sanitizing`,
-            attribute.offset
-          );
+          push('sanitize_attribute', `<${tag.lower}>의 src 속성은 제거됩니다`, attribute.offset);
         } else if (!isMediaPath((attribute.value ?? '').trim())) {
           push(
             'sanitize_url',
-            `<${tag.lower}> src is limited to /media/<sha256>`,
+            `<${tag.lower}>의 src는 /media/<sha256>만 허용됩니다`,
             attribute.offset
           );
         }
       } else if (lower === 'href' && tag.lower !== 'a') {
-        push(
-          'sanitize_attribute',
-          `href attribute on <${tag.lower}> is removed by sanitizing`,
-          attribute.offset
-        );
+        push('sanitize_attribute', `<${tag.lower}>의 href 속성은 제거됩니다`, attribute.offset);
       }
     }
   }
 
   const masked = maskHtmlComments(html);
   for (const match of masked.matchAll(/javascript\s*:/gi)) {
-    push('sanitize_url', 'javascript: URLs are removed by sanitizing', match.index ?? 0);
+    push('sanitize_url', 'javascript: URL은 제거됩니다', match.index ?? 0);
   }
 
   return warnings;
@@ -422,7 +412,7 @@ function validateBlocksTemplate(
     if (!Array.isArray(blocks)) {
       errors.push({
         code: 'template_face_empty',
-        message: `template "${templateId}" has no blocks on the ${face} face`,
+        message: `템플릿 "${templateId}"의 ${faceLabel(face)}에 블록이 없습니다.`,
         templateId
       });
       return;
@@ -432,7 +422,7 @@ function validateBlocksTemplate(
       if (!fieldIds.has(block.field_id)) {
         errors.push({
           code: 'template_field_missing',
-          message: `template "${templateId}" references missing field "${String(block.field_id)}" on the ${face} face`,
+          message: `템플릿 "${templateId}"의 ${faceLabel(face)}에서 없는 필드 "${String(block.field_id)}"를 참조합니다.`,
           templateId,
           fieldId: block.field_id
         });
@@ -443,7 +433,7 @@ function validateBlocksTemplate(
       if (!BLOCK_STYLES.has(block.style)) {
         errors.push({
           code: 'template_block_style_invalid',
-          message: `template "${templateId}" uses an unknown block style "${String(block.style)}" on the ${face} face`,
+          message: `템플릿 "${templateId}"의 ${faceLabel(face)}에 알 수 없는 블록 스타일 "${String(block.style)}"이 있습니다.`,
           templateId
         });
       }
@@ -451,7 +441,7 @@ function validateBlocksTemplate(
       if (seen.has(block.field_id)) {
         errors.push({
           code: 'template_face_duplicate',
-          message: `template "${templateId}" repeats field "${String(block.field_id)}" on the ${face} face`,
+          message: `템플릿 "${templateId}"의 ${faceLabel(face)}에서 필드 "${String(block.field_id)}"가 반복됩니다.`,
           templateId,
           fieldId: block.field_id
         });
@@ -462,7 +452,7 @@ function validateBlocksTemplate(
     if (validFields === 0) {
       errors.push({
         code: 'template_face_empty',
-        message: `template "${templateId}" needs at least one valid field on the ${face} face`,
+        message: `템플릿 "${templateId}"의 ${faceLabel(face)}에 유효한 필드가 하나 이상 필요합니다.`,
         templateId
       });
     }
@@ -488,7 +478,7 @@ function validateHtmlTemplate(
     if (textSize(html) > TEMPLATE_FACE_MAX_BYTES) {
       errors.push({
         code: 'template_html_too_large',
-        message: `template "${templateId}" ${face} HTML exceeds ${TEMPLATE_FACE_MAX_BYTES} bytes`,
+        message: `템플릿 "${templateId}"의 ${faceLabel(face)} HTML이 ${TEMPLATE_FACE_MAX_BYTES}바이트를 넘습니다.`,
         templateId
       });
     }
@@ -497,7 +487,7 @@ function validateHtmlTemplate(
     for (const issue of analysis.issues) {
       errors.push({
         code: issue.code,
-        message: `${issue.message} (template "${templateId}", ${face} face)`,
+        message: `${issue.message} (템플릿 "${templateId}", ${faceLabel(face)})`,
         line: issue.line,
         templateId
       });
@@ -508,7 +498,7 @@ function validateHtmlTemplate(
     if (!hasFaceContent && !backFollowsFront) {
       errors.push({
         code: 'template_face_empty',
-        message: `template "${templateId}" needs at least one valid field on the ${face} face`,
+        message: `템플릿 "${templateId}"의 ${faceLabel(face)}에 유효한 필드가 하나 이상 필요합니다.`,
         templateId
       });
     }
@@ -526,18 +516,18 @@ export function validateNoteTypeDefinition(
 
   const fields = Array.isArray(definition.fields) ? definition.fields : [];
   if (!Array.isArray(definition.fields)) {
-    errors.push({ code: 'fields_invalid', message: 'fields must be an array' });
+    errors.push({ code: 'fields_invalid', message: '필드 목록은 배열이어야 합니다.' });
   }
 
   const fieldIds = validateFields(fields, errors);
   validateSortField(definition, fields, errors);
 
   if (!Array.isArray(definition.templates)) {
-    errors.push({ code: 'templates_invalid', message: 'templates must be an array' });
+    errors.push({ code: 'templates_invalid', message: '템플릿 목록은 배열이어야 합니다.' });
   } else if (definition.templates.length === 0) {
     errors.push({
       code: 'templates_empty',
-      message: 'at least one template is required'
+      message: '카드 템플릿이 하나 이상 필요합니다.'
     });
   } else {
     const templateIds = new Set<string>();
@@ -545,12 +535,12 @@ export function validateNoteTypeDefinition(
       if (typeof template.id !== 'string' || template.id.trim().length === 0) {
         errors.push({
           code: 'template_id_empty',
-          message: 'template id must not be empty'
+          message: '템플릿 ID는 비워 둘 수 없습니다.'
         });
       } else if (templateIds.has(template.id)) {
         errors.push({
           code: 'template_id_duplicate',
-          message: `duplicate template id "${template.id}"`,
+          message: `템플릿 ID "${template.id}"가 중복되었습니다.`,
           templateId: template.id
         });
       } else {
@@ -565,7 +555,7 @@ export function validateNoteTypeDefinition(
         const unknown = template as { id?: unknown };
         errors.push({
           code: 'template_mode_invalid',
-          message: `template "${String(unknown.id)}" has an unknown mode`,
+          message: `템플릿 "${String(unknown.id)}"의 방식을 알 수 없습니다.`,
           templateId: typeof unknown.id === 'string' ? unknown.id : undefined
         });
       }
@@ -576,7 +566,7 @@ export function validateNoteTypeDefinition(
   if (textSize(css) > NOTE_TYPE_CSS_MAX_BYTES) {
     errors.push({
       code: 'css_too_large',
-      message: `type CSS exceeds ${NOTE_TYPE_CSS_MAX_BYTES} bytes`
+      message: `유형 CSS가 ${NOTE_TYPE_CSS_MAX_BYTES}바이트를 넘습니다.`
     });
   }
   warnings.push(...cssSanitizeWarnings(css));

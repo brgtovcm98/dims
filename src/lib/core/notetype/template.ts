@@ -126,7 +126,7 @@ function resolveReference(
 function unknownFieldIssue(reference: string, line: number): TemplateIssue {
   return {
     code: 'template_unknown_field',
-    message: `unknown field reference "{{${reference}}}"`,
+    message: `알 수 없는 필드 참조 "{{${reference}}}"`,
     line,
     reference
   };
@@ -157,7 +157,7 @@ export function analyzeTemplateFace(
     if (content.length === 0) {
       issues.push({
         code: 'template_empty_reference',
-        message: 'empty template reference',
+        message: '템플릿 참조가 비어 있습니다.',
         line
       });
       continue;
@@ -169,7 +169,7 @@ export function analyzeTemplateFace(
         if (face === 'front') {
           issues.push({
             code: 'template_front_self_reference',
-            message: '{{@앞면}} can only be used on the back face',
+            message: '{{@앞면}}은 뒷면에서만 사용할 수 있습니다.',
             line,
             reference: content
           });
@@ -186,14 +186,14 @@ export function analyzeTemplateFace(
       if (open === undefined) {
         issues.push({
           code: 'template_zone_mismatch',
-          message: `unexpected closing zone "{{${content}}}"`,
+          message: `예상하지 못한 닫는 구역 "{{${content}}}"입니다.`,
           line,
           reference: content
         });
       } else if (open.key !== closing.key) {
         issues.push({
           code: 'template_zone_mismatch',
-          message: `closing zone "{{${content}}}" does not match "{{${open.reference}}}" opened on line ${open.line}`,
+          message: `닫는 구역 "{{${content}}}"이 ${open.line}행의 "{{${open.reference}}}"와 일치하지 않습니다.`,
           line,
           reference: content
         });
@@ -225,7 +225,7 @@ export function analyzeTemplateFace(
   for (const zone of zones) {
     issues.push({
       code: 'template_unclosed_zone',
-      message: `zone "{{${zone.reference}}}" opened on line ${zone.line} is not closed`,
+      message: `구역 "{{${zone.reference}}}"이 ${zone.line}행에서 열렸지만 닫히지 않았습니다.`,
       line: zone.line,
       reference: zone.reference
     });

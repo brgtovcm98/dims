@@ -216,6 +216,8 @@ describe('pushOutbox', () => {
       payload: expect.objectContaining({ fields: { front: 'LOCAL', back: 'Back' } })
     });
     expect(await db.outbox.count()).toBe(0);
+    expect(outcome.errors.join(' ')).toContain('노트 유형 버전');
+    expect(outcome.errors.join(' ')).not.toContain('schema_changed');
 
     const local = (await db.note.get('note-1'))!;
     const serverNote = {
@@ -261,5 +263,8 @@ describe('pushOutbox', () => {
     expect(outcome.conflicts).toBe(0);
     expect(await db.schema_conflict.count()).toBe(0);
     expect(await db.outbox.count()).toBe(0);
+    expect(outcome.errors.join(' ')).toContain('입력 값이 올바르지 않습니다');
+    expect(outcome.errors.join(' ')).not.toContain('invalid_input');
+    expect(outcome.errors.join(' ')).not.toContain('deck-invalid');
   });
 });

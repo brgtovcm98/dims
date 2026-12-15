@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHttpDevicesApi, type DeviceItem } from './api.js';
+import { createHttpDevicesApi, devicesApiErrorMessage, type DeviceItem } from './api.js';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -34,18 +34,24 @@ describe('devices API contract (E 1절, F 6절)', () => {
     expect(calls[0]?.init?.credentials).toBe('same-origin');
   });
 
-  it('returns the E 2절 error message for non-200 responses', async () => {
+  it('maps non-200 responses to Korean without exposing server English text', async () => {
     const api = createHttpDevicesApi((async () =>
       jsonResponse(401, {
         error: { code: 'unauthorized', message: 'A session is required' }
       })) as typeof fetch);
 
-    await expect(api.list()).resolves.toEqual({
+    const outcome = await api.list();
+    expect(outcome).toEqual({
       ok: false,
       offline: false,
       status: 401,
-      message: 'A session is required'
+      message: '다시 로그인해 주세요.'
     });
+    if (!outcome.ok) expect(outcome.message).not.toContain('A session is required');
+    expect(devicesApiErrorMessage(403, 'fallback')).toBe('권한이 없습니다. 다시 로그인해 주세요.');
+    expect(devicesApiErrorMessage(409, 'fallback')).toBe('현재 기기는 폐기할 수 없습니다.');
+    expect(devicesApiErrorMessage(500, 'fallback')).toContain('서버 오류');
+    expect(devicesApiErrorMessage(undefined, 'fallback')).toBe('fallback');
   });
 
   it('reports offline network failures without throwing', async () => {
@@ -76,16 +82,18 @@ describe('devices API contract (E 1절, F 6절)', () => {
     expect(calls[0]?.init?.method).toBe('POST');
   });
 
-  it('surfaces revoke errors', async () => {
+  it('surfaces revoke errors in Korean', async () => {
     const api = createHttpDevicesApi((async () =>
       jsonResponse(404, {
         error: { code: 'not_found', message: 'device not found: x' }
       })) as typeof fetch);
-    await expect(api.revoke('x')).resolves.toEqual({
+    const outcome = await api.revoke('x');
+    expect(outcome).toEqual({
       ok: false,
       offline: false,
       status: 404,
-      message: 'device not found: x'
+      message: '기기를 찾을 수 없습니다.'
     });
+    if (!outcome.ok) expect(outcome.message).not.toContain('device not found');
   });
 });
