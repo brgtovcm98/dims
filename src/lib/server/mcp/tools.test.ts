@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { sha256HexOfText } from '../../core/ids/sha256.js';
-import { apiToken, auditLog, card, note, noteTag } from '../db/schema.js';
+import { apiToken, auditLog, card, deck, note, noteTag } from '../db/schema.js';
 import { createTestDatabase, type TestDatabase } from '../db/testing.js';
 import { createBearerVerifier } from './auth.js';
 import { createDimsMcpHandler } from './handler.js';
@@ -95,7 +95,86 @@ async function callTool(
   };
 }
 
+async function postRpc(
+  body: unknown,
+  token: string
+): Promise<{ status: number; raw: unknown; text: string }> {
+  const handler = createDimsMcpHandler({
+    verifyToken: createBearerVerifier(current.db, () => NOW),
+    getDb: () => current.db,
+    now: () => NOW
+  });
+  const response = await handler(
+    new Request('http://localhost/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify(body)
+    })
+  );
+  const text = await response.text();
+  let raw: unknown = text;
+  try {
+    raw = JSON.parse(text) as unknown;
+  } catch {
+    // SSE batch responses stay as text; callers that assert JSON use single messages.
+  }
+  return { status: response.status, raw, text };
+}
+
+function batchBody(calls: Array<{ id: number; name: string; args?: Record<string, unknown> }>) {
+  return calls.map((call) => ({
+    jsonrpc: '2.0',
+    id: call.id,
+    method: 'tools/call',
+    params: { name: call.name, arguments: call.args ?? {} }
+  }));
+}
+
 describe('MCP tools over Streamable HTTP (E 3·4절)', () => {
+  it('rejects a read token JSON-RPC batch with any write tool and leaves data untouched', async () => {
+    const body = batchBody([
+      { id: 1, name: 'list_decks' },
+      { id: 2, name: 'create_deck', args: { name: 'Batch Bypass Deck' } }
+    ]);
+    const result = await postRpc(body, READ_TOKEN);
+    expect(result.status).toBe(403);
+    expect(result.raw).toEqual({
+      error: {
+        code: 'forbidden',
+        message: 'Token scope does not allow this tool',
+        details: { tool: 'create_deck', required_scope: 'write' }
+      }
+    });
+    expect(current.db.select().from(deck).all()).toHaveLength(0);
+  });
+
+  it('allows a write token JSON-RPC batch with a read and a write tool', async () => {
+    const body = batchBody([
+      { id: 1, name: 'list_decks' },
+      { id: 2, name: 'create_deck', args: { name: 'Batch Allowed Deck' } }
+    ]);
+    const result = await postRpc(body, WRITE_TOKEN);
+    expect(result.status).toBe(200);
+    expect(
+      current.db.select().from(deck).where(eq(deck.name, 'Batch Allowed Deck')).all()
+    ).toHaveLength(1);
+  });
+
+  it('does not treat an unknown tool name as an allowed read scope', async () => {
+    const result = await postRpc(batchBody([{ id: 1, name: 'not_a_real_tool' }]), READ_TOKEN);
+    expect(result.status).toBe(403);
+    expect(result.raw).toEqual({
+      error: {
+        code: 'forbidden',
+        message: 'Token scope does not allow this tool',
+        details: { tool: 'not_a_real_tool', required_scope: 'write' }
+      }
+    });
+  });
   it('rejects a read token write tool call with HTTP 403 and leaves data untouched', async () => {
     const result = await callTool(
       'add_notes',

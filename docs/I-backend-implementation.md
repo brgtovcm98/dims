@@ -160,6 +160,7 @@ DOM 없이 문자열만 다룬다. 정제와 DOM 작업은 브라우저 `CardVie
 - `scanCloze(text) → { tokens, nested }`: `{{cN::정답::힌트}}` 토큰 규칙의 원천이다. `core/cardgen`(카드 `card_ord` 판정)과 `core/render`(치환)가 같은 해석을 쓴다. 정답·힌트에 홑중괄호는 허용하고, `{{c<숫자>`로 중첩되면 그 열린 쪽을 토큰으로 보지 않고 `nested`로 알린다(D 2절).
 - `hasFieldValue(value)`: D 1절의 값 판정(공백·서식만 제외, 유효 미디어 참조는 값으로 인정). 카드 생성과 렌더 조합이 같은 판정을 쓴다.
 - `plainText(markdown)`: 마크다운·클로즈 구문 제거. `sort_text`, 검색 색인, 중복 검사에 같은 함수를 쓴다(E 2절 "브라우저와 서버가 같은 노트를 찾도록").
+- `decodeHtmlEntities(text)`: 이름 엔티티와 양의 유니코드 스칼라 값(서로게이트 제외, `U+10FFFF` 이하)인 숫자 엔티티만 치환한다. 범위 밖 숫자 엔티티·서로게이트·`&#0;`은 예외 없이 원문을 유지한다.
 - `checksum(sortText)`: 정규화(NFC, 앞뒤 공백 제거, 연속 공백 하나로, 소문자) 후 SHA-256 앞 8바이트를 부호 있는 정수로. SQLite `integer`와 IndexedDB `number`에 같이 들어가도록 53비트로 자른다.
 - `normalizeTag(tag)`: 소문자, 앞뒤 공백 제거, 공백을 `_`로, `::` 앞뒤 공백 제거.
 - `normalizeGroupName(name)`: 앞뒤 공백 제거, 빈 문자열이면 `null`(B `deck`).
@@ -233,10 +234,10 @@ kind별 처리기:
 | `review` | `review_log` 추가. 카드의 마지막 유효 복습보다 `review_time`이 늦고 `*_before`가 서버 카드와 같으면 op의 결과 상태를 다시 계산해 적용(스케줄은 클라이언트 값을 믿지 않고 `core/scheduler.review`로 서버가 계산). 아니면 `replay`. `buried_card_ids`의 형제 매장 적용. 카드가 삭제됐으면 로그만 남김(F 5절) |
 | `reset` | `review_log(kind='reset')` 추가, 카드 초기화 |
 | `undo` | `review_undo` 추가. 되돌린 복습이 서버 기준 마지막 유효 복습이면 `*_before`로 복원, 아니면 `replay`. 형제 매장 해제(C 8절) |
-| `upsert settings` | 행 LWW(`updated_at`) |
+| `upsert settings` | 행 LWW(`updated_at`). C 2절 값 규칙(timezone·steps·desired_retention·leech_action·model·weights·weights_version) 위반은 `invalid_input`으로 거부 |
 | `upsert deck` | 행 LWW. 같은 그룹 이름 충돌이면 ` (2)`, ` (3)`… 붙여 저장하고 `conflict_resolved` + `renamed_to` + `audit_log`(F 5절) |
 | `upsert note_type` | payload의 `note_type_version` 전체를 같은 트랜잭션에서 검증·저장. 같은 버전 ID에 다른 내용이면 거부. 현재 포인터는 LWW, 시각이 같으면 버전 ID 사전순 최댓값(F 5절) |
-| `upsert note` | 버전 불일치 검사를 LWW보다 먼저(F 5절). 불일치면 `rejected: schema_changed` + `schema_rejection` 보관. 통과하면 행 LWW → `cardgen`으로 카드 목록 확정(덱 이동 시 `card.deck_id` 갱신) → `note_fts` 갱신 → `card_ids` 응답 |
+| `upsert note` | 버전 불일치와 `notetype` 변경(D 1절) 검사를 LWW보다 먼저(F 5절). 버전 불일치면 `rejected: schema_changed` + `schema_rejection` 보관, `notetype`이 다르면 `invalid_input` 거부. 통과하면 행 LWW → `cardgen`으로 카드 목록 확정(덱 이동 시 `card.deck_id` 갱신) → `note_fts` 갱신 → `card_ids` 응답 |
 | `upsert note_tag` | `(note_id, tag)` 행 LWW |
 | `upsert card` | `suspended`, `buried_until` 열만 LWW. 다른 열은 무시(F 3절) |
 | `delete note_tag` | `(note_id, tag)` 행 소프트 삭제. 같은 행의 upsert와는 `updated_at` LWW로 정한다 |
@@ -304,10 +305,10 @@ kind별 처리기:
 - `routes/mcp/+server.ts`에서 `mcp-handler`의 `createMcpHandler`로 도구를 등록하고 `withMcpAuth`로 Bearer를 검증해 GET·POST로 내보낸다(E 3절). `mcp-handler` 2.5.0의 `registerTool`은 `inputSchema`에 `zod` 스키마를 받고 핸들러 두 번째 인자 `ctx.http.authInfo`로 인증 정보를 준다.
 - Bearer 검증(`auth/bearer.ts`, `mcp/auth.ts`가 재노출): `sha256(token)`으로 `api_token` 조회 → 폐기·만료면 `401` → 성공 시 `last_used_at` 갱신(60초 간격으로 묶음) → `clientId = tokenId`, `scopes`를 `withMcpAuth`가 요청에 붙인다. 쿠키는 `/mcp`에서 보지 않는다.
 - 도구 하나당 파일 하나(`server/mcp/tools/*.ts`): `list_note_types`, `get_note_type`, `list_decks`, `search_notes`, `get_note`, `get_stats`, `add_notes`, `update_note`, `create_deck`, `delete_notes`, `suspend_cards`. `ping`은 M5에서 제거한다.
-- 각 도구는 `scope`(`read` | `write`)를 선언하고 공통 래퍼가 범위를 검사한다. `write` 토큰은 읽기 도구도 호출한다. `read` 토큰의 쓰기 도구 호출은 MCP 핸들러 바깥의 인증 래퍼가 요청 본문의 `tools/call` 도구 이름을 보고 HTTP `403` JSON 오류(E 2절 형식, `details.tool`, `details.required_scope`)로 끝낸다.
+- 각 도구는 `scope`(`read` | `write`)를 선언하고 공통 래퍼가 범위를 검사한다. `write` 토큰은 읽기 도구도 호출한다. `read` 토큰의 쓰기 도구 호출은 MCP 핸들러 바깥의 인증 래퍼가 요청 본문의 `tools/call` 도구 이름을 보고 HTTP `403` JSON 오류(E 2절 형식, `details.tool`, `details.required_scope`)로 끝낸다. 요청 본문이 JSON-RPC batch 배열이면 모든 `tools/call`을 각각 검사하고, 알 수 없는 도구 이름은 `write` 범위를 요구한다.
 - 입력 스키마는 `shared/schema/mcp.ts`의 zod를 쓴다. 출력은 요약 텍스트(`content[0].text`)와 `structuredContent`를 함께 주고, 도구 오류는 `isError: true` + `structuredContent.error`다. 목록·검색 도구는 `cursor`(마지막 ID)로 다음 페이지를 안내한다(E 3절).
 - 도구 진입점은 `ctx.actor = 'mcp'`, `ctx.tokenId = ctx.http?.authInfo?.clientId`, `ctx.now = Date.now()`로 서비스 함수만 호출한다. 규칙·검증·감사 기록은 서비스 계층에 둔다. `add_notes`의 `source_ref`에는 요청의 JSON-RPC id를 문자열로 남긴다.
-- `mcp-handler`의 `withMcpAuth`는 검증된 `AuthInfo`를 `req.auth`에 붙인 뒤 내부 핸들러를 호출하므로, 그 안쪽에서 요청 본문을 복사해 `tools/call`의 도구 범위를 먼저 검사한다.
+- `mcp-handler`의 `withMcpAuth`는 검증된 `AuthInfo`를 `req.auth`에 붙인 뒤 내부 핸들러를 호출하므로, 그 안쪽에서 요청 본문을 복사해 모든 `tools/call`의 도구 범위를 먼저 검사한다.
 
 ## 7. 인증
 

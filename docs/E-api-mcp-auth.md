@@ -122,7 +122,7 @@ AI의 추가와 삭제 모두 사람이 웹 UI의 **AI 검토 탭**(`/notes?tab=
 
 ### 도구 입출력과 오류
 - 모든 도구는 성공 시 `content: [{ type: "text", text: <요약> }]`와 `structuredContent`(JSON)을 함께 준다. 실패한 도구 호출은 `isError: true`와 `structuredContent: { error: { code, message, details? } }`를 돌려준다. `code`는 2절 오류 코드 또는 `conflict`(예: `details.reason = "schema_changed"`)다.
-- 토큰 `scopes`에 `write`가 있으면 쓰기 도구를 호출할 수 있고, 읽기 도구는 `read` 또는 `write`로 호출할 수 있다. `read` 토큰의 쓰기 도구 호출은 `/mcp`가 HTTP `403`과 `{ error: { code: "forbidden", message, details: { tool, required_scope: "write" } } }`로 거절한다.
+- 토큰 `scopes`에 `write`가 있으면 쓰기 도구를 호출할 수 있고, 읽기 도구는 `read` 또는 `write`로 호출할 수 있다. `read` 토큰의 쓰기 도구 호출은 `/mcp`가 HTTP `403`과 `{ error: { code: "forbidden", message, details: { tool, required_scope: "write" } } }`로 거절한다. JSON-RPC batch 요청은 본문의 모든 `tools/call`을 각각 검사하고, 도구 목록에 없는 알 수 없는 이름은 `write` 범위가 있어야 통과한다.
 - 도구 입력은 `shared/schema/mcp.ts`의 zod 스키마로 검증한다. 목록·검색 도구의 `limit`은 기본 20·최대 100이고, `cursor`는 마지막으로 돌려준 행의 ID(String)다. 결과는 ID 오름차순이며 다음 페이지가 있으면 `structuredContent.next_cursor`에 마지막 ID를 준다.
 - `list_note_types` 입력 `{}` → `{ note_types: [{ id, name, current_version_id, archived_at }], next_cursor }`. 보관(`archived_at` 존재)되지 않은 유형만 돌려준다.
 - `get_note_type` 입력 `{ id, version_id? }` → `{ id, name, current_version_id, version_id, definition }`. `version_id`를 생략하면 현재 버전을 쓰고, 그 버전의 필드(`id`, `name`, `kind`, `required`), 정렬 필드, 템플릿(HTML 방식이면 `front_html`·`back_html`와 유형 `css` 포함)을 정의 그대로 돌려준다. 없으면 `not_found`.
@@ -168,7 +168,7 @@ AI의 추가와 삭제 모두 사람이 웹 UI의 **AI 검토 탭**(`/notes?tab=
 - 같은 임포트 작업을 두 번 실행 요청 → 한 번만 적용.
 - 2글자 검색어("구동")와 3글자 이상 검색어 + 구조화 필터(`deck_id`, `group_name`, `tag`, `status`)가 서버와 브라우저에서 같은 노트를 찾음.
 - 폐기·만료한 토큰으로 MCP 호출 → 401. 세션 쿠키만으로 `/mcp` 호출 → 401. Bearer 토큰만으로 웹 API 호출 → 401.
-- `read` 범위 토큰으로 `add_notes`·`delete_notes` → 403.
+- `read` 범위 토큰으로 `add_notes`·`delete_notes` → 403. 읽기·쓰기 도구를 섞은 JSON-RPC batch와 알 수 없는 도구 이름도 403이며 DB가 바뀌지 않는다.
 - `add_notes`로 추가한 노트는 `status=draft`이며 학습 큐에 없음. `add_notes` 호출 내용은 같은 트랜잭션에서 `audit_log`에 남되 카드 내용·토큰 원문은 없음.
 - `delete_notes` 호출 시 노트가 즉시 삭제되지 않고 `status=pending_delete`로 바뀌며 학습 큐에서 제외됨. 웹 UI(API 또는 동기화)에서 확정하면 삭제, 취소하면 `active` 복귀. 같은 `delete_notes`를 다시 보내도 중복 변경·감사 없음.
 - `update_note`가 저장된 노트 버전과 다르면 `schema_changed`와 서버 버전 ID를 돌려주고 쓰지 않음.
