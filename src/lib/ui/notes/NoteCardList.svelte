@@ -93,7 +93,7 @@
   .card-top {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     min-width: 0;
   }
 
@@ -174,7 +174,7 @@
 
   .chip {
     display: inline-block;
-    padding: 2px 8px;
+    padding: 2px var(--dims-space-1);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-soft);
     color: var(--dims-ink);
@@ -195,7 +195,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--dims-space-1);
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
     min-width: 0;
@@ -215,7 +215,7 @@
 
   .empty {
     display: block;
-    padding: 32px 12px;
+    padding: var(--dims-space-4) 12px;
     text-align: center;
     color: var(--dims-ink-muted);
   }

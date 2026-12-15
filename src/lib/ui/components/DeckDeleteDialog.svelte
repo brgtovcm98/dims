@@ -70,7 +70,7 @@
   }
 
   .stat + .stat {
-    padding-left: 32px;
+    padding-left: var(--dims-space-4);
     border-left: 1px solid var(--dims-line);
   }
 
@@ -95,11 +95,11 @@
 
   @media (max-width: 767px) {
     .stats {
-      padding: 12px 16px;
+      padding: 12px var(--dims-space-2);
     }
 
     .stat + .stat {
-      padding-left: 16px;
+      padding-left: var(--dims-space-2);
     }
   }
 </style>

@@ -584,7 +584,7 @@
 
   th,
   td {
-    padding: 8px 10px;
+    padding: var(--dims-space-1) 10px;
     border-bottom: 1px solid var(--dims-line);
     text-align: left;
     vertical-align: middle;
@@ -624,7 +624,7 @@
     display: inline-flex;
     align-items: center;
     min-height: 24px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border-radius: 999px;
     background: var(--dims-soft);
     color: var(--dims-ink);
@@ -670,7 +670,7 @@
 
   .audit-filters select {
     min-height: var(--dims-field-compact-h);
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);

@@ -17,7 +17,7 @@
     display: inline-flex;
     align-items: center;
     min-height: 24px;
-    padding: 0 8px;
+    padding: 0 var(--dims-space-1);
     border-radius: 999px;
     font-size: var(--dims-text-xs);
     font-weight: 600;

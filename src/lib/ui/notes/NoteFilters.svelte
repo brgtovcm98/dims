@@ -324,7 +324,7 @@
     max-width: 100%;
     max-height: min(70vh, 520px);
     overflow: auto;
-    padding: 16px;
+    padding: var(--dims-space-2);
     border: 1px solid var(--dims-line);
     border-radius: var(--dims-radius-lg);
     background: var(--dims-paper);
@@ -336,7 +336,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--dims-space-1);
     color: var(--dims-ink);
   }
 
@@ -368,7 +368,7 @@
   .check {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--dims-space-1);
     min-height: 36px;
     color: var(--dims-body);
     font-size: var(--dims-text-sm);
@@ -393,7 +393,7 @@
   @media (max-width: 767px) {
     .filters {
       flex-wrap: wrap;
-      gap: 8px;
+      gap: var(--dims-space-1);
     }
 
     .search {
@@ -477,7 +477,7 @@
       position: static;
       width: 100%;
       max-height: none;
-      margin-top: 8px;
+      margin-top: var(--dims-space-1);
       border-radius: var(--dims-radius);
     }
   }

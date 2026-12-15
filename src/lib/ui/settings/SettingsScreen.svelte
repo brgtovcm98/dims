@@ -1195,7 +1195,7 @@
     background: var(--dims-paper);
     color: var(--dims-ink);
     font-weight: 650;
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--dims-ink) 12%, transparent);
+    box-shadow: var(--dims-shadow-control);
   }
 
   .segment:has(input:focus-visible) {
@@ -1435,7 +1435,7 @@
     display: flex;
     justify-content: space-between;
     gap: var(--dims-space-2);
-    padding: 8px 0;
+    padding: var(--dims-space-1) 0;
     border-bottom: 1px solid var(--dims-line);
     font-size: var(--dims-text-sm);
   }
@@ -1543,7 +1543,7 @@
     display: inline-flex;
     align-items: center;
     min-height: var(--dims-button-h);
-    padding: 0 16px;
+    padding: 0 var(--dims-space-2);
     border-radius: var(--dims-radius);
     background: var(--dims-ink);
     color: var(--dims-on-primary);
@@ -1562,7 +1562,7 @@
     display: grid;
     place-items: center;
     padding: var(--dims-space-2);
-    background: rgb(11 11 12 / 48%);
+    background: var(--dims-scrim);
   }
 
   .reset-dialog {
@@ -1628,7 +1628,7 @@
 
     .tabs button {
       min-height: 35px;
-      padding-bottom: 8px;
+      padding-bottom: var(--dims-space-1);
       font-size: var(--dims-text-xs);
     }
 

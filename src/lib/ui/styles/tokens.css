@@ -40,6 +40,8 @@
   --dims-surface-success: #edf8f3;
   --dims-surface-alert: #fdf2f3;
   --dims-on-primary: #ffffff;
+  --dims-on-danger: #ffffff;
+  --dims-scrim: rgb(11 11 12 / 48%);
 
   /* Measurements */
   --dims-space-1: 8px;
@@ -78,6 +80,8 @@
   --dims-text-hero: 32px;
 
   --dims-shadow-popover: 0 12px 32px rgb(20 20 20 / 12%);
+  --dims-shadow-control: 0 1px 2px rgb(20 20 20 / 10%);
+  --dims-shadow-panel: -8px 0 24px rgb(20 20 20 / 12%);
 }
 
 :root[data-theme='dark'] {
@@ -105,6 +109,10 @@
   --dims-surface-success: #12261f;
   --dims-surface-alert: #2a171b;
   --dims-on-primary: #111113;
+  --dims-on-danger: #111113;
+  --dims-scrim: rgb(11 11 12 / 48%);
 
   --dims-shadow-popover: 0 12px 32px rgb(0 0 0 / 45%);
+  --dims-shadow-control: 0 1px 2px rgb(0 0 0 / 45%);
+  --dims-shadow-panel: -8px 0 24px rgb(0 0 0 / 45%);
 }
