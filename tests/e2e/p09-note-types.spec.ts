@@ -17,6 +17,7 @@ import {
   openSecondDevice,
   openWithSession,
   rateCurrent,
+  resetServerSettings,
   saveNote,
   seedCustomType,
   seedDeck,
@@ -35,6 +36,14 @@ import {
 
 const STUDY_CARD_SELECTOR = '[role="group"][aria-label="학습 카드 (탭하면 정답 보기)"] .card-host';
 const PREVIEW_CARD_SELECTOR = 'section[aria-label="미리보기"] .card-host';
+
+test.beforeEach(async () => {
+  await resetServerSettings();
+});
+
+test.afterEach(async () => {
+  await resetServerSettings();
+});
 
 async function addFieldViaDialog(page: Page, name: string, required: boolean): Promise<void> {
   await page.getByRole('button', { name: '+ 필드 추가', exact: true }).click();
@@ -275,7 +284,6 @@ test('P09 13: Japanese word type creates four cards and clearing 예문 해석 d
   await fillField(page, fields['뜻'], meaning);
   await fillField(page, fields['예문'], example);
   await fillField(page, fields['예문 해석'], translation);
-  await page.waitForTimeout(300);
   const isPhone = test.info().project.name === 'phone-chromium';
   if (isPhone) await page.getByRole('tab', { name: '미리보기', exact: true }).click();
   await expect(page.getByRole('region', { name: '카드 미리보기' })).toContainText('4장');
@@ -327,7 +335,6 @@ test('P09 13: Japanese word type creates four cards and clearing 예문 해석 d
   await expect(page.getByRole('heading', { name: '노트 편집' })).toBeVisible();
   await expect(page.locator(`#field-${fields['예문 해석']}`)).toHaveValue(translation);
   await fillField(page, fields['예문 해석'], '');
-  await page.waitForTimeout(300);
   if (isPhone) await page.getByRole('tab', { name: '미리보기', exact: true }).click();
   await expect(page.getByRole('region', { name: '카드 미리보기' })).toContainText('3장');
   if (isPhone) await page.getByRole('tab', { name: '편집', exact: true }).click();
@@ -536,7 +543,6 @@ test('P09 14: renamed/reordered fields save a confirmed new version and D11 keep
 
   const exampleValue = unique('P09-14-example');
   await fillField(page, newFieldId, exampleValue);
-  await page.waitForTimeout(300);
   await page.getByRole('button', { name: /^(변경 사항 저장|저장)$/ }).click();
   await expect(applyDialog.getByRole('heading', { name: '새 버전을 적용할까요?' })).toBeVisible();
   const applySummary = applyDialog.locator('.apply-summary');
@@ -682,7 +688,6 @@ test('P09 15: two devices create different versions offline and their notes keep
       await fillField(page, 'word', values.word);
       await fillField(page, 'meaning', values.meaning);
       await fillField(page, 'memo', values.memo);
-      await page.waitForTimeout(300);
       await saveNote(page);
 
       await expect
@@ -907,7 +912,6 @@ test('P09 15 regression: note type version and note in the same push batch are b
   const meaning = unique('배치 뜻');
   await fillField(page, 'word', word);
   await fillField(page, 'meaning', meaning);
-  await page.waitForTimeout(300);
   await saveNote(page);
 
   await expect
@@ -1090,7 +1094,6 @@ test('P09 17: HTML/CSS starter code, two-column layout, sanitization, fixed over
   await expect(page.locator('#field-word')).toBeVisible();
   await fillField(page, 'word', word);
   await fillField(page, 'meaning', meaning);
-  await page.waitForTimeout(300);
   await saveNote(page);
 
   await page.goto(`/study/${deckId}`);

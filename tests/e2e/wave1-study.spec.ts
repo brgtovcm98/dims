@@ -59,7 +59,6 @@ test('group study mixes cards from decks in the same group', async ({ context })
     await expect(
       page.getByText(marker === 'alpha-front' ? 'alpha-back' : 'beta-back')
     ).toBeVisible();
-    await page.waitForTimeout(450);
     await rateCurrent(page);
   }
 

@@ -82,7 +82,6 @@ test('two-device sync: note add, edit and review pull to the other device', asyn
       await pageA.getByLabel('덱').selectOption(deckId);
       await fillField(pageA, 'front', addedFront);
       await fillField(pageA, 'back', 'added-back');
-      await pageA.waitForTimeout(300);
       await saveNote(pageA);
 
       await expect
@@ -134,7 +133,6 @@ test('two-device sync: note add, edit and review pull to the other device', asyn
       await expect(pageA.locator('#field-front')).toHaveValue(addedFront);
       await fillField(pageA, 'front', editedFront);
       await fillField(pageA, 'back', 'edited-back');
-      await pageA.waitForTimeout(300);
       await saveNote(pageA);
 
       const editedRow = (await localRows<NoteRow>(pageA, 'note')).find(
@@ -285,12 +283,10 @@ test('two-device sync: concurrent edits resolve by updated_at LWW and offline re
 
       await fillField(pageA, 'front', lwwAFront);
       await fillField(pageA, 'back', 'back-A');
-      await pageA.waitForTimeout(300);
       await saveNote(pageA);
 
       await fillField(pageB, 'front', lwwBFront);
       await fillField(pageB, 'back', 'back-B');
-      await pageB.waitForTimeout(300);
       await saveNote(pageB);
 
       const localA = (await localRows<NoteRow>(pageA, 'note')).find(
@@ -363,7 +359,14 @@ test('two-device sync: concurrent edits resolve by updated_at LWW and offline re
 
       await rateCurrent(pageA, '쉬움');
       await expect(pageA.getByRole('heading', { name: '오늘 학습 끝' })).toBeVisible();
-      await pageA.waitForTimeout(30);
+      const firstReviewTime = (await localRows<ReviewLogRow>(pageA, 'review_log')).find(
+        (row) => row.card_id === mergeCardId
+      )?.review_time;
+      expect(firstReviewTime).toBeDefined();
+      // Offline reviews must carry distinct wall-clock times; wait for the next ms.
+      await expect
+        .poll(() => Date.now(), { timeout: 5_000, intervals: [5, 10] })
+        .toBeGreaterThan(firstReviewTime!);
       await rateCurrent(pageB, '쉬움');
       await expect(pageB.getByRole('heading', { name: '오늘 학습 끝' })).toBeVisible();
 
@@ -472,19 +475,19 @@ test('D12: changed device blocks sync across reload and direct entry until the u
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog.getByRole('heading', { name: '기기 변경 확인' })).toBeVisible();
     await expect(dialog).toContainText(/변경 [1-9]\d*건/);
-    await page.waitForTimeout(400);
+    await page.waitForLoadState('networkidle');
     expect(pushes).toHaveLength(0);
 
     await page.reload();
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog.getByRole('heading', { name: '기기 변경 확인' })).toBeVisible();
-    await page.waitForTimeout(400);
+    await page.waitForLoadState('networkidle');
     expect(pushes).toHaveLength(0);
 
     await page.goto('/');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog.getByRole('heading', { name: '기기 변경 확인' })).toBeVisible();
-    await page.waitForTimeout(400);
+    await page.waitForLoadState('networkidle');
     expect(pushes).toHaveLength(0);
     const stateBefore = await localSyncState(page);
     expect(stateBefore.device_id).not.toBe(session.deviceId);

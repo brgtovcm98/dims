@@ -3,6 +3,7 @@ import type { NoteTypeDefinition } from '../../src/lib/shared/types.js';
 import {
   chooseNoteType,
   fillField,
+  localRows,
   login,
   openWithSession,
   prepareLogin,
@@ -23,6 +24,7 @@ import {
   undoLast,
   waitForDeck,
   waitForHome,
+  waitForNoteSaveReady,
   waitForSynced
 } from './helpers';
 
@@ -56,7 +58,6 @@ test('scenario 1: login, create a deck and note, study one cycle with all rating
   await page.getByLabel('덱').selectOption({ label: `${groupName} / ${deckName}` });
   await fillField(page, 'front', 'cycle-front');
   await fillField(page, 'back', 'cycle-back');
-  await page.waitForTimeout(300);
   await saveNote(page);
 
   await page.getByRole('link', { name: '홈', exact: true }).click();
@@ -88,28 +89,23 @@ test('scenario 2: four built-in note types render in study, including typed diff
   await chooseNoteType(page, 'basic');
   await fillField(page, 'front', 'basic-front');
   await fillField(page, 'back', 'basic-back');
-  await page.waitForTimeout(300);
   await saveNote(page);
 
   await chooseNoteType(page, 'reversed');
   await fillField(page, 'front', 'rev-front');
-  await page.waitForTimeout(300);
   await saveNote(page);
 
   await chooseNoteType(page, 'reversed');
   await fillField(page, 'back', 'rev-back');
-  await page.waitForTimeout(300);
   await saveNote(page);
 
   await chooseNoteType(page, 'cloze');
   await fillField(page, 'text', 'cloze {{c1::cloze-answer}}');
-  await page.waitForTimeout(300);
   await saveNote(page);
 
   await chooseNoteType(page, 'type');
   await fillField(page, 'front', 'type-front');
   await fillField(page, 'answer', 'answer-text');
-  await page.waitForTimeout(300);
   await saveNote(page);
 
   await page.goto('/');
@@ -145,7 +141,6 @@ test('scenario 2: four built-in note types render in study, including typed diff
       await typedInput.press('Enter');
       await expect(page.locator('.typeBad, .typeMissed').first()).toBeVisible();
       await expect(cardArea).toContainText(chosen.back);
-      await page.waitForTimeout(450);
       await rateCurrent(page);
       continue;
     }
@@ -154,7 +149,6 @@ test('scenario 2: four built-in note types render in study, including typed diff
     if (chosen.back.length > 0) {
       await expect(cardArea).toContainText(chosen.back);
     }
-    await page.waitForTimeout(450);
     await rateCurrent(page);
   }
 
@@ -272,7 +266,6 @@ test('scenario 8: offline study and image attach, then sync pending zero', async
     buffer: ONE_PIXEL_PNG
   });
   await expect(page.locator('#field-image')).toHaveValue(/\/media\/[0-9a-f]{64}/);
-  await page.waitForTimeout(600);
   await saveNote(page);
 
   await context.setOffline(false);
@@ -398,7 +391,8 @@ test('scenario 10: the scenario 1 flow works with keyboard only', async ({ page 
   await page.keyboard.type('keyboard-front');
   await page.keyboard.press('Tab');
   await page.keyboard.type('keyboard-back');
-  await page.waitForTimeout(600);
+  await expect(page.locator('#field-back')).toHaveValue('keyboard-back');
+  await waitForNoteSaveReady(page);
   await tabTo(page, /저장/, { shift: true });
   await page.keyboard.press('Enter');
   await expect(page.getByText('저장했습니다', { exact: false })).toBeVisible();
@@ -413,15 +407,27 @@ test('scenario 10: the scenario 1 flow works with keyboard only', async ({ page 
   for (const rating of ['다시', '어려움', '좋음'] as const) {
     await tabTo(page, /정답 보기/);
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(450);
+    const ratingButton = page.getByRole('button', { name: new RegExp(`^${rating}`) });
+    await expect(ratingButton).toBeEnabled({ timeout: 10_000 });
     await tabTo(page, new RegExp(`^${rating}`));
+    const reviewsBefore = (await localRows<{ id: string }>(page, 'review_log')).length;
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(500);
+    await expect
+      .poll(async () => (await localRows<{ id: string }>(page, 'review_log')).length, {
+        timeout: 10_000
+      })
+      .toBe(reviewsBefore + 1);
+    await expect(ratingButton).toHaveCount(0, { timeout: 10_000 });
     await tabTo(page, /더보기/);
     await page.keyboard.press('Enter');
     await tabTo(page, /되돌리기/);
+    const undosBefore = (await localRows<{ id: string }>(page, 'review_undo')).length;
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(500);
+    await expect
+      .poll(async () => (await localRows<{ id: string }>(page, 'review_undo')).length, {
+        timeout: 10_000
+      })
+      .toBe(undosBefore + 1);
     await tabTo(page, /더보기/);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('button', { name: '정답 보기', exact: true })).toBeVisible();
@@ -429,7 +435,7 @@ test('scenario 10: the scenario 1 flow works with keyboard only', async ({ page 
 
   await tabTo(page, /정답 보기/);
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(450);
+  await expect(page.getByRole('button', { name: /^쉬움/ })).toBeEnabled({ timeout: 10_000 });
   await tabTo(page, /^쉬움/);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: '오늘 학습 끝' })).toBeVisible();

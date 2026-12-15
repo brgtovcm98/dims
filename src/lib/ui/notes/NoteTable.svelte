@@ -132,6 +132,8 @@
   .table-wrap {
     width: 100%;
     overflow-x: auto;
+    /* Keep wide table overflow inside this scroller at the 768px tablet width. */
+    contain: paint;
     border: 1px solid var(--dims-line);
     border-radius: var(--dims-radius-lg);
     background: var(--dims-paper);

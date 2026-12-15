@@ -103,7 +103,6 @@ test('C11a note types: list sections, new type, fields table and new version con
   await fillField(page, fieldId('단어'), unique('단어'));
   await fillField(page, fieldId('뜻'), '뜻');
   await fillField(page, fieldId('예문'), '예문');
-  await page.waitForTimeout(300);
   await saveNote(page);
 
   await page.goto(`/note-types/${typeId}`);

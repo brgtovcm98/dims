@@ -1,19 +1,17 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
-  attachSession,
   BASE_URL,
   fillField,
-  primeServerEpoch,
+  openDeviceContext,
+  resetServerSettings,
+  waitForNoteSaveReady,
   seedDeck,
-  seedLocalDevice,
   seedSession,
-  serverEpoch,
   statusText,
   syncNow,
   unique,
   waitForDeck,
   waitForHome,
-  waitForLocalCopy,
   waitForSynced,
   withDb
 } from './helpers';
@@ -29,22 +27,20 @@ type OpenedPage = {
   session: Awaited<ReturnType<typeof seedSession>>;
 };
 
+test.beforeEach(async () => {
+  await resetServerSettings();
+});
+
+test.afterEach(async () => {
+  await resetServerSettings();
+});
+
 async function openSeededSettings(
   context: BrowserContext,
   path = '/settings'
 ): Promise<OpenedPage> {
-  const session = await seedSession({ name: unique('P07 Device') });
-  await attachSession(context, session.token);
-  const page = await context.newPage();
-  await page.goto('/login');
-  await seedLocalDevice(page, session.deviceId);
-  await primeServerEpoch(page, await serverEpoch());
-  await page.goto('/');
-  await waitForLocalCopy(page);
-  await page.goto('/notes');
-  await page.waitForTimeout(1_500);
-  await page.goto(path);
-  return { page, session };
+  const opened = await openDeviceContext(context, { name: unique('P07 Device'), path });
+  return { page: opened.page, session: opened.session };
 }
 
 async function waitForSettingsGeneral(page: Page): Promise<void> {
@@ -113,7 +109,7 @@ async function saveOfflineNote(
   await page.getByLabel('덱').selectOption(deckId);
   await fillField(page, 'front', marker);
   await fillField(page, 'back', `${marker}-back`);
-  await page.waitForTimeout(300);
+  await waitForNoteSaveReady(page);
   await page.getByRole('button', { name: /^(노트 저장|변경 사항 저장|저장)$/ }).click();
   await expect.poll(async () => localOutboxCount(page), { timeout: 10_000 }).toBe(expectedOutbox);
 }
@@ -276,17 +272,10 @@ test('P07 settings: offline device tab shows the offline notice, disables reset,
   context
 }) => {
   const currentName = unique('P07 Offline Device');
-  const session = await seedSession({ name: currentName });
-  await attachSession(context, session.token);
-  const page = await context.newPage();
-  await page.goto('/login');
-  await seedLocalDevice(page, session.deviceId);
-  await primeServerEpoch(page, await serverEpoch());
-  await page.goto('/');
-  await waitForLocalCopy(page);
-  await page.goto('/notes');
-  await page.waitForTimeout(1_500);
-  await page.goto('/settings?tab=devices');
+  const { page } = await openDeviceContext(context, {
+    name: currentName,
+    path: '/settings?tab=devices'
+  });
 
   await expect(page.getByRole('heading', { name: '설정', exact: true })).toBeVisible({
     timeout: 20_000
@@ -312,18 +301,11 @@ test('P07 settings: revokes another device, refuses current-device revoke button
 }) => {
   const currentName = unique('P07 Current Device');
   const otherName = unique('P07 Other Device');
-  const current = await seedSession({ name: currentName });
   const other = await seedSession({ name: otherName });
-  await attachSession(context, current.token);
-  const page = await context.newPage();
-  await page.goto('/login');
-  await seedLocalDevice(page, current.deviceId);
-  await primeServerEpoch(page, await serverEpoch());
-  await page.goto('/');
-  await waitForLocalCopy(page);
-  await page.goto('/notes');
-  await page.waitForTimeout(1_500);
-  await page.goto('/settings?tab=devices');
+  const { page, session: current } = await openDeviceContext(context, {
+    name: currentName,
+    path: '/settings?tab=devices'
+  });
 
   await expect(page.getByText(otherName)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('button', { name: `${currentName} 폐기` })).toHaveCount(0);
