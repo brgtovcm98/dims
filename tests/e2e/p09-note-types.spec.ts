@@ -48,8 +48,25 @@ async function addFieldViaDialog(page: Page, name: string, required: boolean): P
 
 function fieldRow(page: Page, fieldName: string): Locator {
   return page.locator('table tbody tr').filter({
-    has: page.locator(`input[aria-label="${fieldName} 표시 이름"]`)
+    has: page.locator(`button[aria-label="${fieldName} 표시 이름 편집"]`)
   });
+}
+
+async function renameField(page: Page, oldName: string, newName: string): Promise<void> {
+  await page.getByRole('button', { name: `${oldName} 표시 이름 편집`, exact: true }).click();
+  const input = page.getByLabel(`${oldName} 표시 이름`, { exact: true });
+  await input.fill(newName);
+  await page.keyboard.press('Enter');
+  await expect(page.locator(`button[aria-label="${newName} 표시 이름 편집"]`)).toBeVisible();
+}
+
+async function fieldMenuAction(
+  page: Page,
+  fieldName: string,
+  action: '삭제' | '위로 이동' | '아래로 이동'
+): Promise<void> {
+  await page.locator(`summary[aria-label="${fieldName} 필드 메뉴"]`).click();
+  await page.getByRole('menuitem', { name: `${fieldName} ${action}`, exact: true }).click();
 }
 
 async function openTemplatesTab(page: Page): Promise<void> {
@@ -123,17 +140,17 @@ async function createJapaneseWordType(page: Page): Promise<{
   const typeName = unique('일본어 단어');
 
   await page.goto('/note-types/new');
-  await expect(page.getByRole('heading', { name: '노트 유형 만들기' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '새 노트 유형' })).toBeVisible();
   await page.getByLabel('유형 이름').fill(typeName);
 
-  await page.getByLabel('앞면 표시 이름').fill('단어');
-  await page.getByLabel('뒷면 표시 이름').fill('읽는 법');
+  await renameField(page, '앞면', '단어');
+  await renameField(page, '뒷면', '읽는 법');
   await page.getByLabel('읽는 법 필수', { exact: true }).check();
   await addFieldViaDialog(page, '뜻', true);
   await addFieldViaDialog(page, '예문', false);
   await addFieldViaDialog(page, '예문 해석', false);
 
-  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await page.getByRole('button', { name: '유형 만들기', exact: true }).click();
   await expect(page).toHaveURL(/\/note-types\/[0-9a-z-]+$/);
   await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
   const typeId = new URL(page.url()).pathname.split('/').pop()!;
@@ -171,7 +188,7 @@ async function createJapaneseWordType(page: Page): Promise<{
   await paletteAddBlock(page, '예문', 'front');
   await paletteAddBlock(page, '예문 해석', 'back');
 
-  await page.getByRole('button', { name: '새 버전 저장', exact: true }).click();
+  await page.getByRole('button', { name: '변경 사항 저장', exact: true }).click();
   await expect(page.getByText('새 버전을 저장했습니다.', { exact: false })).toBeVisible();
   await expect
     .poll(async () => (await readCurrentType(page, typeId)).versionId)
@@ -413,27 +430,30 @@ test('P09 14: renamed/reordered fields save a confirmed new version and D11 keep
   await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
 
   const backRow = fieldRow(page, '뒷면');
-  await backRow.getByRole('button', { name: '뒷면 삭제', exact: true }).click();
+  await expect(backRow).toBeVisible();
+  await fieldMenuAction(page, '뒷면', '삭제');
   await expect(page.getByRole('alert')).toContainText('"뒷면" 필드를 참조하는 템플릿이 있습니다');
   await expect(page.locator('table tbody tr')).toHaveCount(3);
 
   const frontRow = fieldRow(page, '앞면');
-  await frontRow.getByRole('button', { name: '앞면 삭제', exact: true }).click();
+  await expect(frontRow).toBeVisible();
+  await fieldMenuAction(page, '앞면', '삭제');
   await expect(page.getByRole('alert')).toContainText(
     '"앞면" 필드는 정렬 기준이라 삭제할 수 없습니다'
   );
   await expect(page.locator('table tbody tr')).toHaveCount(3);
 
-  await page.getByLabel('앞면 표시 이름').fill('표제어');
-  await page.getByRole('button', { name: '뒷면 아래로 이동', exact: true }).click();
+  await renameField(page, '앞면', '표제어');
+  await fieldMenuAction(page, '뒷면', '아래로 이동');
   await addFieldViaDialog(page, '예문', true);
   await expect(page.locator('table tbody tr')).toHaveCount(4);
 
-  await page.getByRole('button', { name: '새 버전 저장', exact: true }).click();
+  await page.getByRole('button', { name: '변경 사항 저장', exact: true }).click();
   const saveDialog = page.getByRole('dialog');
   await expect(saveDialog.getByRole('heading', { name: '새 버전으로 저장할까요?' })).toBeVisible();
   await expect(saveDialog).toContainText('v2');
-  await expect(saveDialog).toContainText('기존 노트: 1개');
+  await expect(saveDialog).toContainText('기존 노트 1개 · v1 유지');
+  await expect(saveDialog).toContainText('새로 만드는 노트부터');
   await expect(saveDialog).toContainText('바뀐 필드·템플릿');
   await expect(saveDialog).toContainText('이름 "앞면" → "표제어"');
   await expect(saveDialog).toContainText('필드 추가: 예문');
@@ -606,7 +626,7 @@ test('P09 15: two devices create different versions offline and their notes keep
       await page.goto('/notes/new');
       await expect(page.getByLabel('노트 유형')).toBeVisible();
       await page.goto('/note-types');
-      await expect(page.getByRole('heading', { name: '노트 유형 관리' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: '노트 유형', exact: true })).toBeVisible();
       await page.goto(`/note-types/${custom.typeId}`);
       await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
       await page.goto('/notes/new');
@@ -652,13 +672,13 @@ test('P09 15: two devices create different versions offline and their notes keep
 
       await page.getByRole('link', { name: '노트 유형 관리', exact: true }).click();
       await expect(page).toHaveURL(/\/note-types$/);
-      await expect(page.getByRole('heading', { name: '노트 유형 관리' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: '노트 유형', exact: true })).toBeVisible();
       const typeRow = page.locator('li.type-row').filter({ hasText: typeName });
-      await typeRow.getByRole('link', { name: '편집', exact: true }).click();
+      await typeRow.getByRole('link', { name: `${typeName} 유형 편집`, exact: true }).click();
       await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
 
-      await page.getByLabel('단어 표시 이름').fill(labels.word);
-      await page.getByLabel('뜻 표시 이름').fill(labels.meaning);
+      await renameField(page, '단어', labels.word);
+      await renameField(page, '뜻', labels.meaning);
       await openTemplatesTab(page);
       await renameTemplate(page, labels.template);
       await paletteAddBlock(
@@ -668,10 +688,11 @@ test('P09 15: two devices create different versions offline and their notes keep
       );
 
       const previousVersion = new URL(page.url()).pathname.split('/').pop();
-      await page.getByRole('button', { name: '새 버전 저장', exact: true }).click();
+      await page.getByRole('button', { name: '변경 사항 저장', exact: true }).click();
       const dialog = page.getByRole('dialog');
       await expect(dialog.getByRole('heading', { name: '새 버전으로 저장할까요?' })).toBeVisible();
-      await expect(dialog).toContainText('기존 노트: 1개');
+      await expect(dialog).toContainText('기존 노트 1개 · v1 유지');
+      await expect(dialog).toContainText('새로 만드는 노트부터');
       await dialog.getByRole('button', { name: '새 버전 저장', exact: true }).click();
       await expect(page.getByText('새 버전을 저장했습니다.', { exact: false })).toBeVisible();
       await expect
@@ -689,7 +710,7 @@ test('P09 15: two devices create different versions offline and their notes keep
 
       await page.getByRole('button', { name: '노트 유형 목록으로', exact: true }).click();
       await expect(page).toHaveURL(/\/note-types$/);
-      await expect(page.getByRole('heading', { name: '노트 유형 관리' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: '노트 유형', exact: true })).toBeVisible();
 
       return {
         noteId: noteRow.id,
@@ -713,6 +734,8 @@ test('P09 15: two devices create different versions offline and their notes keep
       { field: 'word', face: 'back' }
     );
 
+    await pageA.locator('a[href="/"]').first().click();
+    await waitForHome(pageA);
     await goOnline(context, pageA);
     await syncNowAndWait(pageA);
     await expect
@@ -730,6 +753,8 @@ test('P09 15: two devices create different versions offline and their notes keep
       )
       .toBe(true);
 
+    await pageB.locator('a[href="/"]').first().click();
+    await waitForHome(pageB);
     await goOnline(deviceB.context, pageB);
     await syncNowAndWait(pageB);
     await expect
@@ -823,7 +848,7 @@ test('P09 15 regression: note type version and note in the same push batch are b
   const page = await openWithSession(context, { name: 'P09 15 batch device', path: '/notes/new' });
   await expect(page.getByLabel('노트 유형')).toBeVisible();
   await page.goto('/note-types');
-  await expect(page.getByRole('heading', { name: '노트 유형 관리' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '노트 유형', exact: true })).toBeVisible();
   await page.goto(`/note-types/${custom.typeId}`);
   await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
   await page.goto('/notes/new');
@@ -834,10 +859,10 @@ test('P09 15 regression: note type version and note in the same push batch are b
   await page.getByRole('link', { name: '노트 유형 관리', exact: true }).click();
   await expect(page).toHaveURL(/\/note-types$/);
   const typeRow = page.locator('li.type-row').filter({ hasText: typeName });
-  await typeRow.getByRole('link', { name: '편집', exact: true }).click();
+  await typeRow.getByRole('link', { name: `${typeName} 유형 편집`, exact: true }).click();
   await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
-  await page.getByLabel('단어 표시 이름').fill('표제어');
-  await page.getByRole('button', { name: '새 버전 저장', exact: true }).click();
+  await renameField(page, '단어', '표제어');
+  await page.getByRole('button', { name: '변경 사항 저장', exact: true }).click();
   await expect(page.getByText('새 버전을 저장했습니다.', { exact: false })).toBeVisible();
   await expect
     .poll(async () => (await readCurrentType(page, custom.typeId)).versionId)
@@ -846,7 +871,7 @@ test('P09 15 regression: note type version and note in the same push batch are b
 
   await page.getByRole('button', { name: '노트 유형 목록으로', exact: true }).click();
   await expect(page).toHaveURL(/\/note-types$/);
-  await page.locator('a[href="/notes/new"]').first().click();
+  await page.locator('a[href="/notes/new"]:visible').first().click();
   await expect(page).toHaveURL(/\/notes\/new$/);
   const noteTypeSelect = page.getByRole('combobox', { name: '노트 유형', exact: true });
   await expect(noteTypeSelect).toBeVisible();
@@ -1004,7 +1029,7 @@ test('P09 17: HTML/CSS starter code, two-column layout, sanitization, fixed over
     false
   );
 
-  await page.getByRole('button', { name: '새 버전 저장', exact: true }).click();
+  await page.getByRole('button', { name: '변경 사항 저장', exact: true }).click();
   await expect(page.getByText('새 버전을 저장했습니다.', { exact: false })).toBeVisible();
   await expect
     .poll(async () => (await readCurrentType(page, custom.typeId)).versionId)

@@ -34,7 +34,9 @@
     | 'layers'
     | 'target'
     | 'deck'
-    | 'play';
+    | 'play'
+    | 'layoutTemplate'
+    | 'copy';
 
   let { name, size = 16, label }: { name: IconName; size?: number; label?: string } = $props();
 
@@ -76,7 +78,9 @@
     target:
       'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',
     deck: 'M5 7h14v12H5zM7 4h10M9 10h6M9 13h6M9 16h4',
-    play: 'm8 5 11 7-11 7V5z'
+    play: 'm8 5 11 7-11 7V5z',
+    layoutTemplate: 'M4 5h16v14H4zM4 10h16M10 10v9M14 7h.01M17 7h.01',
+    copy: 'M8 8h12v12H8zM16 8V4H4v12h4'
   };
 </script>
 
