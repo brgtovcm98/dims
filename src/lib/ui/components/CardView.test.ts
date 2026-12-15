@@ -80,14 +80,13 @@ describe('CardView', () => {
       face: 'front',
       mediaResolver: async () => 'blob:allowed-media'
     });
-    await flush();
+    await waitFor(
+      () => blocks.host.querySelector('img[alt="ok"]')?.getAttribute('src') === 'blob:allowed-media'
+    );
     expect(blocks.host.innerHTML).not.toContain('evil.test');
     expect(blocks.host.innerHTML).not.toContain('data:image');
     expect(blocks.host.innerHTML).not.toContain('javascript:');
     expect(blocks.host.querySelector('a')?.getAttribute('href') ?? null).toBeNull();
-    expect(blocks.host.querySelector('img[alt="ok"]')?.getAttribute('src')).toBe(
-      'blob:allowed-media'
-    );
     for (const img of blocks.host.querySelectorAll('img[alt=""]')) {
       expect(img.getAttribute('src')).toBeNull();
     }
@@ -98,14 +97,17 @@ describe('CardView', () => {
       face: 'back',
       mediaResolver: async () => 'blob:allowed-media'
     });
-    await flush();
+    await waitFor(
+      () =>
+        template.host.shadowRoot?.querySelector('img[alt="ok"]')?.getAttribute('src') ===
+        'blob:allowed-media'
+    );
     const shadow = template.host.shadowRoot;
     expect(shadow).not.toBeNull();
     expect(shadow?.innerHTML ?? '').not.toContain('evil.test');
     expect(shadow?.innerHTML ?? '').not.toContain('data:image');
     expect(shadow?.innerHTML ?? '').not.toContain('javascript:');
     expect(shadow?.querySelector('a')?.getAttribute('href') ?? null).toBeNull();
-    expect(shadow?.querySelector('img[alt="ok"]')?.getAttribute('src')).toBe('blob:allowed-media');
     for (const img of shadow?.querySelectorAll('img[alt=""]') ?? []) {
       expect(img.getAttribute('src')).toBeNull();
     }
@@ -225,7 +227,7 @@ describe('CardView', () => {
     });
     await flush();
 
-    expect(host.querySelector('img')).toBeNull();
+    await waitFor(() => host.querySelector('img') === null);
     expect(host.querySelector('.media-missing')?.textContent).toBe('미디어 없음');
     expect(fetchMedia).not.toHaveBeenCalled();
   });
