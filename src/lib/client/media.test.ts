@@ -11,7 +11,7 @@ import type { ClientStore } from './write/context.js';
 import { attachMedia } from './media/attach.js';
 import { enforceMediaCacheLimit, markMediaUsed, prefetchMedia } from './media/cache.js';
 import { resolveMediaBlobUrl, type ObjectUrlAdapter } from './media/resolve.js';
-import { uploadPendingMedia } from './sync/media-upload.js';
+import { mediaUploadErrorMessage, uploadPendingMedia } from './sync/media-upload.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -147,8 +147,34 @@ describe('media cache', () => {
     const outcome = await uploadPendingMedia(db, server);
 
     expect(outcome.failed).toBe(1);
-    expect((await db.media_cache.get(attached.sha256))?.upload_error).toBe('HTTP 500');
+    expect((await db.media_cache.get(attached.sha256))?.upload_error).toBe(
+      mediaUploadErrorMessage(500)
+    );
+    expect((await db.media_cache.get(attached.sha256))?.upload_error).not.toContain('HTTP');
+    expect(outcome.errors.join(' ')).not.toContain('HTTP');
+    expect(outcome.errors.join(' ')).toMatch(/[가-힣]/);
     expect((await db.media_cache.get(attached.sha256))?.uploaded).toBe(0);
+    expect(mediaUploadErrorMessage(413)).toBe('미디어 파일이 너무 큽니다.');
+    expect(mediaUploadErrorMessage(415)).toBe('지원하지 않는 미디어 형식입니다.');
+  });
+
+  it('maps network upload failures to Korean without browser error text', async () => {
+    const attached = await attachMedia(store, {
+      blob: new Blob(['net-fail'], { type: 'image/png' }),
+      mime: 'image/png',
+      now: NOW
+    });
+    const server = new FakeSyncServer();
+    server.uploadMedia = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+
+    const outcome = await uploadPendingMedia(db, server);
+    const row = await db.media_cache.get(attached.sha256);
+    expect(outcome.failed).toBe(1);
+    expect(row?.upload_error).toContain('네트워크 오류');
+    expect(row?.upload_error).not.toContain('Failed to fetch');
+    expect(outcome.errors.join(' ')).toContain('네트워크 오류');
   });
 
   it('prefetches missing queue media and keeps fetched blobs', async () => {

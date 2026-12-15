@@ -97,7 +97,7 @@ export async function pushOutbox(
         } else {
           outcome.rejected += 1;
           const reason = result.reason ?? 'rejected';
-          outcome.errors.push(`${op.entity}:${op.entity_id} — ${reason}`);
+          outcome.errors.push(pushRejectionMessage(op.entity, reason));
           if (op.entity === 'note' && isVersionConflict(reason)) {
             outcome.conflicts += 1;
             // F 5절: keep the original payload in the recovery table, then
@@ -147,6 +147,38 @@ export async function pushOutbox(
 
 export function isVersionConflict(reason: string): boolean {
   return /schema_changed|version|conflict/i.test(reason);
+}
+
+const PUSH_ENTITY_LABELS: Record<string, string> = {
+  settings: '설정',
+  deck: '덱',
+  note_type: '노트 유형',
+  note_type_version: '노트 유형 버전',
+  note: '노트',
+  card: '카드',
+  note_tag: '태그',
+  review: '복습',
+  reset: '기억 초기화',
+  undo: '되돌리기'
+};
+
+export function pushRejectionMessage(entity: string, reason: string): string {
+  const label = PUSH_ENTITY_LABELS[entity] ?? '변경';
+  let detail = '서버가 처리를 거부했습니다.';
+  if (/schema_changed|version/i.test(reason)) {
+    detail = '노트 유형 버전이 달라 보관했습니다.';
+  } else if (/conflict/i.test(reason)) {
+    detail = '다른 기기의 변경과 충돌했습니다.';
+  } else if (reason === 'invalid_input') {
+    detail = '입력 값이 올바르지 않습니다.';
+  } else if (reason === 'forbidden') {
+    detail = '권한이 없습니다.';
+  } else if (reason === 'not_found') {
+    detail = '대상이 없습니다.';
+  } else if (reason === 'duplicate') {
+    detail = '이미 처리되었습니다.';
+  }
+  return `${label} 변경을 처리하지 못했습니다: ${detail}`;
 }
 
 /**

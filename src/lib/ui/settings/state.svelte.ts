@@ -6,6 +6,7 @@
  * `upsertSettingsLocally`.
  */
 import {
+  mediaUploadErrorMessage,
   upsertSettingsLocally,
   type SettingsRow,
   type SyncRunResult,
@@ -26,6 +27,20 @@ import { localDeviceName, type PersistedStorageState } from './model.js';
 export interface FailedMediaItem {
   sha256: string;
   error: string;
+  /** Raw stored failure kept for internal details; never rendered directly. */
+  detail: string;
+}
+
+function displayUploadError(raw: string): string {
+  if (/[가-힣]/.test(raw)) return raw;
+  const status = /^HTTP\s+(\d+)$/i.exec(raw.trim());
+  return status
+    ? mediaUploadErrorMessage(Number(status[1]))
+    : '미디어를 업로드하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+}
+
+function displaySyncError(raw: string): string {
+  return /[가-힣]/.test(raw) ? raw : '동기화하지 못했습니다. 잠시 후 다시 시도해 주세요.';
 }
 
 export type ResetDeviceResult =
@@ -107,13 +122,20 @@ export class SettingsState {
       this.mediaCacheBytes = mediaRows.reduce((total, item) => total + item.size, 0);
       this.failedMedia = mediaRows
         .filter((item) => item.upload_error !== null)
-        .map((item) => ({ sha256: item.sha256, error: item.upload_error ?? '업로드 실패' }));
+        .map((item) => {
+          const raw = item.upload_error ?? '';
+          return {
+            sha256: item.sha256,
+            error: displayUploadError(raw),
+            detail: raw
+          };
+        });
       this.deviceId = syncState?.device_id ?? '';
       const liveSkew = app.status.clockSkewMs;
       this.clockOffsetMs = liveSkew !== 0 ? liveSkew : (syncState?.clock_offset_ms ?? 0);
       this.lastSyncedAt = app.status.lastSyncedAt;
       this.countMismatch = app.status.countMismatch;
-      this.syncErrors = [...app.status.errors];
+      this.syncErrors = [...new Set(app.status.errors.map(displaySyncError))];
       this.error = row ? '' : '로컬 사본이 없습니다. 로그인해 주세요.';
       this.loadedAt = Date.now();
     } catch (error) {
