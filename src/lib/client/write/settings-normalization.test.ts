@@ -88,4 +88,30 @@ describe('legacy settings normalization before writes (C 2절)', () => {
     expect(server.pushes).toHaveLength(1);
     expect(settingsPayloadSchema.safeParse(server.pushes[0]!.ops[0]!.payload).success).toBe(true);
   });
+
+  it('clamps unsafe-integer legacy values before a theme write so the push payload is accepted', async () => {
+    await db.settings.put({
+      ...defaultSettingsRow(NOW),
+      new_per_day: 9007199254740992,
+      reviews_per_day: 1e20,
+      maximum_interval: 1e20,
+      leech_threshold: 9007199254740992
+    });
+
+    const saved = await upsertSettingsLocally(store, { theme: 'light' });
+    expect(saved).toMatchObject({
+      theme: 'light',
+      new_per_day: Number.MAX_SAFE_INTEGER,
+      reviews_per_day: Number.MAX_SAFE_INTEGER,
+      maximum_interval: Number.MAX_SAFE_INTEGER,
+      leech_threshold: Number.MAX_SAFE_INTEGER
+    });
+    const ops = await db.outbox.toArray();
+    expect(settingsPayloadSchema.safeParse(ops[0]!.payload).success).toBe(true);
+    expect(ops[0]!.payload).toMatchObject({
+      theme: 'light',
+      new_per_day: Number.MAX_SAFE_INTEGER,
+      maximum_interval: Number.MAX_SAFE_INTEGER
+    });
+  });
 });

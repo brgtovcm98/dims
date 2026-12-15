@@ -7,6 +7,8 @@
  */
 import {
   discardPendingForNewDevice,
+  restoreLocalCopy,
+  snapshotLocalCopy,
   upsertSettingsLocally,
   type SettingsRow,
   type SyncRunResult,
@@ -32,7 +34,9 @@ export interface FailedMediaItem {
 export type ResetDeviceResult =
   | { status: 'reset'; sync: SyncRunResult }
   | { status: 'offline' }
-  | { status: 'pending_changed'; pendingChanges: number; pendingMedia: number };
+  | { status: 'pending_changed'; pendingChanges: number; pendingMedia: number }
+  | { status: 'unavailable'; offline: boolean; message: string }
+  | { status: 'sync_failed'; sync: SyncRunResult };
 
 export class SettingsState {
   loading = $state(true);
@@ -210,10 +214,24 @@ export class SettingsState {
     }
     if (!app.online) return { status: 'offline' };
 
+    // F 6절: never clear the local copy unless the server is reachable.
+    const reachable = await this.api.list();
+    if (!app.online) return { status: 'offline' };
+    if (!reachable.ok) {
+      return { status: 'unavailable', offline: reachable.offline, message: reachable.message };
+    }
+
     const runtime = getRuntime();
+    const snapshot = await snapshotLocalCopy(runtime.db);
     await discardPendingForNewDevice(runtime.db);
     runtime.engine.resume();
     const result = await runtime.engine.request('startup', { counts: true });
+    if (result.state !== 'idle') {
+      await restoreLocalCopy(runtime.db, snapshot);
+      await this.reload();
+      void this.refreshStorage();
+      return { status: 'sync_failed', sync: result };
+    }
     await this.reload();
     void this.refreshStorage();
     return { status: 'reset', sync: result };

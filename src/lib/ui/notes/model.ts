@@ -83,6 +83,15 @@ export function cardStateLabel(state: number): string {
   return CARD_STATE_LABELS[state] ?? String(state);
 }
 
+/** P05 new note default: built-in `basic` when active, else the first active type. */
+export function defaultNoteTypeId(
+  types: readonly Pick<NoteTypeRow, 'id' | 'archived_at'>[]
+): string {
+  const active = types.filter((type) => type.archived_at === null);
+  if (active.some((type) => type.id === 'basic')) return 'basic';
+  return active[0]?.id ?? '';
+}
+
 export function deckLabel(deck: Pick<DeckRow, 'group_name' | 'name'> | undefined): string {
   if (!deck) return '알 수 없는 덱';
   return deck.group_name ? `${deck.group_name} / ${deck.name}` : deck.name;

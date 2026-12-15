@@ -3,7 +3,7 @@
  *
  * Wire schemas (`shared/schema/sync.ts`) and the settings UI validation both
  * read these bounds so client and server enforce the same minimums. There is
- * intentionally no upper bound for these integer settings.
+ * no domain upper bound; values must stay within safe integers (docs/C 2절).
  */
 export const SETTINGS_INTEGER_MINIMUMS = {
   newPerDay: 0,
@@ -11,6 +11,8 @@ export const SETTINGS_INTEGER_MINIMUMS = {
   maximumInterval: 1,
   leechThreshold: 1
 } as const;
+
+export const SETTINGS_INTEGER_MAX = Number.MAX_SAFE_INTEGER;
 
 export type SettingsIntegerField = keyof typeof SETTINGS_INTEGER_MINIMUMS;
 
@@ -54,7 +56,8 @@ export interface SettingsNormalizationResult<T> {
 function normalizeLowerBoundInteger(value: unknown, minimum: number, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
   const integer = Math.trunc(value);
-  return Math.max(minimum, integer);
+  const clamped = Math.min(SETTINGS_INTEGER_MAX, Math.max(minimum, integer));
+  return Number.isSafeInteger(clamped) ? clamped : fallback;
 }
 
 function normalizeBoundedInteger(
@@ -84,14 +87,18 @@ function normalizeFlag(value: unknown, fallback: 0 | 1): 0 | 1 {
 
 function normalizeTimestamp(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
-  return Math.max(0, Math.trunc(value));
+  const integer = Math.trunc(value);
+  const clamped = Math.min(SETTINGS_INTEGER_MAX, Math.max(0, integer));
+  return Number.isSafeInteger(clamped) ? clamped : 0;
 }
 
 function normalizeNullableTimestamp(value: unknown): number | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   const integer = Math.trunc(value);
-  return integer >= 0 ? integer : null;
+  if (integer < 0) return null;
+  const clamped = Math.min(SETTINGS_INTEGER_MAX, integer);
+  return Number.isSafeInteger(clamped) ? clamped : null;
 }
 
 function normalizeNullableString(value: unknown): string | null {
@@ -198,7 +205,7 @@ export function normalizeSettingsValues<T extends object>(
   assign(
     'weights_version',
     typeof source.weights_version === 'number' &&
-      Number.isInteger(source.weights_version) &&
+      Number.isSafeInteger(source.weights_version) &&
       source.weights_version >= SETTINGS_DEFAULTS.weightsVersion
       ? source.weights_version
       : SETTINGS_DEFAULTS.weightsVersion

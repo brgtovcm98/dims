@@ -8,7 +8,6 @@ import type {
 } from '../../src/lib/client/db/tables.js';
 import type { NoteTypeDefinition } from '../../src/lib/shared/types.js';
 import {
-  archiveServerNoteType,
   fillField,
   goOffline,
   goOnline,
@@ -313,9 +312,6 @@ test('P09 13: Japanese word type creates four cards and clearing 예문 해석 d
   const serverNoteAfter = await serverNoteRow(note.id);
   expect(serverNoteAfter?.fields[fields['예문 해석']]).toBe('');
   expect(serverNoteAfter?.fields[fields['단어']]).toBe(word);
-
-  // Keep later scenarios' P05 default note type stable on the shared server.
-  await archiveServerNoteType(typeInfo.typeId);
 });
 
 test('P09 14: renamed/reordered fields save a confirmed new version and D11 keeps values, card IDs and reviews', async ({

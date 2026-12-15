@@ -6,7 +6,6 @@
   import StatusPill from '../components/StatusPill.svelte';
   import TextField from '../components/TextField.svelte';
   import { MEDIA_CACHE_LIMIT_BYTES } from '#lib/client/index.js';
-  import { settingsNeedsNormalization } from '#lib/shared/settings.js';
   import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
   import { createHttpLoginTransport } from '../auth.js';
@@ -52,6 +51,7 @@
   let logoutBusy = $state(false);
   let resetOpen = $state(false);
   let resetBusy = $state(false);
+  let resetError = $state('');
   let revokeTarget = $state<DeviceItem | null>(null);
   let revokeBusy = $state(false);
   let logoutWarningSnapshot = '0:0';
@@ -140,7 +140,6 @@
     }
     saving = true;
     try {
-      const adjusted = settingsNeedsNormalization(settingsState.row);
       const saved = await settingsState.saveSettings(patch);
       if (saved) {
         const next = settingsFormFromRow(saved);
@@ -148,7 +147,7 @@
         baseline = next;
         baselineLoaded = true;
       }
-      app.toast(adjusted ? '일부 값이 허용 범위를 벗어나 조정됨' : '설정을 저장했습니다.');
+      app.toast('설정을 저장했습니다.');
     } catch (cause) {
       app.toast(cause instanceof Error ? cause.message : '설정을 저장하지 못했습니다.');
     } finally {
@@ -193,6 +192,7 @@
     try {
       const pending = await settingsState.refreshPending();
       resetPendingSnapshot = { changes: pending.changes, media: pending.media };
+      resetError = '';
       resetOpen = true;
     } catch (cause) {
       app.toast(cause instanceof Error ? cause.message : '초기화 확인을 열지 못했습니다.');
@@ -232,6 +232,7 @@
       return;
     }
     resetBusy = true;
+    resetError = '';
     try {
       const outcome = await settingsState.resetDevice(resetPendingSnapshot);
       if (outcome.status === 'offline') {
@@ -241,6 +242,18 @@
       if (outcome.status === 'pending_changed') {
         const pending = await settingsState.refreshPending();
         resetPendingSnapshot = { changes: pending.changes, media: pending.media };
+        return;
+      }
+      if (outcome.status === 'unavailable') {
+        resetError = outcome.offline
+          ? '네트워크에 연결할 수 없어 초기화하지 않음'
+          : `서버 확인에 실패해 초기화하지 않음: ${outcome.message}`;
+        app.toast(resetError);
+        return;
+      }
+      if (outcome.status === 'sync_failed') {
+        resetError = '서버 동기화에 실패해 초기화하지 않음. 로컬 데이터는 그대로 유지됩니다.';
+        app.toast(resetError);
         return;
       }
       resetOpen = false;
@@ -328,8 +341,9 @@
   <div id="settings-panel" class="panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`}>
     {#if settingsState.legacyValuesAdjusted && settingsState.row}
       <div class="legacy-notice">
-        <AlertBanner tone="warning" title="일부 값이 허용 범위를 벗어나 조정됨">
-          저장하거나 테마를 바꾸면 허용된 하한과 기본값으로 조정되어 서버로 전송됩니다.
+        <AlertBanner tone="warning" title="일부 값이 허용 범위를 벗어남">
+          저장 전에 직접 고쳐 주세요. 다른 화면에서 설정을 바꾸면 허용 범위를 벗어난 값은 범위
+          안으로 조정되어 전송됩니다.
         </AlertBanner>
       </div>
     {/if}
@@ -740,6 +754,9 @@
     <AlertBanner tone="warning" title="오프라인이라 초기화하지 않음">
       인터넷 연결 후 다시 시도하세요. 로컬 사본은 그대로 유지됩니다.
     </AlertBanner>
+  {/if}
+  {#if resetError}
+    <AlertBanner tone="alert" title="초기화하지 않음">{resetError}</AlertBanner>
   {/if}
   {#if settingsState.pendingChanges > 0 || settingsState.pendingMedia > 0}
     <AlertBanner tone="warning" title="먼저 동기화하세요">
