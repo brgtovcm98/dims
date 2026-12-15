@@ -12,13 +12,26 @@ import {
   createLocalWrite,
   createSyncTriggers,
   getDimsDB,
+  pendingDeviceChange,
+  pendingDeviceWork,
   SyncEngine,
   type ClientStore,
   type DimsDB,
-  type SyncStatus
+  type PendingDeviceWork,
+  type SyncStatus,
+  type SyncTransport
 } from '#lib/client/index.js';
 import { deleteNoteLocally } from '#lib/client/write/actions/delete.js';
 import { registerNoteDeleteContract } from './notes/delete-contract.js';
+
+export interface ClientRuntimeOptions {
+  db?: DimsDB;
+  transport?: SyncTransport;
+  bus?: LocalBus;
+  now?: () => number;
+  prefetch?: boolean;
+  collectQueueMediaShas?: (now: number) => Promise<string[]>;
+}
 
 export interface ClientRuntime {
   db: DimsDB;
@@ -26,19 +39,30 @@ export interface ClientRuntime {
   engine: SyncEngine;
   triggers: ReturnType<typeof createSyncTriggers>;
   store: ClientStore;
-  start(): void;
+  /**
+   * Starts startup sync unless D12 is still pending (F 6절). Returns the
+   * pending device work when the caller must reopen D12 before syncing.
+   */
+  start(): Promise<PendingDeviceWork | null>;
+  /** Starts triggers after D12 was resolved outside the login flow. */
+  resumeAfterDeviceChange(): void;
   stop(): void;
+  isStarted(): boolean;
 }
 
-let runtime: ClientRuntime | null = null;
-let started = false;
-
-export function getRuntime(): ClientRuntime {
-  if (runtime) return runtime;
-
-  const db = getDimsDB();
-  const bus = createLocalBus();
-  const engine = new SyncEngine({ db, transport: createHttpTransport(), bus });
+export function createClientRuntime(options: ClientRuntimeOptions = {}): ClientRuntime {
+  const db = options.db ?? getDimsDB();
+  const bus = options.bus ?? createLocalBus();
+  const engine = new SyncEngine({
+    db,
+    transport: options.transport ?? createHttpTransport(),
+    bus,
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.prefetch !== undefined ? { prefetch: options.prefetch } : {}),
+    ...(options.collectQueueMediaShas
+      ? { collectQueueMediaShas: options.collectQueueMediaShas }
+      : {})
+  });
   const triggers = createSyncTriggers(engine);
   const write = createLocalWrite(db, {
     bus,
@@ -54,28 +78,60 @@ export function getRuntime(): ClientRuntime {
     }
   });
 
-  runtime = {
+  let started = false;
+  let triggersRunning = false;
+  // Requests triggered by child screens before start() resolves must not slip
+  // past a persisted D12 marker.
+  if (pendingDeviceChange()) engine.pauseForDeviceChange();
+
+  return {
     db,
     bus,
     engine,
     triggers,
     store,
-    start() {
-      if (started) return;
+    async start() {
+      if (started) return null;
       started = true;
+      if (pendingDeviceChange()) engine.pauseForDeviceChange();
+      const work = await pendingDeviceWork(db);
+      if (work) {
+        engine.pauseForDeviceChange();
+        return work;
+      }
+      if (engine.getStatus().state === 'device_changed') engine.resume();
+      if (!triggersRunning) {
+        triggersRunning = true;
+        triggers.start();
+      }
+      return null;
+    },
+    resumeAfterDeviceChange() {
+      if (!started || triggersRunning) return;
+      triggersRunning = true;
       triggers.start();
     },
     stop() {
       if (!started) return;
       started = false;
+      triggersRunning = false;
       triggers.stop();
+    },
+    isStarted() {
+      return started;
     }
   };
+}
+
+let runtime: ClientRuntime | null = null;
+
+export function getRuntime(): ClientRuntime {
+  runtime ??= createClientRuntime();
   return runtime;
 }
 
 export function isRuntimeStarted(): boolean {
-  return started;
+  return runtime?.isStarted() ?? false;
 }
 
 export function syncNow(): Promise<void> {

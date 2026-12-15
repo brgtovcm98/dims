@@ -16,7 +16,9 @@ import {
   adoptPendingForNewDevice,
   applyLoginDevice,
   clearLocalCopy,
-  discardPendingForNewDevice
+  discardPendingForNewDevice,
+  pendingDeviceChange,
+  pendingDeviceWork
 } from './session.js';
 import { attachMedia } from './media/attach.js';
 import { createLocalBus } from './bus.js';
@@ -105,6 +107,13 @@ describe('device identity (F 6절)', () => {
 
       const first = await applyLoginDevice(db, 'device-b', engine);
       expect(first.changed).toBe(true);
+      expect(pendingDeviceChange()).toEqual({ from: 'device-a', to: 'device-b' });
+      expect(await pendingDeviceWork(db)).toMatchObject({
+        from: 'device-a',
+        to: 'device-b',
+        pending: expect.any(Number),
+        mediaPending: 0
+      });
 
       // A reload asks the server again with the already-saved device id.
       const afterReload = await applyLoginDevice(db, 'device-b', engine);
@@ -113,8 +122,31 @@ describe('device identity (F 6절)', () => {
       expect(engine.getStatus().state).toBe('device_changed');
 
       await adoptPendingForNewDevice(db);
+      expect(pendingDeviceChange()).toBeNull();
+      expect(await pendingDeviceWork(db)).toBeNull();
       const resolved = await applyLoginDevice(db, 'device-b', engine);
       expect(resolved.changed).toBe(false);
+    } finally {
+      delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  });
+
+  it('clears a stale device-change marker when no pending work remains', async () => {
+    const memory = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => void memory.set(key, value),
+      removeItem: (key: string) => void memory.delete(key)
+    };
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: storage,
+      configurable: true
+    });
+
+    try {
+      localStorage.setItem('dims-device-change', JSON.stringify({ from: 'a', to: 'b' }));
+      expect(await pendingDeviceWork(db)).toBeNull();
+      expect(localStorage.getItem('dims-device-change')).toBeNull();
     } finally {
       delete (globalThis as { localStorage?: unknown }).localStorage;
     }
