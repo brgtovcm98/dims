@@ -36,7 +36,7 @@ test('C4 study: header, remaining line, D07 help and completion card', async ({ 
     await expect(page.locator('.sync-status')).toBeVisible();
     await expect(page.locator('.sync-status')).toContainText('동기화 완료');
   }
-  await expect(page.getByRole('link', { name: '편집', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '편집', exact: true })).toBeVisible();
 
   const remaining = page.locator('.remaining-row');
   await expect(remaining).toContainText('남은 카드');
