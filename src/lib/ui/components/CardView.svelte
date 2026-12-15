@@ -5,14 +5,14 @@
   type CachedCardSheet = { sheet: CSSStyleSheet | null; text: string };
 
   const CARD_SHEET_CACHE_LIMIT = 32;
-  const cardSheetCache = new Map<string, CachedCardSheet>();
+  const cardSheetCache: Array<{ css: string; entry: CachedCardSheet }> = [];
 
   function getCardSheet(cssSource: string): CachedCardSheet {
-    const cached = cardSheetCache.get(cssSource);
-    if (cached) {
-      cardSheetCache.delete(cssSource);
-      cardSheetCache.set(cssSource, cached);
-      return cached;
+    const cachedIndex = cardSheetCache.findIndex((item) => item.css === cssSource);
+    if (cachedIndex >= 0) {
+      const [cached] = cardSheetCache.splice(cachedIndex, 1);
+      cardSheetCache.push(cached!);
+      return cached!.entry;
     }
 
     const sheetText = `${sanitizeCss(cssSource)}\n${cardCss}`;
@@ -31,11 +31,8 @@
     }
     const entry: CachedCardSheet = { sheet, text: sheetText };
 
-    if (cardSheetCache.size >= CARD_SHEET_CACHE_LIMIT) {
-      const oldest = cardSheetCache.keys().next().value;
-      if (oldest !== undefined) cardSheetCache.delete(oldest);
-    }
-    cardSheetCache.set(cssSource, entry);
+    if (cardSheetCache.length >= CARD_SHEET_CACHE_LIMIT) cardSheetCache.shift();
+    cardSheetCache.push({ css: cssSource, entry });
     return entry;
   }
 
@@ -148,7 +145,7 @@
     const elements = Array.from(
       root.querySelectorAll<HTMLImageElement | HTMLAudioElement>('img, audio')
     );
-    const uncachedOnline = new Set<string>();
+    const uncachedOnline: string[] = [];
 
     for (const element of elements) {
       const src = element.getAttribute('src') ?? '';
@@ -182,8 +179,8 @@
         placeholder.className = 'media-missing';
         placeholder.textContent = '미디어 없음';
         element.replaceWith(placeholder);
-      } else if (snapshot.mediaResolver === undefined) {
-        uncachedOnline.add(sha);
+      } else if (snapshot.mediaResolver === undefined && !uncachedOnline.includes(sha)) {
+        uncachedOnline.push(sha);
       }
     }
 
