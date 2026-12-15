@@ -27,6 +27,14 @@ function studyCardArea(page: Page) {
   return page.getByRole('group', { name: '학습 카드 (탭하면 정답 보기)' });
 }
 
+// The phone study header has no sync status button; trigger manual sync from home.
+async function homeForPhoneSync(page: Page): Promise<void> {
+  if (test.info().project.name.includes('phone')) {
+    await page.goto('/');
+    await waitForHome(page);
+  }
+}
+
 test('two-device sync: note add, edit and review pull to the other device', async ({
   browser,
   context
@@ -162,6 +170,7 @@ test('two-device sync: note add, edit and review pull to the other device', asyn
       await rateCurrent(pageA, '쉬움');
       await expect(pageA.getByRole('heading', { name: '오늘 학습 끝' })).toBeVisible();
 
+      await homeForPhoneSync(pageA);
       await syncNowAndWait(pageA);
       await expect
         .poll(async () => (await serverReviewLogRows(reviewCardId)).length, { timeout: 20_000 })
@@ -289,6 +298,7 @@ test('two-device sync: concurrent edits resolve by updated_at LWW and offline re
 
       // Newer B syncs first; older A arrives later and must not overwrite it.
       await goOnline(deviceB.context, pageB);
+      await homeForPhoneSync(pageB);
       await syncNowAndWait(pageB);
       await expect
         .poll(async () => (await serverNoteRow(lww.noteId))?.fields.front ?? null, {
@@ -297,6 +307,7 @@ test('two-device sync: concurrent edits resolve by updated_at LWW and offline re
         .toBe(lwwBFront);
 
       await goOnline(context, pageA);
+      await homeForPhoneSync(pageA);
       await syncNowAndWait(pageA);
       await expect
         .poll(
@@ -354,12 +365,14 @@ test('two-device sync: concurrent edits resolve by updated_at LWW and offline re
       expect(new Set(reviewTimes).size).toBe(2);
 
       await goOnline(context, pageA);
+      await homeForPhoneSync(pageA);
       await syncNowAndWait(pageA);
       await expect
         .poll(async () => (await serverReviewLogRows(mergeCardId)).length, { timeout: 20_000 })
         .toBe(1);
 
       await goOnline(deviceB.context, pageB);
+      await homeForPhoneSync(pageB);
       await syncNowAndWait(pageB);
       await expect
         .poll(async () => (await serverReviewLogRows(mergeCardId)).length, { timeout: 20_000 })
