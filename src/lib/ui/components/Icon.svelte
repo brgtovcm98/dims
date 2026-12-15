@@ -31,7 +31,6 @@
     | 'chevronLeft'
     | 'chevronRight'
     | 'folder'
-    | 'chevronRight'
     | 'layers'
     | 'target'
     | 'deck'
@@ -73,7 +72,6 @@
     chevronLeft: 'm15 6-6 6 6 6',
     chevronRight: 'm9 6 6 6-6 6',
     folder: 'M3 6h6l2 2h10v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6z',
-    chevronRight: 'm9 6 6 6-6 6',
     layers: 'm12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5',
     target:
       'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',
