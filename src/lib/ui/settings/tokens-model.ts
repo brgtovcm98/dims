@@ -63,6 +63,69 @@ export function auditActionLabel(action: string): string {
   return AUDIT_ACTION_LABELS[action] ?? '활동';
 }
 
+const SUMMARY_SCOPE_LABELS: Record<string, string> = {
+  read: '읽기',
+  write: '쓰기'
+};
+
+function summaryScopeLabel(raw: string): string {
+  return raw
+    .split(',')
+    .map((scope) => scope.trim())
+    .filter((scope) => scope.length > 0)
+    .map((scope) => SUMMARY_SCOPE_LABELS[scope] ?? scope)
+    .join(', ');
+}
+
+/**
+ * Converts the server's fixed audit summaries into Korean copy (H 2절 화면 문구).
+ * Only known action/summary shapes are translated; anything else falls back to
+ * the Korean action label and never exposes the raw English summary.
+ */
+export function auditSummaryLabel(action: string, summary: string): string {
+  const fallback = auditActionLabel(action);
+  switch (action) {
+    case 'mcp_add_notes': {
+      const match = /^added (\d+) notes?$/.exec(summary);
+      return match ? `AI가 노트 ${match[1]}개를 추가했습니다` : fallback;
+    }
+    case 'mcp_update_note':
+      return summary === 'note updated' ? 'AI가 노트를 수정했습니다' : fallback;
+    case 'mcp_create_deck':
+      return summary === 'deck created' ? 'AI가 덱을 만들었습니다' : fallback;
+    case 'mcp_delete_notes': {
+      const match = /^marked (\d+) notes? pending_delete$/.exec(summary);
+      return match ? `AI가 노트 ${match[1]}개를 삭제 대기로 표시했습니다` : fallback;
+    }
+    case 'mcp_suspend_cards': {
+      const suspended = /^suspended (\d+) cards?$/.exec(summary);
+      if (suspended) return `AI가 카드 ${suspended[1]}개를 보류했습니다`;
+      const unsuspended = /^unsuspended (\d+) cards?$/.exec(summary);
+      if (unsuspended) return `AI가 카드 ${unsuspended[1]}개의 보류를 해제했습니다`;
+      return fallback;
+    }
+    case 'token_issue': {
+      const match = /^token issued \(scopes: ([^)]+)\)$/.exec(summary);
+      if (!match) return fallback;
+      const scopes = summaryScopeLabel(match[1] ?? '');
+      return scopes ? `토큰을 발급했습니다 (권한: ${scopes})` : '토큰을 발급했습니다';
+    }
+    case 'token_revoke':
+      return summary === 'token revoked' ? '토큰을 폐기했습니다' : fallback;
+    case 'note_delete_confirmed':
+      return summary === 'pending_delete confirmed' ? '삭제를 확정했습니다' : fallback;
+    case 'device_revoke':
+      return summary === 'device revoked' ? '기기를 폐기했습니다' : fallback;
+    case 'deck_name_conflict': {
+      const match = /^renamed to (.+)$/.exec(summary);
+      const name = match?.[1]?.trim() ?? '';
+      return name ? `덱 이름 충돌을 해소해 '${name}'(으)로 이름을 바꿨습니다` : fallback;
+    }
+    default:
+      return fallback;
+  }
+}
+
 export function auditActorLabel(actor: string, tokenName?: string | null): string {
   if (actor === 'ui') return 'UI';
   if (actor === 'sync') return '동기화';

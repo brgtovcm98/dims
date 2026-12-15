@@ -129,12 +129,22 @@ describe('P07 MCP tokens & activity section (H P07, D03)', () => {
             token: RAW_TOKEN
           };
           tokens = [issued];
-          audits = [auditItem({ id: 'audit-1', action: 'token_issue' }), ...audits];
+          audits = [
+            auditItem({
+              id: 'audit-1',
+              action: 'token_issue',
+              summary: 'token issued (scopes: read)'
+            }),
+            ...audits
+          ];
           return jsonResponse(201, issued);
         }
         if (value === '/api/v1/mcp-tokens/tok-1/revoke' && method === 'POST') {
           tokens = tokens.map((token) => ({ ...token, revoked_at: NOW + 5 }));
-          audits = [auditItem({ id: 'audit-2', action: 'token_revoke' }), ...audits];
+          audits = [
+            auditItem({ id: 'audit-2', action: 'token_revoke', summary: 'token revoked' }),
+            ...audits
+          ];
           return jsonResponse(200, { id: 'tok-1', revoked_at: NOW + 5 });
         }
         if (value.startsWith('/api/v1/audit')) {
@@ -246,7 +256,11 @@ describe('P07 MCP tokens & activity section (H P07, D03)', () => {
           if (params.get('actor') === 'ui') {
             return jsonResponse(200, {
               items: [
-                auditItem({ id: 'filtered-1', action: 'token_issue', summary: 'filtered row' })
+                auditItem({
+                  id: 'filtered-1',
+                  action: 'token_issue',
+                  summary: 'token issued (scopes: read)'
+                })
               ],
               next_cursor: null
             });
@@ -254,7 +268,7 @@ describe('P07 MCP tokens & activity section (H P07, D03)', () => {
           if (params.get('cursor') === 'cursor-1') {
             return jsonResponse(200, {
               items: [
-                auditItem({ id: 'page-2', action: 'token_revoke', summary: 'second page row' })
+                auditItem({ id: 'page-2', action: 'token_revoke', summary: 'token revoked' })
               ],
               next_cursor: null
             });
@@ -266,7 +280,7 @@ describe('P07 MCP tokens & activity section (H P07, D03)', () => {
                 action: 'mcp_add_notes',
                 actor: 'mcp',
                 token_id: 'tok-1',
-                summary: 'first page row'
+                summary: 'added 1 notes'
               })
             ],
             next_cursor: 'cursor-1'
@@ -277,19 +291,22 @@ describe('P07 MCP tokens & activity section (H P07, D03)', () => {
     );
 
     const target = mountSection();
-    await waitFor(() => (target.textContent ?? '').includes('first page row'));
+    await waitFor(() => (target.textContent ?? '').includes('AI가 노트 1개를 추가했습니다'));
     expect(target.textContent).toContain('MCP · Test Token');
     expect(target.textContent).toContain('MCP 초안 추가');
+    expect(target.textContent).not.toContain('added 1 notes');
 
     fireEvent.click(getByRole(target, 'button', { name: '더 보기' }));
-    await waitFor(() => (target.textContent ?? '').includes('second page row'));
-    expect(target.textContent).toContain('first page row');
+    await waitFor(() => (target.textContent ?? '').includes('토큰을 폐기했습니다'));
+    expect(target.textContent).toContain('AI가 노트 1개를 추가했습니다');
+    expect(target.textContent).not.toContain('token revoked');
     expect(auditUrls.some((url) => url.includes('cursor=cursor-1'))).toBe(true);
 
     const actorFilter = getByLabelText(target, '활동 주체 필터') as HTMLSelectElement;
     fireEvent.change(actorFilter, { target: { value: 'ui' } });
-    await waitFor(() => (target.textContent ?? '').includes('filtered row'));
-    expect(target.textContent).not.toContain('first page row');
+    await waitFor(() => (target.textContent ?? '').includes('토큰을 발급했습니다 (권한: 읽기)'));
+    expect(target.textContent).not.toContain('AI가 노트 1개를 추가했습니다');
+    expect(target.textContent).not.toContain('token issued');
     expect(auditUrls.at(-1)).toContain('actor=ui');
 
     const actionFilter = getByLabelText(target, '활동 동작 필터') as HTMLSelectElement;

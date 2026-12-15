@@ -3,6 +3,7 @@ import {
   appendAuditPage,
   auditActionLabel,
   auditActorLabel,
+  auditSummaryLabel,
   buildAuditQuery,
   buildMcpConnectionInfo,
   formatTokenScopeSummary,
@@ -117,6 +118,56 @@ describe('audit model', () => {
     expect(auditActionLabel('token_issue')).toBe('토큰 발급');
     expect(auditActionLabel('token_revoke')).toBe('토큰 폐기');
     expect(auditActionLabel('unknown_action')).toBe('활동');
+  });
+
+  it('converts every known server audit summary into Korean copy', () => {
+    expect(auditSummaryLabel('mcp_add_notes', 'added 2 notes')).toBe(
+      'AI가 노트 2개를 추가했습니다'
+    );
+    expect(auditSummaryLabel('mcp_update_note', 'note updated')).toBe('AI가 노트를 수정했습니다');
+    expect(auditSummaryLabel('mcp_create_deck', 'deck created')).toBe('AI가 덱을 만들었습니다');
+    expect(auditSummaryLabel('mcp_delete_notes', 'marked 1 notes pending_delete')).toBe(
+      'AI가 노트 1개를 삭제 대기로 표시했습니다'
+    );
+    expect(auditSummaryLabel('mcp_suspend_cards', 'suspended 3 cards')).toBe(
+      'AI가 카드 3개를 보류했습니다'
+    );
+    expect(auditSummaryLabel('mcp_suspend_cards', 'unsuspended 2 cards')).toBe(
+      'AI가 카드 2개의 보류를 해제했습니다'
+    );
+    expect(auditSummaryLabel('token_issue', 'token issued (scopes: read,write)')).toBe(
+      '토큰을 발급했습니다 (권한: 읽기, 쓰기)'
+    );
+    expect(auditSummaryLabel('token_revoke', 'token revoked')).toBe('토큰을 폐기했습니다');
+    expect(auditSummaryLabel('note_delete_confirmed', 'pending_delete confirmed')).toBe(
+      '삭제를 확정했습니다'
+    );
+    expect(auditSummaryLabel('device_revoke', 'device revoked')).toBe('기기를 폐기했습니다');
+    expect(auditSummaryLabel('deck_name_conflict', 'renamed to JLPT (2)')).toBe(
+      "덱 이름 충돌을 해소해 'JLPT (2)'(으)로 이름을 바꿨습니다"
+    );
+  });
+
+  it('falls back to the Korean action label for unparseable summaries without exposing English', () => {
+    expect(auditSummaryLabel('mcp_delete_notes', 'marked one notes pending_delete')).toBe(
+      'MCP 삭제 제안'
+    );
+    expect(auditSummaryLabel('token_issue', 'unexpected token summary')).toBe('토큰 발급');
+    expect(auditSummaryLabel('token_revoke', 'token issued (scopes: read)')).toBe('토큰 폐기');
+    expect(auditSummaryLabel('mcp_add_notes', 'added many notes')).toBe('MCP 초안 추가');
+    expect(auditSummaryLabel('note_delete_confirmed', 'pending_delete confirmed extra')).toBe(
+      '삭제 확정'
+    );
+    expect(auditSummaryLabel('deck_name_conflict', 'renamed to ')).toBe('동기화 이름 충돌');
+    expect(auditSummaryLabel('unknown_action', 'raw english summary')).toBe('활동');
+    for (const [action, summary] of [
+      ['mcp_delete_notes', 'marked 1 notes pending_delete'],
+      ['token_issue', 'token issued (scopes: read)'],
+      ['unknown_action', 'raw english summary']
+    ] as const) {
+      expect(auditSummaryLabel(action, summary)).not.toContain('marked');
+      expect(auditSummaryLabel(action, summary)).not.toContain('raw english');
+    }
   });
 
   it('builds the Claude Code connection guide with placeholders only', () => {

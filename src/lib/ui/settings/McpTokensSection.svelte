@@ -15,6 +15,7 @@
     auditActionLabel,
     auditActionOptions,
     auditActorLabel,
+    auditSummaryLabel,
     buildMcpConnectionInfo,
     tokenScopeLabel,
     tokenStatus,
@@ -430,7 +431,7 @@
                     )}
                   </td>
                   <td><span class="action-badge">{auditActionLabel(item.action)}</span></td>
-                  <td class="summary">{item.summary}</td>
+                  <td class="summary">{auditSummaryLabel(item.action, item.summary)}</td>
                 </tr>
               {/each}
             </tbody>
