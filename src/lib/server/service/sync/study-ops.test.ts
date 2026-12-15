@@ -150,36 +150,38 @@ describe('sync review/reset/undo production handlers (C 4·7·8절, F 5절)', ()
     const db = setup();
     await seedDeckAndNotes(db, [{ id: 'note-1', fields: { front: 'front', back: 'back' } }]);
     const initial = db.db.select().from(card).where(eq(card.noteId, 'note-1')).get()!;
-    db.db
-      .update(card)
-      .set({
-        state: State.Review,
-        dueAt: SYNC_NOW,
-        stability: 20,
-        stabilityFast: 22,
-        difficulty: 4,
-        step: 0,
-        reps: 2,
-        lapses: 0,
-        lastReviewAt: SYNC_NOW - 86_400_000
-      })
-      .where(eq(card.id, initial.id))
-      .run();
-    const reviewReady = cardRowOf(db, initial.id);
 
+    await push(db, [reviewOp(nextSeq(), initial, { rating: Rating.Good, reviewTime: SYNC_NOW })]);
+    const learning = cardRowOf(db, initial.id);
     await push(db, [
-      reviewOp(nextSeq(), reviewReady, { rating: Rating.Again, reviewTime: SYNC_NOW })
+      reviewOp(nextSeq(), learning, {
+        rating: Rating.Good,
+        reviewTime: SYNC_NOW + 10 * 60_000
+      })
+    ]);
+    const reviewReady = cardRowOf(db, initial.id);
+    expect(reviewReady.state).toBe(State.Review);
+    expect(reviewReady.reps).toBe(2);
+    expect(reviewReady.lapses).toBe(0);
+
+    const againTime = SYNC_NOW + 86_400_000;
+    await push(db, [
+      reviewOp(nextSeq(), reviewReady, { rating: Rating.Again, reviewTime: againTime })
     ]);
     expect(cardRowOf(db, initial.id).state).toBe(State.Relearning);
     expect(cardRowOf(db, initial.id).lapses).toBe(1);
 
-    await push(db, [undoOp(nextSeq(), initial.id, { createdAt: SYNC_NOW + 1_000 })]);
+    await push(db, [undoOp(nextSeq(), initial.id, { createdAt: againTime + 1_000 })]);
     const restored = cardRowOf(db, initial.id);
     expect(restored.state).toBe(State.Review);
-    expect(restored.reps).toBe(2);
-    expect(restored.lapses).toBe(0);
-    expect(restored.dueAt).toBe(SYNC_NOW);
-    expect(restored.stability).toBe(20);
+    expect(restored.reps).toBe(reviewReady.reps);
+    expect(restored.lapses).toBe(reviewReady.lapses);
+    expect(restored.dueAt).toBe(reviewReady.dueAt);
+    expect(restored.stability).toBe(reviewReady.stability);
+    expect(restored.stabilityFast).toBe(reviewReady.stabilityFast);
+    expect(restored.difficulty).toBe(reviewReady.difficulty);
+    expect(restored.step).toBe(reviewReady.step);
+    expect(restored.lastReviewAt).toBe(reviewReady.lastReviewAt);
   });
 
   it('suspends and buries cards through card upserts and removes them from the queue', async () => {
