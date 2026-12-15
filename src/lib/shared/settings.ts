@@ -5,6 +5,8 @@
  * read these bounds so client and server enforce the same minimums. There is
  * no domain upper bound; values must stay within safe integers (docs/C 2절).
  */
+import { parseSteps } from '../core/time/steps.js';
+
 export const SETTINGS_INTEGER_MINIMUMS = {
   newPerDay: 0,
   reviewsPerDay: 0,
@@ -20,9 +22,42 @@ export function isSettingsIntegerValid(field: SettingsIntegerField, value: numbe
   return Number.isSafeInteger(value) && value >= SETTINGS_INTEGER_MINIMUMS[field];
 }
 
+/** FSRS-7 requires its own 34 weights when custom weights are provided. */
+export const SETTINGS_FSRS7_WEIGHT_COUNT = 34;
+
 /** C 2절: learning_steps / relearning_steps must not be empty. */
 export function hasNonEmptySettingsSteps(value: string): boolean {
   return value.trim().length > 0;
+}
+
+/** C 2절: step strings must be parseable by the scheduler format. */
+export function isValidSettingsSteps(value: string): boolean {
+  if (!hasNonEmptySettingsSteps(value)) return false;
+  try {
+    return parseSteps(value).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export function isValidTimezone(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: trimmed }).format(new Date(0));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** C 2절: weights are empty (model defaults) or the 34 finite FSRS-7 weights. */
+export function isValidSettingsWeights(weights: readonly number[]): boolean {
+  if (weights.length === 0) return true;
+  return (
+    weights.length === SETTINGS_FSRS7_WEIGHT_COUNT &&
+    weights.every((weight) => typeof weight === 'number' && Number.isFinite(weight))
+  );
 }
 
 /**

@@ -11,8 +11,11 @@ import { parseSteps } from '#lib/core/time/steps.js';
 import {
   SETTINGS_INTEGER_MINIMUMS,
   hasNonEmptySettingsSteps,
-  isSettingsIntegerValid
+  isSettingsIntegerValid,
+  isValidTimezone
 } from '#lib/shared/settings.js';
+
+export { isValidTimezone };
 
 export type SettingsTab = 'general' | 'types' | 'devices' | 'tokens' | 'data';
 
@@ -190,17 +193,6 @@ export function mergeSettingsForm(
         ? incoming.mcpNotesAsDraft
         : current.mcpNotesAsDraft
   };
-}
-
-export function isValidTimezone(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: trimmed }).format(new Date(0));
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function parseInteger(value: string): number | null {
