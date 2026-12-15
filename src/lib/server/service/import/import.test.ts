@@ -615,9 +615,11 @@ describe('service/import upload → preview → run', () => {
     expect(current.db.select().from(card).all()).toHaveLength(2);
   });
 
-  it('neutralizes CSV formula cells and headers in errors.csv', async () => {
+  it('neutralizes CSV formula cells and headers in errors.csv while preserving signed numbers', async () => {
     const uploaded = await upload(ctx, {
-      body: new TextEncoder().encode('=front,back\r\n,"=1+1"\r\n,"+sum"\r\n'),
+      body: new TextEncoder().encode(
+        '=front,back\r\n,"=1+1"\r\n,"+sum"\r\n,-5\r\n,"+3"\r\n,"-1.5"\r\n,"-5a"\r\n,"+81 90-1234-5678"\r\n'
+      ),
       filename: 'formula.csv',
       delimiter: 'auto',
       has_header: true
@@ -629,11 +631,16 @@ describe('service/import upload → preview → run', () => {
       ]
     });
     const ran = await run(ctx, uploaded.id, options);
-    expect(ran.error_count).toBe(2);
+    expect(ran.error_count).toBe(7);
     const rows = parseCsvRows(await errorCsv(ctx, uploaded.id), 'comma');
     expect(rows[0]).toEqual(['row_number', 'reason', "'=front", 'back']);
     expect(rows[1]).toEqual(['2', 'front:required', '', "'=1+1"]);
     expect(rows[2]).toEqual(['3', 'front:required', '', "'+sum"]);
+    expect(rows[3]).toEqual(['4', 'front:required', '', '-5']);
+    expect(rows[4]).toEqual(['5', 'front:required', '', '+3']);
+    expect(rows[5]).toEqual(['6', 'front:required', '', '-1.5']);
+    expect(rows[6]).toEqual(['7', 'front:required', '', "'-5a"]);
+    expect(rows[7]).toEqual(['8', 'front:required', '', "'+81 90-1234-5678"]);
   });
 
   it('rolls back notes, cards, tags, FTS and job state when a middle insert fails', async () => {
@@ -773,7 +780,7 @@ describe('service/import validation, limits and encoding', () => {
         }),
       { code: 'payload_too_large', status: 413, details: { reason: 'rows' } }
     );
-    const blankFlood = new TextEncoder().encode('\n'.repeat(IMPORT_MAX_ROWS + 10));
+    const blankFlood = new TextEncoder().encode('\n'.repeat(3_000_000));
     await expectDomainError(
       () =>
         upload(ctx, {
@@ -799,6 +806,22 @@ describe('service/import validation, limits and encoding', () => {
       { code: 'payload_too_large', status: 413, details: { reason: 'columns' } }
     );
     expect(current.db.select().from(importJob).all()).toHaveLength(0);
+  });
+
+  it('accepts exactly 50,000 data rows with trailing blank lines', async () => {
+    const lines = ['front,back'];
+    for (let index = 0; index < IMPORT_MAX_ROWS; index += 1) {
+      lines.push(`f${index},b${index}`);
+    }
+    const text = `${lines.join('\n')}\n\n\n`;
+    const uploaded = await upload(ctx, {
+      body: new TextEncoder().encode(text),
+      filename: 'exact-rows.csv',
+      delimiter: 'auto',
+      has_header: true
+    });
+    expect(uploaded.row_count).toBe(IMPORT_MAX_ROWS);
+    expect(uploaded.sample_rows).toHaveLength(20);
   });
 
   it('accepts a large single cell within 10MB and handles an unterminated quote', async () => {
