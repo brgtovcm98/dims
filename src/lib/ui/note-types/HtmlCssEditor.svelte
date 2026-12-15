@@ -86,6 +86,8 @@
     return Array.from({ length: lines }, (_, index) => index + 1);
   });
   let displayedLineNumbers = $state<number[]>([1]);
+  const errorCount = $derived(issues.filter((issue) => issue.severity === 'error').length);
+  const warningCount = $derived(issues.filter((issue) => issue.severity === 'warning').length);
   const previewValues = $derived<Record<string, string>>({
     ...defaultPreviewValues(fields),
     ...sampleValues
@@ -378,6 +380,55 @@
   </div>
 
   <div class="workspace">
+    <aside
+      class="palette-pane"
+      class:mobile-hidden={mobileView === 'preview'}
+      aria-label="필드 삽입"
+    >
+      <div class="palette-head">
+        <h4>필드 · 삽입</h4>
+        <p class="small muted">
+          {#if activeTab === 'css'}
+            CSS 탭에서는 필드를 삽입할 수 없습니다.
+          {:else}
+            필드를 누르면 커서 위치에 {'{{필드}}'}를 삽입합니다.
+          {/if}
+        </p>
+      </div>
+      <section class="fields" aria-label="필드 목록">
+        <div class="field-list">
+          {#each fields as field (field.id)}
+            <button
+              type="button"
+              class="field-button"
+              title={activeTab === 'css'
+                ? 'HTML 탭에서만 삽입할 수 있습니다'
+                : `{{${field.name.trim()}}} 삽입`}
+              disabled={readonly || activeTab === 'css'}
+              onclick={() => insertField(field)}
+            >
+              {field.name}
+              <span class="field-kind">{kindLabels[field.kind]}</span>
+            </button>
+          {/each}
+        </div>
+      </section>
+
+      <details class="syntax-help">
+        <summary>문법 도움말</summary>
+        <ul>
+          <li><code>{'{{필드}}'}</code> 필드 값</li>
+          <li><code>{'{{#필드}}…{{/필드}}'}</code> 값이 있을 때만 표시</li>
+          <li><code>{'{{^필드}}…{{/필드}}'}</code> 값이 없을 때만 표시</li>
+          <li><code>{'{{@앞면}}'}</code> 뒷면 전용, 이 카드의 앞면 전체</li>
+          <li><code>{'{{@덱}}'}</code> · <code>{'{{@태그}}'}</code> 덱 이름·태그</li>
+        </ul>
+        <p class="small muted">
+          HTML과 CSS는 표시할 때 정제되며 스크립트는 어떤 경로로도 실행되지 않습니다.
+        </p>
+      </details>
+    </aside>
+
     <section
       class="editor-pane"
       class:mobile-hidden={mobileView === 'preview'}
@@ -479,44 +530,11 @@
         </div>
       {/each}
 
-      <div class="editor-tools">
-        {#if activeTab !== 'css'}
-          <section class="fields" aria-label="필드 목록">
-            <h4>필드</h4>
-            <div class="field-list">
-              {#each fields as field (field.id)}
-                <button
-                  type="button"
-                  class="field-button"
-                  title={`{{${field.name.trim()}}} 삽입`}
-                  disabled={readonly}
-                  onclick={() => insertField(field)}
-                >
-                  {field.name}
-                  <span class="field-kind">{kindLabels[field.kind]}</span>
-                </button>
-              {/each}
-            </div>
-          </section>
-        {/if}
-
-        <details class="syntax-help">
-          <summary>문법 도움말</summary>
-          <ul>
-            <li><code>{'{{필드}}'}</code> 필드 값</li>
-            <li><code>{'{{#필드}}…{{/필드}}'}</code> 값이 있을 때만 표시</li>
-            <li><code>{'{{^필드}}…{{/필드}}'}</code> 값이 없을 때만 표시</li>
-            <li><code>{'{{@앞면}}'}</code> 뒷면 전용, 이 카드의 앞면 전체</li>
-            <li><code>{'{{@덱}}'}</code> · <code>{'{{@태그}}'}</code> 덱 이름·태그</li>
-          </ul>
-          <p class="small muted">
-            HTML과 CSS는 표시할 때 정제되며 스크립트는 어떤 경로로도 실행되지 않습니다.
-          </p>
-        </details>
-      </div>
-
       <section class="issues" aria-live="polite" aria-label="오류와 경고">
-        <h4>오류·경고</h4>
+        <div class="issues-head">
+          <h4>진단</h4>
+          <span class="issues-summary">문제 {errorCount} · 경고 {warningCount}</span>
+        </div>
         {#if issues.length === 0}
           <p class="small muted">문제가 없습니다.</p>
         {:else}
@@ -539,7 +557,7 @@
     </section>
 
     <section class="preview-pane" class:mobile-hidden={mobileView === 'edit'} aria-label="미리보기">
-      <h4>미리보기</h4>
+      <h4>카드 미리보기</h4>
       <div class="preview-card">
         <p class="preview-label">앞면</p>
         <CardView
@@ -604,18 +622,45 @@
 
   .workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.85fr);
+    grid-template-columns:
+      minmax(150px, 0.85fr)
+      minmax(0, 2.1fr)
+      minmax(210px, 1.25fr);
     gap: var(--dims-space-2);
     align-items: start;
     min-width: 0;
   }
 
+  .palette-pane,
   .editor-pane,
   .preview-pane {
     display: flex;
     flex-direction: column;
-    gap: var(--dims-space-2);
     min-width: 0;
+  }
+
+  .palette-pane,
+  .preview-pane {
+    background: var(--dims-paper);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius-lg);
+    padding: var(--dims-space-2);
+    gap: var(--dims-space-1);
+  }
+
+  .palette-head h4,
+  .palette-head p {
+    margin: 0;
+  }
+
+  .palette-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .editor-pane {
+    gap: var(--dims-space-2);
   }
 
   .toolbar {
@@ -705,7 +750,7 @@
   .code-area {
     display: block;
     width: 100%;
-    min-height: 260px;
+    min-height: 280px;
     margin: 0;
     padding: 12px 12px 12px 52px;
     border: 0;
@@ -721,13 +766,6 @@
     overflow: auto;
   }
 
-  .editor-tools {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-1);
-  }
-
-  .fields h4,
   .issues h4,
   .preview-pane h4 {
     margin: 0;
@@ -740,34 +778,40 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    margin-top: 6px;
+    margin-top: 2px;
   }
 
   .field-button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: var(--dims-field-compact-h);
-    padding: 0 10px;
+    gap: 5px;
+    min-height: 30px;
+    padding: 0 8px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);
     color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-xs);
     font-weight: 600;
   }
 
-  .field-button:hover {
+  .field-button:hover:not(:disabled) {
     background: var(--dims-soft);
+  }
+
+  .field-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .field-kind {
     color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
+    font-size: 10px;
     font-weight: 500;
   }
 
   .syntax-help {
+    margin-top: var(--dims-space-1);
     padding: 8px 10px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
@@ -807,8 +851,31 @@
   }
 
   .syntax-help p,
-  .issues p {
+  .issues p,
+  .palette-head p {
     margin: 0;
+  }
+
+  .issues {
+    padding: var(--dims-space-2);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+  }
+
+  .issues-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+    margin-bottom: 6px;
+  }
+
+  .issues-summary {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .issues ul {
@@ -827,21 +894,19 @@
     flex-direction: column;
     gap: 2px;
     width: 100%;
-    padding: 8px 10px;
-    border: 1px solid var(--dims-border);
+    padding: 7px 9px;
+    border: 0;
     border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
+    background: transparent;
     text-align: left;
     font-size: var(--dims-text-sm);
   }
 
   .issues li.error .issue-button {
-    border-color: color-mix(in srgb, var(--dims-danger) 45%, var(--dims-border));
     background: var(--dims-surface-alert);
   }
 
   .issues li.warning .issue-button {
-    border-color: color-mix(in srgb, var(--dims-learning) 35%, var(--dims-border));
     background: var(--dims-surface-warning);
   }
 
@@ -881,6 +946,18 @@
     font-weight: 600;
   }
 
+  @media (max-width: 1023px) {
+    .workspace {
+      grid-template-columns:
+        minmax(150px, 0.85fr)
+        minmax(0, 1.6fr);
+    }
+
+    .preview-pane {
+      grid-column: 1 / -1;
+    }
+  }
+
   @media (max-width: 767px) {
     .view-toggle {
       display: flex;
@@ -888,6 +965,19 @@
 
     .workspace {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .palette-pane {
+      order: 2;
+    }
+
+    .editor-pane {
+      order: 1;
+    }
+
+    .preview-pane {
+      order: 1;
+      grid-column: auto;
     }
 
     .mobile-hidden {

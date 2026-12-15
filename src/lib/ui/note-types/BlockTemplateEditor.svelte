@@ -2,7 +2,7 @@
   import { tick, type Snippet } from 'svelte';
   import Button from '../components/Button.svelte';
   import CardView from '../components/CardView.svelte';
-  import StatusPill from '../components/StatusPill.svelte';
+  import Icon from '../components/Icon.svelte';
   import type { BlockStyle, NoteTypeDefinition, NoteTypeTemplateHtml } from '#lib/shared/types.js';
   import {
     BLOCK_STYLES,
@@ -54,12 +54,10 @@
   const FACES: readonly TemplateFace[] = ['front', 'back'];
   const KIND_LABELS = { markdown: '텍스트', image: '이미지', audio: '오디오' } as const;
 
-  type DragPayload =
-    { kind: 'palette'; fieldId: string } | { kind: 'block'; fieldId: string; face: TemplateFace };
-
   let internalSelection = $state<string | null>(null);
   let mobileView = $state<'edit' | 'preview'>('edit');
-  let dragging = $state<DragPayload | null>(null);
+  let previewFace = $state<TemplateFace>('front');
+  let openStyleKey = $state<string | null>(null);
   let liveMessage = $state('');
   let rootElement = $state<HTMLElement>();
 
@@ -70,6 +68,12 @@
       null
   );
   const activeTemplateId = $derived(activeTemplate?.id ?? '');
+  const selectedIndex = $derived(
+    Math.max(
+      0,
+      definition.templates.findIndex((template) => template.id === activeTemplateId)
+    )
+  );
   const samples = $derived(
     sampleValues
       ? { ...defaultSampleValues(definition), ...sampleValues }
@@ -83,7 +87,7 @@
       ? blockTemplateAvailability(definition, activeTemplate.id, samples)
       : null
   );
-  const showingHtmlEditor = $derived(Boolean(htmlEditor) && activeTemplate?.mode === 'html');
+  const activeHtmlTemplate = $derived(activeTemplate?.mode === 'html' ? activeTemplate : null);
   const modeChangeAvailable = $derived(!readonly && Boolean(onModeChange));
   const availabilityMessage = $derived.by(() => {
     if (!availability) return '';
@@ -104,7 +108,20 @@
 
   function selectTemplate(id: string): void {
     internalSelection = id;
+    previewFace = 'front';
+    openStyleKey = null;
     onSelectTemplate?.(id);
+  }
+
+  function handleTemplateSelect(event: Event): void {
+    if (readonly) return;
+    const id = (event.currentTarget as HTMLSelectElement).value;
+    if (!id) return;
+    selectTemplate(id);
+  }
+
+  function styleLabel(style: BlockStyle): string {
+    return BLOCK_STYLES.find((option) => option.id === style)?.label ?? style;
   }
 
   function placedOn(face: TemplateFace, fieldId: string): boolean {
@@ -123,10 +140,9 @@
     emit(removeBlock(definition, activeTemplate.id, face, fieldId));
   }
 
-  function changeStyle(face: TemplateFace, fieldId: string, event: Event): void {
+  function changeStyle(face: TemplateFace, fieldId: string, style: BlockStyle): void {
     if (readonly || activeTemplate?.mode !== 'blocks') return;
-    const value = (event.currentTarget as HTMLSelectElement).value as BlockStyle;
-    emit(setBlockStyle(definition, activeTemplate.id, face, fieldId, value));
+    emit(setBlockStyle(definition, activeTemplate.id, face, fieldId, style));
   }
 
   function announceMove(face: TemplateFace, position: number): void {
@@ -136,18 +152,17 @@
   async function focusMovedBlock(fieldId: string, face: TemplateFace): Promise<void> {
     await tick();
     if (!rootElement) return;
-    const buttons = Array.from(
-      rootElement.querySelectorAll<HTMLButtonElement>('button[data-block-field]')
+    const summaries = Array.from(
+      rootElement.querySelectorAll<HTMLElement>('summary[data-block-menu-field]')
     );
-    const action = buttons.find(
-      (button) => button.dataset.blockField === fieldId && button.dataset.blockFace === face
+    const summary = summaries.find(
+      (element) => element.dataset.blockMenuField === fieldId && element.dataset.blockFace === face
     );
-    const rows = Array.from(rootElement.querySelectorAll<HTMLElement>('[data-block-row]'));
-    const row = rows.find(
-      (element) => element.dataset.blockRow === fieldId && element.dataset.blockFace === face
-    );
-    if (action && !action.disabled) action.focus();
-    else row?.focus();
+    if (summary && !summary.hasAttribute('aria-disabled')) summary.focus();
+    else
+      rootElement
+        .querySelector<HTMLElement>(`[data-block-row="${fieldId}"][data-block-face="${face}"]`)
+        ?.focus();
   }
 
   async function moveBlockRow(face: TemplateFace, fieldId: string, delta: -1 | 1): Promise<void> {
@@ -180,6 +195,8 @@
     const result = addBlockTemplate(definition);
     emit(result.definition);
     selectTemplate(result.templateId);
+    mobileView = 'edit';
+    previewFace = 'front';
   }
 
   function handleDuplicateTemplate(): void {
@@ -214,106 +231,154 @@
 
   function closeMenu(event: Event): void {
     (event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
+    openStyleKey = null;
   }
 
-  function handleAddFromMenu(fieldId: string, face: TemplateFace, event: Event): void {
-    addField(fieldId, face);
-    closeMenu(event);
-  }
-
-  function handleDragStart(event: DragEvent, payload: DragPayload): void {
-    if (readonly) {
-      event.preventDefault();
-      return;
-    }
-    dragging = payload;
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', JSON.stringify(payload));
-    }
-  }
-
-  function handleDragEnd(): void {
-    dragging = null;
-  }
-
-  function handleDragOver(event: DragEvent): void {
-    if (!readonly) event.preventDefault();
-  }
-
-  function readDrag(event: DragEvent): DragPayload | null {
-    if (dragging) return dragging;
-    const raw = event.dataTransfer?.getData('text/plain') ?? '';
-    if (!raw) return null;
-    try {
-      const parsed = JSON.parse(raw) as DragPayload;
-      if (parsed?.kind === 'palette' && typeof parsed.fieldId === 'string') return parsed;
-      if (
-        parsed?.kind === 'block' &&
-        typeof parsed.fieldId === 'string' &&
-        (parsed.face === 'front' || parsed.face === 'back')
-      ) {
-        return parsed;
-      }
-    } catch {
-      // ignore malformed external drags
-    }
-    return null;
-  }
-
-  function handleDropOnFace(event: DragEvent, face: TemplateFace): void {
-    event.preventDefault();
-    const payload = readDrag(event);
-    dragging = null;
-    if (!payload || readonly || activeTemplate?.mode !== 'blocks') return;
-    const blocks = activeTemplate[face];
-
-    if (payload.kind === 'palette') {
-      addField(payload.fieldId, face);
-      return;
-    }
-    if (payload.face === face) {
-      emit(moveBlock(definition, activeTemplate.id, face, payload.fieldId, face, blocks.length));
-      return;
-    }
-    if (placedOn(face, payload.fieldId)) return;
-    emit(
-      moveBlock(definition, activeTemplate.id, payload.face, payload.fieldId, face, blocks.length)
-    );
-  }
-
-  function handleDropOnBlock(event: DragEvent, face: TemplateFace, targetIndex: number): void {
+  function openStyleChooser(event: Event, key: string): void {
     event.preventDefault();
     event.stopPropagation();
-    const payload = readDrag(event);
-    dragging = null;
-    if (!payload || readonly || activeTemplate?.mode !== 'blocks') return;
-    const blocks = activeTemplate[face];
+    openStyleKey = key;
+  }
 
-    if (payload.kind === 'palette') {
-      if (placedOn(face, payload.fieldId)) return;
-      emit(addBlock(definition, activeTemplate.id, face, payload.fieldId, { index: targetIndex }));
-      return;
-    }
-
-    if (payload.face === face) {
-      const sourceIndex = blocks.findIndex((block) => block.field_id === payload.fieldId);
-      if (sourceIndex < 0) return;
-      const finalIndex = sourceIndex < targetIndex ? targetIndex - 1 : targetIndex;
-      emit(moveBlock(definition, activeTemplate.id, face, payload.fieldId, face, finalIndex));
-      return;
-    }
-
-    if (placedOn(face, payload.fieldId)) return;
-    emit(
-      moveBlock(definition, activeTemplate.id, payload.face, payload.fieldId, face, targetIndex)
-    );
+  function blockMenuKey(face: TemplateFace, fieldId: string): string {
+    return `${face}:${fieldId}`;
   }
 </script>
 
 <section class="block-template-editor" aria-label="블록 템플릿 편집" bind:this={rootElement}>
   <p class="visually-hidden" aria-live="polite" role="status">{liveMessage}</p>
-  {#if !showingHtmlEditor}
+
+  {#if readonly}
+    <p class="readonly-note" role="note">기본 유형은 복제 후 편집할 수 있습니다.</p>
+  {/if}
+
+  <div class="template-toolbar">
+    <label class="template-select">
+      <span class="visually-hidden">템플릿 선택</span>
+      <select
+        aria-label="템플릿 선택"
+        value={activeTemplateId}
+        disabled={readonly || definition.templates.length === 0}
+        onchange={handleTemplateSelect}
+      >
+        {#if definition.templates.length === 0}
+          <option value="">템플릿 없음</option>
+        {:else}
+          {#each definition.templates as template (template.id)}
+            <option value={template.id}>{template.name || '이름 없음'}</option>
+          {/each}
+        {/if}
+      </select>
+      <span class="select-chevron" aria-hidden="true"><Icon name="chevron" size={16} /></span>
+    </label>
+
+    <Button variant="secondary" disabled={readonly} onclick={handleAddTemplate}>
+      + 템플릿 추가
+    </Button>
+
+    {#if activeTemplate}
+      <details class="template-menu">
+        <summary aria-label="템플릿 메뉴" class:disabled={readonly}>
+          <Icon name="more" size={18} />
+        </summary>
+        <div class="menu-pop template-pop" role="menu">
+          <label class="menu-name-field">
+            <span>방향 이름</span>
+            <input
+              type="text"
+              value={activeTemplate.name}
+              disabled={readonly}
+              aria-label="방향 이름"
+              oninput={handleRenameTemplate}
+            />
+          </label>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={readonly}
+            onclick={(event) => {
+              closeMenu(event);
+              handleDuplicateTemplate();
+            }}
+          >
+            <Icon name="copy" size={15} /> 복제
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={readonly || selectedIndex === 0}
+            onclick={(event) => {
+              closeMenu(event);
+              handleMoveTemplate(activeTemplate.id, -1);
+            }}
+          >
+            ↑ 위로 이동
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={readonly || selectedIndex === definition.templates.length - 1}
+            onclick={(event) => {
+              closeMenu(event);
+              handleMoveTemplate(activeTemplate.id, 1);
+            }}
+          >
+            ↓ 아래로 이동
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            class="danger"
+            disabled={readonly || definition.templates.length <= 1}
+            onclick={(event) => {
+              closeMenu(event);
+              handleDeleteTemplate();
+            }}
+          >
+            <Icon name="trash" size={15} /> 삭제
+          </button>
+        </div>
+      </details>
+    {/if}
+
+    {#if activeTemplate}
+      <div class="mode-switch" role="group" aria-label="템플릿 방식">
+        <button
+          type="button"
+          class:active={activeTemplate.mode === 'blocks'}
+          aria-pressed={activeTemplate.mode === 'blocks'}
+          disabled={!modeChangeAvailable || activeTemplate.mode === 'blocks'}
+          onclick={() => requestMode('blocks')}
+        >
+          블록
+        </button>
+        <button
+          type="button"
+          class:active={activeTemplate.mode === 'html'}
+          aria-pressed={activeTemplate.mode === 'html'}
+          disabled={!modeChangeAvailable || activeTemplate.mode === 'html'}
+          onclick={() => requestMode('html')}
+        >
+          HTML/CSS
+          {#if !onModeChange}<span class="soon">다음 단계</span>{/if}
+        </button>
+      </div>
+    {/if}
+
+    <p class="toolbar-hint muted small">
+      {#if activeTemplate?.mode === 'html'}
+        필드를 누르면 커서 위치에 {'{{필드}}'} 삽입
+      {:else}
+        필드 버튼으로 앞면·뒷면에 추가하고 블록 ⋯ 메뉴에서 순서와 스타일을 바꿉니다.
+      {/if}
+    </p>
+  </div>
+
+  {#if !activeTemplate}
+    <p class="plain-note muted small">템플릿이 없습니다. [+ 템플릿 추가]로 새 템플릿을 만드세요.</p>
+  {:else if activeHtmlTemplate && htmlEditor}
+    {@render htmlEditor(activeHtmlTemplate)}
+  {:else if activeTemplate.mode === 'blocks'}
     <div class="mobile-toggle" role="group" aria-label="편집 또는 미리보기">
       <button
         type="button"
@@ -334,292 +399,232 @@
         미리보기
       </button>
     </div>
-  {/if}
 
-  {#if readonly}
-    <p class="readonly-note" role="note">기본 유형은 복제 후 편집할 수 있습니다.</p>
-  {/if}
-
-  <div class="layout" class:html-mode={showingHtmlEditor}>
-    <section
-      class="editor-pane"
-      class:mobile-hidden={mobileView !== 'edit'}
-      aria-label="템플릿 편집"
-    >
-      <div class="directions">
-        <div class="section-head">
-          <h3>카드 방향</h3>
-          <Button variant="secondary" disabled={readonly} onclick={handleAddTemplate}>
-            + 방향 추가
-          </Button>
+    <div class="blocks-layout">
+      <aside class="palette-pane" class:mobile-hidden={mobileView !== 'edit'} aria-label="필드">
+        <div class="pane-head">
+          <h3>필드</h3>
         </div>
-        {#if definition.templates.length === 0}
-          <p class="muted small">방향이 없습니다. 방향을 추가하세요.</p>
+        {#if definition.fields.length === 0}
+          <p class="muted small">필드가 없습니다. 필드 탭에서 필드를 추가하세요.</p>
         {:else}
-          <ul class="direction-list">
-            {#each definition.templates as template, index (template.id)}
-              <li class="direction-item" class:active={template.id === activeTemplateId}>
-                <button
-                  type="button"
-                  class="direction-select"
-                  aria-current={template.id === activeTemplateId ? 'true' : undefined}
-                  onclick={() => selectTemplate(template.id)}
-                >
-                  <strong>{template.name || '이름 없음'}</strong>
-                  <span class="mode-pill">{template.mode === 'blocks' ? '블록' : 'HTML/CSS'}</span>
-                </button>
-                <div class="direction-actions">
+          <ul class="field-list">
+            {#each definition.fields as field (field.id)}
+              <li
+                class="field-row"
+                title={`${field.required ? '필수' : '선택'} · ${KIND_LABELS[field.kind]}`}
+              >
+                <div class="field-main" role="group" aria-label={`${field.name || field.id} 필드`}>
+                  <span class="field-kind-icon" aria-hidden="true">
+                    {#if field.kind === 'image'}
+                      <Icon name="image" size={15} />
+                    {:else if field.kind === 'audio'}
+                      <Icon name="audio" size={15} />
+                    {:else}
+                      T
+                    {/if}
+                  </span>
+                  <strong>{field.name || field.id}</strong>
+                </div>
+                <div class="field-add-actions">
                   <button
                     type="button"
-                    aria-label={`${template.name || '방향'} 위로 이동`}
-                    disabled={readonly || index === 0}
-                    onclick={() => handleMoveTemplate(template.id, -1)}
+                    disabled={readonly || placedOn('front', field.id)}
+                    onclick={() => addField(field.id, 'front')}
                   >
-                    ↑
+                    앞면에 추가
                   </button>
                   <button
                     type="button"
-                    aria-label={`${template.name || '방향'} 아래로 이동`}
-                    disabled={readonly || index === definition.templates.length - 1}
-                    onclick={() => handleMoveTemplate(template.id, 1)}
+                    disabled={readonly || placedOn('back', field.id)}
+                    onclick={() => addField(field.id, 'back')}
                   >
-                    ↓
+                    뒷면에 추가
                   </button>
                 </div>
               </li>
             {/each}
           </ul>
         {/if}
-      </div>
+      </aside>
 
-      {#if activeTemplate}
-        <div class="active-template">
-          <label class="name-field">
-            <span>방향 이름</span>
-            <input
-              type="text"
-              value={activeTemplate.name}
-              disabled={readonly}
-              aria-label="방향 이름"
-              oninput={handleRenameTemplate}
-            />
-          </label>
-          <div class="mode-field">
-            <span class="field-label">템플릿 방식</span>
-            <div class="mode-switch" role="group" aria-label="템플릿 방식">
-              <button
-                type="button"
-                class:active={activeTemplate.mode === 'blocks'}
-                aria-pressed={activeTemplate.mode === 'blocks'}
-                disabled={!modeChangeAvailable || activeTemplate.mode === 'blocks'}
-                onclick={() => requestMode('blocks')}
-              >
-                블록
-              </button>
-              <button
-                type="button"
-                class:active={activeTemplate.mode === 'html'}
-                aria-pressed={activeTemplate.mode === 'html'}
-                disabled={!modeChangeAvailable || activeTemplate.mode === 'html'}
-                onclick={() => requestMode('html')}
-              >
-                HTML/CSS
-                {#if !onModeChange}<span class="soon">다음 단계</span>{/if}
-              </button>
-            </div>
-          </div>
-          <div class="template-actions">
-            <Button variant="secondary" disabled={readonly} onclick={handleDuplicateTemplate}>
-              복제
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={readonly || definition.templates.length <= 1}
-              onclick={handleDeleteTemplate}
+      <section
+        class="editor-pane"
+        class:mobile-hidden={mobileView !== 'edit'}
+        aria-label="템플릿 편집"
+      >
+        <div class="faces-edit">
+          {#each FACES as face (face)}
+            {@const faceBlocks = activeTemplate.mode === 'blocks' ? activeTemplate[face] : []}
+            {@const faceLabel = face === 'front' ? '앞면' : '뒷면'}
+            {@const otherFace = face === 'front' ? 'back' : 'front'}
+            {@const otherFaceLabel = otherFace === 'front' ? '앞면' : '뒷면'}
+            <section
+              class="face-column"
+              data-face={face}
+              aria-label={face === 'front' ? '앞면 블록' : '뒷면 블록'}
             >
-              삭제
-            </Button>
-          </div>
-        </div>
-
-        {#if activeTemplate.mode === 'blocks'}
-          <section class="fields-palette" aria-label="필드">
-            <div class="section-head">
-              <h3>필드</h3>
-              <span class="muted small">드래그하거나 추가 메뉴로 배치</span>
-            </div>
-            {#if definition.fields.length === 0}
-              <p class="muted small">필드가 없습니다. 필드 탭에서 필드를 추가하세요.</p>
-            {:else}
-              <ul class="field-list">
-                {#each definition.fields as field (field.id)}
-                  <li class="field-row">
-                    <div
-                      class="field-item"
-                      role="group"
-                      aria-label={`${field.name || field.id} 필드`}
-                      draggable={!readonly}
-                      ondragstart={(event) =>
-                        handleDragStart(event, { kind: 'palette', fieldId: field.id })}
-                      ondragend={handleDragEnd}
+              <div class="face-head">
+                <h3>{faceLabel}</h3>
+                <span class="muted small">{faceBlocks.length}개</span>
+              </div>
+              {#if faceBlocks.length === 0}
+                <p class="drop-hint face-warning" role="status">
+                  {faceLabel}이 비었습니다. 필드를 추가하세요.
+                </p>
+              {:else}
+                <ul class="block-list">
+                  {#each faceBlocks as block, index (block.field_id)}
+                    {@const key = blockMenuKey(face, block.field_id)}
+                    <li
+                      class="block-row"
+                      data-block-row={block.field_id}
+                      data-block-face={face}
+                      tabindex="-1"
                     >
-                      <div class="field-main">
-                        <strong>{field.name || field.id}</strong>
-                        <span class="muted small">
-                          {field.required ? '필수' : '선택'} · {KIND_LABELS[field.kind]}
-                        </span>
+                      <div class="block-main">
+                        <strong>{fieldName(definition, block.field_id)}</strong>
+                        <span class="style-label">{styleLabel(block.style)}</span>
                       </div>
-                      <div class="placements">
-                        {#if placedOn('front', field.id)}
-                          <StatusPill label="앞면" tone="active" />
-                        {/if}
-                        {#if placedOn('back', field.id)}
-                          <StatusPill label="뒷면" tone="review" />
-                        {/if}
-                      </div>
-                    </div>
-                    <details class="add-menu">
-                      <summary aria-label={`${field.name || field.id} 추가 메뉴`}>추가</summary>
-                      <div class="menu-pop">
-                        <button
-                          type="button"
-                          disabled={readonly || placedOn('front', field.id)}
-                          onclick={(event) => handleAddFromMenu(field.id, 'front', event)}
+                      <details class="block-menu">
+                        <summary
+                          aria-label={`${fieldName(definition, block.field_id)} ${faceLabel} 블록 메뉴`}
+                          data-block-menu-field={block.field_id}
+                          data-block-face={face}
+                          class:disabled={readonly}
                         >
-                          앞면에 추가
-                        </button>
-                        <button
-                          type="button"
-                          disabled={readonly || placedOn('back', field.id)}
-                          onclick={(event) => handleAddFromMenu(field.id, 'back', event)}
-                        >
-                          뒷면에 추가
-                        </button>
-                      </div>
-                    </details>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </section>
-
-          <div class="faces-edit">
-            {#each FACES as face (face)}
-              {@const faceBlocks = activeTemplate.mode === 'blocks' ? activeTemplate[face] : []}
-              <section
-                class="face-column"
-                aria-label={face === 'front' ? '앞면 블록' : '뒷면 블록'}
-                ondragover={handleDragOver}
-                ondrop={(event) => handleDropOnFace(event, face)}
-              >
-                <div class="section-head">
-                  <h3>{face === 'front' ? '앞면' : '뒷면'}</h3>
-                  <span class="muted small">{faceBlocks.length}개</span>
-                </div>
-                {#if faceBlocks.length === 0}
-                  <p class="drop-hint face-warning" role="status">
-                    {face === 'front' ? '앞면' : '뒷면'}이 비었습니다. 필드를 추가하세요.
-                  </p>
-                {:else}
-                  <ul class="block-list">
-                    {#each faceBlocks as block, index (block.field_id)}
-                      {@const faceLabel = face === 'front' ? '앞면' : '뒷면'}
-                      {@const otherFace = face === 'front' ? 'back' : 'front'}
-                      {@const otherFaceLabel = otherFace === 'front' ? '앞면' : '뒷면'}
-                      <li
-                        class="block-row"
-                        data-block-row={block.field_id}
-                        data-block-face={face}
-                        tabindex="-1"
-                        draggable={!readonly}
-                        ondragstart={(event) =>
-                          handleDragStart(event, {
-                            kind: 'block',
-                            fieldId: block.field_id,
-                            face
-                          })}
-                        ondragend={handleDragEnd}
-                        ondragover={handleDragOver}
-                        ondrop={(event) => handleDropOnBlock(event, face, index)}
-                      >
-                        <div class="block-main">
-                          <span class="block-order">{index + 1}</span>
-                          <strong>{fieldName(definition, block.field_id)}</strong>
+                          <Icon name="more" size={16} />
+                        </summary>
+                        <div class="menu-pop block-pop" role="menu">
+                          {#if openStyleKey === key}
+                            <p class="menu-heading">글자 스타일 변경</p>
+                            {#each BLOCK_STYLES as option (option.id)}
+                              <button
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={block.style === option.id}
+                                disabled={readonly}
+                                onclick={(event) => {
+                                  closeMenu(event);
+                                  changeStyle(face, block.field_id, option.id);
+                                }}
+                              >
+                                <span class="style-check" aria-hidden="true">
+                                  {block.style === option.id ? '✓' : ''}
+                                </span>
+                                {option.label}
+                              </button>
+                            {/each}
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={readonly}
+                              onclick={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                openStyleKey = null;
+                              }}
+                            >
+                              ← 뒤로
+                            </button>
+                          {:else}
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={readonly || index === 0}
+                              onclick={(event) => {
+                                closeMenu(event);
+                                void moveBlockRow(face, block.field_id, -1);
+                              }}
+                            >
+                              ↑ 위로 이동
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={readonly || index === faceBlocks.length - 1}
+                              onclick={(event) => {
+                                closeMenu(event);
+                                void moveBlockRow(face, block.field_id, 1);
+                              }}
+                            >
+                              ↓ 아래로 이동
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={readonly || placedOn(otherFace, block.field_id)}
+                              onclick={(event) => {
+                                closeMenu(event);
+                                void moveBlockToOtherFace(face, block.field_id);
+                              }}
+                            >
+                              ↥ {otherFaceLabel}으로 옮기기
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              aria-haspopup="menu"
+                              disabled={readonly}
+                              onclick={(event) => openStyleChooser(event, key)}
+                            >
+                              T 글자 스타일 변경
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              class="danger"
+                              disabled={readonly}
+                              onclick={(event) => {
+                                closeMenu(event);
+                                removeField(face, block.field_id);
+                              }}
+                            >
+                              <Icon name="close" size={14} /> 블록 제거
+                            </button>
+                          {/if}
                         </div>
-                        <select
-                          value={block.style}
-                          disabled={readonly}
-                          aria-label={`${fieldName(definition, block.field_id)} ${faceLabel} 텍스트 스타일`}
-                          onchange={(event) => changeStyle(face, block.field_id, event)}
-                        >
-                          {#each BLOCK_STYLES as option (option.id)}
-                            <option value={option.id}>{option.label}</option>
-                          {/each}
-                        </select>
-                        <div class="block-actions">
-                          <button
-                            type="button"
-                            aria-label={`${fieldName(definition, block.field_id)} ${faceLabel} 위로 이동`}
-                            disabled={readonly || index === 0}
-                            onclick={() => void moveBlockRow(face, block.field_id, -1)}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`${fieldName(definition, block.field_id)} ${faceLabel} 아래로 이동`}
-                            disabled={readonly || index === faceBlocks.length - 1}
-                            onclick={() => void moveBlockRow(face, block.field_id, 1)}
-                          >
-                            ↓
-                          </button>
-                          <button
-                            type="button"
-                            class="cross-move"
-                            data-block-field={block.field_id}
-                            data-block-face={face}
-                            aria-label={`${fieldName(definition, block.field_id)} 다른 면으로 이동 (${faceLabel} → ${otherFaceLabel})`}
-                            disabled={readonly || placedOn(otherFace, block.field_id)}
-                            onclick={() => void moveBlockToOtherFace(face, block.field_id)}
-                          >
-                            다른 면으로 이동
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`${fieldName(definition, block.field_id)} ${faceLabel} 제거`}
-                            disabled={readonly}
-                            onclick={() => removeField(face, block.field_id)}
-                          >
-                            제거
-                          </button>
-                        </div>
-                      </li>
-                    {/each}
-                  </ul>
-                {/if}
-              </section>
-            {/each}
-          </div>
-        {:else if htmlEditor}
-          {@render htmlEditor(activeTemplate)}
-        {:else}
-          <p class="muted small html-note">
-            HTML/CSS 템플릿은 코드 편집기에서 편집합니다. 블록 편집기는 블록 방식 템플릿에만
-            사용합니다.
-          </p>
-        {/if}
-      {/if}
-    </section>
+                      </details>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </section>
+          {/each}
+        </div>
+      </section>
 
-    {#if !showingHtmlEditor}
       <section
         class="preview-pane"
         class:mobile-hidden={mobileView !== 'preview'}
         aria-label="미리보기"
       >
-        <div class="section-head">
-          <h3>미리보기</h3>
-          <span class="muted small">예시 값 기준</span>
+        <div class="preview-head">
+          <div class="preview-title">
+            <Icon name="eye" size={18} />
+            <h3>카드 미리보기</h3>
+          </div>
+          <span class="preview-index">
+            {selectedIndex + 1} / {definition.templates.length}
+          </span>
+        </div>
+        <div class="preview-face-toggle" role="group" aria-label="미리보기 면 전환">
+          <button
+            type="button"
+            class:active={previewFace === 'front'}
+            aria-pressed={previewFace === 'front'}
+            onclick={() => (previewFace = 'front')}
+          >
+            앞면
+          </button>
+          <button
+            type="button"
+            class:active={previewFace === 'back'}
+            aria-pressed={previewFace === 'back'}
+            onclick={() => (previewFace = 'back')}
+          >
+            뒷면
+          </button>
         </div>
         {#if availability}
           <p class="status" class:warning={!availability.generatesCard} role="status">
@@ -631,32 +636,25 @@
           </p>
         {/if}
         {#if preview}
-          <div class="preview-faces">
-            <div class="preview-face">
-              <h4>앞면</h4>
-              <CardView
-                html={preview.front}
-                mode={preview.mode}
-                face="front"
-                css={preview.mode === 'html' ? definition.css : ''}
-              />
-            </div>
-            <div class="preview-face">
-              <h4>뒷면</h4>
-              <CardView
-                html={preview.back}
-                mode={preview.mode}
-                face="back"
-                css={preview.mode === 'html' ? definition.css : ''}
-              />
-            </div>
+          <div class="preview-stage">
+            <CardView
+              html={previewFace === 'front' ? preview.front : preview.back}
+              mode={preview.mode}
+              face={previewFace}
+              css={preview.mode === 'html' ? definition.css : ''}
+            />
           </div>
         {:else}
           <p class="muted small">미리보기할 방향이 없습니다.</p>
         {/if}
+        <p class="muted small preview-note">값이 없는 선택 필드는 카드에서 숨깁니다.</p>
       </section>
-    {/if}
-  </div>
+    </div>
+  {:else}
+    <p class="muted small plain-note html-note">
+      HTML/CSS 템플릿은 코드 편집기에서 편집합니다. 블록 편집기는 블록 방식 템플릿에만 사용합니다.
+    </p>
+  {/if}
 </section>
 
 <style>
@@ -664,35 +662,23 @@
     display: flex;
     flex-direction: column;
     gap: var(--dims-space-2);
+    min-width: 0;
   }
 
-  .mobile-toggle {
-    display: none;
-    gap: 4px;
-    padding: 4px;
-    background: var(--dims-soft);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-  }
-
-  .toggle-btn {
-    flex: 1;
-    min-height: var(--dims-button-h);
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
     border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
   }
 
-  .toggle-btn.active {
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
-  }
-
-  .readonly-note {
+  .readonly-note,
+  .plain-note {
     margin: 0;
     padding: 10px 12px;
     border: 1px solid var(--dims-border);
@@ -702,174 +688,83 @@
     font-size: var(--dims-text-sm);
   }
 
-  .layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-    gap: var(--dims-space-2);
-    align-items: start;
-  }
-
-  .layout.html-mode {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .editor-pane,
-  .preview-pane {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-2);
-    min-width: 0;
-  }
-
-  .preview-pane {
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    padding: var(--dims-space-2);
-  }
-
-  .section-head {
+  .template-toolbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--dims-space-1);
-  }
-
-  .small {
-    font-size: var(--dims-text-xs);
-  }
-
-  .directions,
-  .fields-palette,
-  .active-template {
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    padding: var(--dims-space-2);
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-1);
-  }
-
-  .direction-list,
-  .field-list,
-  .block-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-1);
-  }
-
-  .direction-item {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    padding: 4px;
-  }
-
-  .direction-item.active {
-    border-color: var(--dims-ink);
-    background: var(--dims-soft);
-  }
-
-  .direction-select {
-    flex: 1;
-    min-width: 0;
-    min-height: 36px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--dims-space-1);
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    padding: 0 8px;
-    text-align: left;
-    font-size: var(--dims-text-sm);
-  }
-
-  .mode-pill {
-    flex: 0 0 auto;
-    padding: 2px 6px;
-    border-radius: 999px;
-    background: var(--dims-active);
-    color: var(--dims-ink-muted);
-    font-size: 11px;
-  }
-
-  .direction-actions,
-  .block-actions {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
-
-  .direction-actions button,
-  .block-actions button,
-  .add-menu summary {
-    min-height: 32px;
-    min-width: 32px;
-    padding: 0 6px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    cursor: pointer;
-  }
-
-  .direction-actions button:disabled,
-  .block-actions button:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .active-template {
-    flex-direction: row;
-    align-items: flex-end;
     flex-wrap: wrap;
-    gap: var(--dims-space-2);
+    min-width: 0;
   }
 
-  .name-field {
-    flex: 1;
-    min-width: 180px;
+  .template-select {
+    position: relative;
+    flex: 0 1 230px;
+    min-width: 170px;
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    color: var(--dims-ink-muted);
+    align-items: center;
   }
 
-  .name-field input,
-  .block-row select,
-  .add-menu button {
-    min-height: var(--dims-field-compact-h);
-    padding: 0 10px;
+  .template-select select {
+    width: 100%;
+    min-height: 42px;
+    padding: 0 32px 0 12px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
     color: var(--dims-ink);
     font-size: var(--dims-text-sm);
-  }
-
-  .template-actions {
-    display: flex;
-    gap: var(--dims-space-1);
-  }
-
-  .mode-field {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: var(--dims-text-xs);
     font-weight: 600;
+    appearance: none;
+  }
+
+  .template-select select:disabled {
+    opacity: 0.6;
+  }
+
+  .select-chevron {
+    position: absolute;
+    right: 10px;
+    display: grid;
+    place-items: center;
     color: var(--dims-ink-muted);
+    pointer-events: none;
+  }
+
+  .template-menu,
+  .block-menu {
+    position: relative;
+    flex: 0 0 auto;
+  }
+
+  .template-menu > summary,
+  .block-menu > summary {
+    display: grid;
+    place-items: center;
+    list-style: none;
+    cursor: pointer;
+    color: var(--dims-ink-muted);
+  }
+
+  .template-menu > summary::-webkit-details-marker,
+  .block-menu > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .template-menu > summary {
+    width: 36px;
+    height: 40px;
+    border-radius: var(--dims-radius-sm);
+  }
+
+  .template-menu > summary:hover,
+  .block-menu > summary:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .template-menu > summary.disabled,
+  .block-menu > summary.disabled {
+    opacity: 0.5;
   }
 
   .mode-switch {
@@ -886,15 +781,15 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    min-height: var(--dims-field-compact-h);
-    padding: 0 10px;
+    min-height: 30px;
+    padding: 0 12px;
     border: 0;
     border-radius: var(--dims-radius-sm);
     background: transparent;
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-sm);
     font-weight: 600;
-    cursor: default;
+    cursor: pointer;
   }
 
   .mode-switch button.active {
@@ -903,8 +798,14 @@
     box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
   }
 
-  .mode-switch button:not(.active) {
-    opacity: 0.65;
+  .mode-switch button:disabled:not(.active) {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .mode-switch button.active:disabled {
+    opacity: 1;
+    cursor: default;
   }
 
   .soon {
@@ -915,76 +816,53 @@
     font-weight: 500;
   }
 
-  .field-row {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    padding: 6px 8px;
+  .toolbar-hint {
+    flex: 1 1 180px;
+    margin: 0;
+    text-align: right;
   }
 
-  .field-item {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--dims-space-1);
-    cursor: grab;
-  }
-
-  .field-item:active {
-    cursor: grabbing;
-  }
-
-  .field-main {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .placements {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-
-  .add-menu {
-    position: relative;
-    flex: 0 0 auto;
-  }
-
-  .add-menu summary {
-    list-style: none;
-  }
-
-  .add-menu summary::-webkit-details-marker {
-    display: none;
+  .small {
+    font-size: var(--dims-text-xs);
   }
 
   .menu-pop {
     position: absolute;
+    top: calc(100% + 6px);
     right: 0;
-    top: calc(100% + 4px);
-    z-index: 10;
-    min-width: 140px;
-    padding: 4px;
+    z-index: 20;
+    min-width: 194px;
+    padding: 6px;
     background: var(--dims-paper);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius);
     box-shadow: var(--dims-shadow-popover);
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
+  }
+
+  .template-pop {
+    left: 0;
+    right: auto;
+    min-width: 220px;
   }
 
   .menu-pop button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
-    text-align: left;
+    min-height: 38px;
+    padding: 0 10px;
     border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
   }
 
   .menu-pop button:hover:not(:disabled) {
@@ -996,26 +874,205 @@
     cursor: not-allowed;
   }
 
-  .faces-edit {
+  .menu-pop button.danger {
+    color: var(--dims-danger);
+  }
+
+  .menu-heading {
+    margin: 0;
+    padding: 6px 10px 4px;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 700;
+  }
+
+  .menu-name-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 4px 6px;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  .menu-name-field input {
+    min-height: 34px;
+    padding: 0 8px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+  }
+
+  .mobile-toggle {
+    display: none;
+    gap: 4px;
+    padding: 4px;
+    background: var(--dims-soft);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+  }
+
+  .toggle-btn {
+    flex: 1;
+    min-height: 34px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+  }
+
+  .toggle-btn.active {
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+  }
+
+  .blocks-layout {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--dims-space-1);
+    grid-template-columns:
+      minmax(168px, 0.95fr)
+      minmax(250px, 1.55fr)
+      minmax(250px, 1.85fr);
+    gap: var(--dims-space-2);
+    align-items: start;
+    min-width: 0;
+  }
+
+  .palette-pane,
+  .editor-pane,
+  .preview-pane {
+    min-width: 0;
+  }
+
+  .palette-pane,
+  .face-column,
+  .preview-pane {
+    background: var(--dims-paper);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius-lg);
+  }
+
+  .palette-pane {
+    padding: var(--dims-space-2) 0;
+  }
+
+  .pane-head {
+    padding: 0 var(--dims-space-2) var(--dims-space-1);
+  }
+
+  .pane-head h3,
+  .face-head h3,
+  .preview-title h3 {
+    margin: 0;
+    font-size: var(--dims-text-sm);
+    font-weight: 700;
+  }
+
+  .field-list,
+  .block-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .field-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px var(--dims-space-2);
+    border-top: 1px solid var(--dims-line);
+  }
+
+  .field-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .field-main strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--dims-text-sm);
+  }
+
+  .field-kind-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 16px;
+    flex: 0 0 auto;
+    color: var(--dims-ink-muted);
+    font-size: 11px;
+  }
+
+  .field-add-actions {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .field-add-actions button {
+    min-height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-paper);
+    color: var(--dims-ink-muted);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .field-add-actions button:hover:not(:disabled) {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .field-add-actions button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .editor-pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
+  }
+
+  .faces-edit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-2);
   }
 
   .face-column {
-    min-height: 180px;
-    padding: var(--dims-space-1);
-    border: 1px dashed var(--dims-border-strong);
-    border-radius: var(--dims-radius);
-    background: var(--dims-soft);
+    padding: var(--dims-space-2);
     display: flex;
     flex-direction: column;
+    gap: var(--dims-space-1);
+  }
+
+  .face-head,
+  .preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: var(--dims-space-1);
   }
 
   .drop-hint {
     margin: 0;
     padding: var(--dims-space-2) var(--dims-space-1);
+    border: 1px dashed var(--dims-border-strong);
+    border-radius: var(--dims-radius);
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
     text-align: center;
@@ -1023,44 +1080,17 @@
 
   .block-row {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    padding: 6px;
+    min-height: 41px;
+    padding: 4px 4px 4px 12px;
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
+    border-radius: var(--dims-radius);
     background: var(--dims-paper);
-    cursor: grab;
   }
 
-  .block-row:active {
-    cursor: grabbing;
-  }
-
-  .block-main {
-    flex: 1;
-    min-width: 90px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--dims-text-sm);
-  }
-
-  .block-order {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    border-radius: 999px;
-    background: var(--dims-active);
-    color: var(--dims-ink-muted);
-    font-size: 11px;
-  }
-
-  .block-actions {
-    flex: 0 0 auto;
-    flex-wrap: wrap;
+  .block-row + .block-row {
+    margin-top: 6px;
   }
 
   .block-row:focus {
@@ -1068,11 +1098,80 @@
     outline-offset: var(--dims-focus-offset);
   }
 
-  .html-note {
-    background: var(--dims-paper);
+  .block-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: var(--dims-text-sm);
+  }
+
+  .block-main strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .style-label {
+    flex: 0 0 auto;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+  }
+
+  .block-menu > summary {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--dims-radius-sm);
+  }
+
+  .preview-pane {
+    padding: var(--dims-space-2);
+    display: flex;
+    flex-direction: column;
+    gap: var(--dims-space-1);
+    background: var(--dims-soft);
+  }
+
+  .preview-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--dims-ink);
+  }
+
+  .preview-index {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .preview-face-toggle {
+    display: inline-flex;
+    align-self: flex-start;
+    gap: 2px;
+    padding: 3px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius);
-    padding: var(--dims-space-2);
+    background: var(--dims-paper);
+  }
+
+  .preview-face-toggle button {
+    min-height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  .preview-face-toggle button.active {
+    background: var(--dims-ink);
+    color: var(--dims-on-primary);
   }
 
   .status {
@@ -1089,27 +1188,28 @@
     color: var(--dims-learning);
   }
 
-  .preview-faces {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-2);
-  }
-
-  .preview-face {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: var(--dims-space-2);
+  .preview-stage {
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-canvas);
+    border-radius: var(--dims-radius-lg);
+    background: var(--dims-paper);
+    padding: var(--dims-space-3) var(--dims-space-2);
+    min-height: 280px;
   }
 
-  .preview-face h4 {
+  .preview-note {
     margin: 0;
-    font-size: var(--dims-text-xs);
-    font-weight: 650;
-    color: var(--dims-ink-muted);
+    text-align: center;
+  }
+
+  .plain-note {
+    background: var(--dims-paper);
+  }
+
+  @media (max-width: 1023px) {
+    .toolbar-hint {
+      flex-basis: 100%;
+      text-align: left;
+    }
   }
 
   @media (max-width: 767px) {
@@ -1117,16 +1217,84 @@
       display: flex;
     }
 
-    .layout {
-      display: block;
+    .template-toolbar {
+      gap: 6px;
+    }
+
+    .template-select {
+      flex: 1 1 100%;
+    }
+
+    .template-toolbar :global(.btn) {
+      flex: 1 1 auto;
+    }
+
+    .mode-switch {
+      flex: 1 1 100%;
+    }
+
+    .mode-switch button {
+      flex: 1;
+      justify-content: center;
+      min-height: 34px;
+    }
+
+    .toolbar-hint {
+      display: none;
+    }
+
+    .blocks-layout {
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .mobile-hidden {
       display: none;
     }
 
-    .faces-edit {
-      grid-template-columns: 1fr;
+    .palette-pane {
+      padding: var(--dims-space-1) 0;
+    }
+
+    .field-row {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 5px var(--dims-space-1);
+    }
+
+    .field-main {
+      flex: 1;
+    }
+
+    .field-add-actions {
+      flex: 0 0 auto;
+      flex-wrap: nowrap;
+    }
+
+    .field-add-actions button {
+      min-height: 30px;
+      padding: 0 6px;
+      font-size: 10px;
+    }
+
+    .block-row {
+      min-height: 34px;
+      padding: 2px 2px 2px 8px;
+    }
+
+    .block-main {
+      font-size: var(--dims-text-xs);
+    }
+
+    .preview-face-toggle {
+      align-self: stretch;
+      justify-content: center;
+    }
+
+    .preview-face-toggle button {
+      flex: 1;
+      min-height: 34px;
     }
   }
 </style>
