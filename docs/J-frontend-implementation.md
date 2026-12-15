@@ -322,7 +322,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 
 ### 테마 전환
 - `settings.theme`이 `system`이면 `matchMedia('(prefers-color-scheme: dark)')`를 따르고 바뀌면 즉시 반영한다. `light`·`dark`면 고정한다(B `settings`, G 1절).
-- `<html data-theme>`를 `+layout.svelte`에서 정한다. 첫 화면 깜박임을 막으려고 `app.html`의 작은 인라인 스크립트가 마지막 테마를 `localStorage`에서 읽어 먼저 적용한다. CSP `script-src 'self'`에서 이 스크립트가 SvelteKit `csp` 해시로 허용되는지 M1에서 확인한다(G 6절).
+- `<html data-theme>`를 `+layout.svelte`에서 정한다. 첫 화면 깜박임을 막으려고 `app.html`의 작은 인라인 스크립트가 마지막 테마를 `localStorage`에서 읽어 먼저 적용한다. CSP `script-src`에는 이 스크립트의 고정 `sha256` 해시를 둔다. SvelteKit `csp` 해시 모드는 앱·하이드레이션 인라인 스크립트의 해시를 페이지마다 추가하고, 테스트가 `app.html` 스크립트와 고정 해시가 일치하는지 확인한다(G 6절, I 2절).
 
 ### 글꼴
 - Figma 글자 스타일 기준: 한국어 Noto Sans KR, 일본어 카드 Noto Sans JP, 라틴 숫자·영문 Inter, 코드 JetBrains Mono.
@@ -368,5 +368,5 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 | 2 | 기기 ID가 바뀐 로그인(기기 폐기 등) 뒤의 미전송 아웃박스 | 로그인 응답의 `device_id`가 저장값과 다르면 자동으로 보내지 않고 `D12`에서 "새 기기로 보내기" 또는 "버리기". 폐기된 기기의 세션은 `403` | E 4절, F 6절, H 4절 |
 | 3 | Figma 변수 → `tokens.css` | `tokens.css` 하나에서만 정의하고 손으로 고치지 않음. 옮기는 방법은 M3 시작 때 G 1절에 적음 | G 1절 |
 | 4 | 클라이언트 동기화 단위 테스트 환경 | Vitest + IndexedDB 대체 구현. 구현 선택은 M2 시작 때 | A 8절 |
-| 5 | CSP `style-src`·`font-src` | `style-src 'self'`(SvelteKit 스타일 해시 포함), `font-src 'self'` | G 6절 |
+| 5 | CSP `style-src`·`font-src` | `style-src 'self' 'unsafe-inline'`(`app.html`·`BrandMark`·`HtmlCssEditor`의 `style` 속성과 Shadow DOM 정제 CSS `<style>` 대체 경로 때문, `script-src`는 엄격 유지), `font-src 'self'` | G 6절, I 2절 |
 | 6 | 정답 공개 직후 입력 무시 시간 | 300ms로 시작, 실제 기기 시험 후 확정 | H P03 |
