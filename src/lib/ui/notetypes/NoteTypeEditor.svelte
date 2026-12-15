@@ -127,6 +127,7 @@
   );
   let dirty = $derived.by(() => {
     if (!draft) return false;
+    if (isNew && newName.trim() !== '') return true;
     if (nameChanged) return true;
     if (!originalDefinition) return true;
     return !definitionsEqual(draft, originalDefinition);
