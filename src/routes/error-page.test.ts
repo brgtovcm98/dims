@@ -45,20 +45,28 @@ describe('P08 error page', () => {
       '요청하신 주소가 없거나 이동되었습니다. 주소를 다시 확인하거나 홈으로 돌아가세요.'
     );
     expect(buttonLabels(target)).toEqual(['홈으로', '이전 페이지']);
+    expect(target.querySelector('.divider')).not.toBeNull();
     expect(target.querySelector('.path')?.textContent).toBe('경로: /missing/path');
+    expect(target.querySelector('.chip')?.classList.contains('neutral')).toBe(true);
     expect(target.querySelector('h1')?.textContent).not.toContain('Not Found');
     expect(target.textContent).not.toContain('Not Found secret details');
+    expect(target.textContent).not.toContain('문제가 반복되면');
   });
 
   it('renders the 500 copy without exposing the original error message', () => {
     const target = mountError({ status: 500, message: 'database exploded' });
 
     expect(target.querySelector('.chip')?.textContent).toBe('500 · Unexpected Error');
+    expect(target.querySelector('.chip')?.classList.contains('danger')).toBe(true);
     expect(target.querySelector('h1')?.textContent).toBe('문제가 생겼습니다');
     expect(target.textContent).toContain(
       '예상치 못한 오류가 발생했습니다. 로컬에 저장된 학습 기록은 안전하게 유지됩니다.'
     );
     expect(buttonLabels(target)).toEqual(['다시 시도', '홈으로']);
+    expect(target.querySelector('.divider')).not.toBeNull();
+    expect(target.querySelector('.help')?.textContent).toBe(
+      '문제가 반복되면 설정 > 기기 · 동기화에서 상태를 확인하세요.'
+    );
     expect(target.textContent).not.toContain('database exploded');
     expect(target.querySelector('h1')?.textContent).not.toContain('문제가 발생했습니다');
   });

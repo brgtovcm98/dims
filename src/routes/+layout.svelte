@@ -4,13 +4,17 @@
   import '#lib/ui/styles/card-base.css';
   import { onMount } from 'svelte';
   import { page } from '$app/state';
+  import { resolve } from '$app/paths';
   import AppNav from '#lib/ui/components/AppNav.svelte';
   import AlertBanner from '#lib/ui/components/AlertBanner.svelte';
-  import Button from '#lib/ui/components/Button.svelte';
+  import UpgradeRequiredModal from '#lib/ui/components/UpgradeRequiredModal.svelte';
   import Toast from '#lib/ui/components/Toast.svelte';
   import { app } from '#lib/ui/state/app.svelte.js';
+  import { homeState } from '#lib/ui/state/home.svelte.js';
   import { getRuntime } from '#lib/ui/runtime.js';
   import { detectDevice } from '#lib/ui/device.js';
+  import { formatInterval } from '#lib/ui/format.js';
+  import { COMMON_BANNER_LINKS, settingsTabHref } from '#lib/ui/states.js';
   import type { Snippet } from 'svelte';
 
   let { children }: { children: Snippet } = $props();
@@ -25,6 +29,12 @@
   // H 2절: phone P09 edit sub-screens hide the bottom tabs.
   const isNoteTypeEdit = $derived(path.startsWith('/note-types/'));
   const showNav = $derived(mounted && !isLogin && !isProbe && !isStudy);
+  const isHome = $derived(path === '/');
+  const showClockSkew = $derived(mounted && !isLogin && !isProbe && app.status.clockSkewWarning);
+  const showLimitWarning = $derived(
+    mounted && !isLogin && !isProbe && isHome && homeState.limitWarning
+  );
+  const settingsBase = $derived(resolve('/(local)/settings'));
 
   function updateDevice(): void {
     phone = detectDevice() === 'phone';
@@ -52,11 +62,44 @@
   {/if}
 
   <main class="content" class:with-nav={showNav && !phone}>
-    {#if mounted && !isLogin && !isProbe && app.status.clockSkewWarning}
+    {#if showClockSkew || showLimitWarning}
       <div class="global-banner">
-        <AlertBanner tone="alert" title="기기 시계를 확인하세요">
-          서버 시각과 5분 이상 차이가 있습니다. 복습 시각이 어긋날 수 있습니다.
-        </AlertBanner>
+        {#if showClockSkew}
+          <AlertBanner inline tone="warning" icon="clock" title="기기 시계를 확인하세요">
+            <span>
+              · 서버 시각과 {formatInterval(Math.abs(app.status.clockSkewMs))} 차이납니다.
+            </span>
+            {#snippet action()}
+              <!-- eslint-disable svelte/no-navigation-without-resolve -- query string tab -->
+              <a
+                class="banner-link"
+                href={settingsTabHref(settingsBase, COMMON_BANNER_LINKS.clockSkew.tab)}
+              >
+                {COMMON_BANNER_LINKS.clockSkew.label}
+              </a>
+              <!-- eslint-enable svelte/no-navigation-without-resolve -->
+            {/snippet}
+          </AlertBanner>
+        {/if}
+        {#if showLimitWarning}
+          <AlertBanner
+            inline
+            tone="neutral"
+            icon="alert"
+            title="복습이 밀려 있습니다. 신규 카드를 잠시 멈추세요"
+          >
+            {#snippet action()}
+              <!-- eslint-disable svelte/no-navigation-without-resolve -- query string tab -->
+              <a
+                class="banner-link"
+                href={settingsTabHref(settingsBase, COMMON_BANNER_LINKS.limitWarning.tab)}
+              >
+                {COMMON_BANNER_LINKS.limitWarning.label}
+              </a>
+              <!-- eslint-enable svelte/no-navigation-without-resolve -->
+            {/snippet}
+          </AlertBanner>
+        {/if}
       </div>
     {/if}
     {@render children()}
@@ -70,15 +113,10 @@
 <Toast />
 
 {#if mounted && !isLogin && !isProbe && app.status.state === 'upgrade_required'}
-  <div class="blocker" role="alertdialog" aria-modal="true" aria-labelledby="upgrade-title">
-    <div class="blocker-card">
-      <h2 id="upgrade-title">앱 업데이트 필요</h2>
-      <p class="muted">
-        서버의 동기화 프로토콜이 바뀌었습니다. 미전송 데이터는 보존되어 있으니 새로고침해 주세요.
-      </p>
-      <Button variant="primary" onclick={() => window.location.reload()}>새로고침</Button>
-    </div>
-  </div>
+  <UpgradeRequiredModal
+    pendingChanges={app.status.pending}
+    pendingMedia={app.status.mediaPending}
+  />
 {/if}
 
 <style>
@@ -100,27 +138,20 @@
     max-width: 1120px;
     width: 100%;
     margin: 0 auto;
-  }
-
-  .blocker {
-    position: fixed;
-    inset: 0;
-    z-index: 80;
-    display: grid;
-    place-items: center;
-    background: var(--dims-canvas);
-    padding: var(--dims-space-2);
-  }
-
-  .blocker-card {
-    max-width: 420px;
     display: flex;
     flex-direction: column;
-    gap: var(--dims-space-2);
-    padding: var(--dims-space-3);
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    gap: var(--dims-space-1);
+  }
+
+  .banner-link {
+    color: inherit;
+    font-size: var(--dims-text-xs);
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .banner-link:hover {
+    text-decoration: underline;
   }
 
   @media (max-width: 767px) {

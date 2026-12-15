@@ -19,7 +19,8 @@
     | 'back'
     | 'sync'
     | 'clock'
-    | 'external';
+    | 'external'
+    | 'alert';
 
   let { name, size = 16, label }: { name: IconName; size?: number; label?: string } = $props();
 
@@ -43,7 +44,8 @@
     back: 'M19 12H5M11 6l-6 6 6 6',
     sync: 'M20 7v5h-5M4 17v-5h5M6.5 9a7 7 0 0 1 11.5-2L20 12M4 12l2 5a7 7 0 0 0 11.5-2',
     clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2',
-    external: 'M14 4h6v6M20 4l-9 9M19 14v5H5V5h5'
+    external: 'M14 4h6v6M20 4l-9 9M19 14v5H5V5h5',
+    alert: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7.5v5.5M12 16.5h.01'
   };
 </script>
 
