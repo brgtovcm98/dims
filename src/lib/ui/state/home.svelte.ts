@@ -2,7 +2,11 @@
  * P02 home state (H P02, C 4·10절). Derived counts come from the same
  * `core/queue` code the study screen uses, so group/deck numbers match.
  */
-import { buildQueuesForTargets } from '#lib/client/repo/index.js';
+import {
+  buildQueuesForTargets,
+  summarizeReviewLogs,
+  type TodaySummary
+} from '#lib/client/repo/index.js';
 import { toStudySettings } from '#lib/client/db/mappers.js';
 import type { QueueTarget } from '#lib/core/queue/build.js';
 import { dayStart } from '#lib/core/time/day.js';
@@ -31,12 +35,6 @@ export interface GroupSummary {
   total: number;
 }
 
-export interface TodaySummary {
-  reviewed: number;
-  studyMs: number;
-  retention: number | null;
-}
-
 class HomeState {
   loading = $state(true);
   loadedAt = $state(0);
@@ -44,7 +42,7 @@ class HomeState {
   decks = $state<DeckSummary[]>([]);
   groups = $state<GroupSummary[]>([]);
   ungrouped = $state<DeckSummary[]>([]);
-  today = $state<TodaySummary>({ reviewed: 0, studyMs: 0, retention: null });
+  today = $state<TodaySummary>({ reviewed: 0, studyMs: 0, again: 0, retention: null });
   todayDateLabel = $state('');
   todayDateLabelCompact = $state('');
   limitWarning = $state(false);
@@ -98,10 +96,6 @@ class HomeState {
           .toArray(),
         db.review_undo.toArray()
       ]);
-      const undone = new Set(undoRows.map((row) => row.review_id));
-      const todayLogs = logs.filter((log) => log.review_time >= start && !undone.has(log.id));
-      const todayReviews = todayLogs.filter((log) => log.kind === 'review');
-
       const activeDecks = deckRows.filter((deck) => deck.deleted_at === null);
       const groupNames = [
         ...new Set(
@@ -176,19 +170,7 @@ class HomeState {
 
       this.ungrouped = summaries.filter((deck) => deck.groupName === null);
 
-      const retentionLogs = logs.filter(
-        (log) => log.kind === 'review' && log.state_before === 2 && !undone.has(log.id)
-      );
-      const retention =
-        retentionLogs.length === 0
-          ? null
-          : retentionLogs.filter((log) => log.rating !== 1).length / retentionLogs.length;
-
-      this.today = {
-        reviewed: todayReviews.length,
-        studyMs: todayLogs.reduce((totalMs, log) => totalMs + log.duration_ms, 0),
-        retention
-      };
+      this.today = summarizeReviewLogs(logs, undoRows, start);
       this.todayDateLabel = formatStudyDate(start, settings.timezone);
       this.todayDateLabelCompact = formatStudyDate(start, settings.timezone, true);
       this.limitWarning =

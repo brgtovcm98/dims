@@ -10,13 +10,14 @@
     open,
     title,
     description,
+    chip,
+    wide = false,
     confirmLabel = '확인',
     cancelLabel = '취소',
     showCancel = true,
     showClose = false,
     closeLabel = '닫기',
     confirmIcon,
-    wide = false,
     tone = 'primary',
     busy = false,
     confirmDisabled = false,
@@ -28,13 +29,14 @@
     open: boolean;
     title: string;
     description?: string;
+    chip?: string;
+    wide?: boolean;
     confirmLabel?: string;
     cancelLabel?: string;
     showCancel?: boolean;
     showClose?: boolean;
     closeLabel?: string;
     confirmIcon?: IconName;
-    wide?: boolean;
     tone?: 'primary' | 'danger';
     busy?: boolean;
     confirmDisabled?: boolean;
@@ -93,6 +95,11 @@
       aria-describedby={description ? 'dialog-description' : undefined}
       bind:this={dialogElement}
     >
+      {#if chip}
+        <div class="chip-row">
+          <span class="chip">{chip}</span>
+        </div>
+      {/if}
       <div class="head">
         <h2 id="dialog-title">{title}</h2>
         {#if showClose}
@@ -217,6 +224,25 @@
     gap: var(--dims-space-3);
   }
 
+  .chip-row {
+    display: flex;
+    padding-bottom: var(--dims-space-1);
+  }
+
+  .wide .chip-row {
+    padding: 24px 24px 0 32px;
+  }
+
+  .chip {
+    align-self: flex-start;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--dims-soft);
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
   .description {
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-sm);
@@ -257,6 +283,14 @@
 
     .dialog.wide {
       padding: 0;
+    }
+
+    .chip-row {
+      padding-bottom: var(--dims-space-1);
+    }
+
+    .wide .chip-row {
+      padding: var(--dims-space-2) var(--dims-space-2) 0;
     }
 
     .wide .head {

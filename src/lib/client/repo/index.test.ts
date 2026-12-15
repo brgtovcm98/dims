@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Rating, State } from 'ts-fsrs';
 import { createTestDb, createTestStore, seedBuiltinData } from '../__fixtures__/testing.js';
 import type { DimsDB } from '../db/dexie.js';
-import type { CardRow, DeckRow, NoteRow } from '../db/tables.js';
+import type { CardRow, DeckRow, NoteRow, ReviewLogRow, ReviewUndoRow } from '../db/tables.js';
 import { saveNoteLocally } from '../write/actions/note.js';
 import { reviewCardLocally } from '../write/actions/review.js';
 import { undoLastReviewLocally } from '../write/actions/undo.js';
-import { buildQueueForTarget, buildQueuesForTargets } from './index.js';
+import { buildQueueForTarget, buildQueuesForTargets, summarizeReviewLogs } from './index.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -277,5 +277,39 @@ describe('buildQueueForTarget', () => {
     expect(singleGroup.cardIds).toHaveLength(4);
     expect(batch[deckIds.length].cardIds).toEqual(singleGroup.cardIds);
     expect(batch[deckIds.length]).toEqual(singleGroup);
+  });
+});
+
+describe('summarizeReviewLogs', () => {
+  const log = (
+    id: string,
+    reviewTime: number,
+    rating: number,
+    durationMs: number,
+    stateBefore = 0
+  ) =>
+    ({
+      id,
+      review_time: reviewTime,
+      kind: 'review',
+      rating,
+      duration_ms: durationMs,
+      state_before: stateBefore
+    }) as unknown as ReviewLogRow;
+  const undo = (reviewId: string) => ({ review_id: reviewId }) as unknown as ReviewUndoRow;
+
+  it('counts today reviews, study time and Again while excluding undone and earlier logs', () => {
+    const start = NOW;
+    const summary = summarizeReviewLogs(
+      [
+        log('again', start + 10, 1, 2_000, 2),
+        log('good', start + 20, 3, 3_000, 2),
+        log('undone', start + 30, 1, 4_000),
+        log('yesterday', start - 1, 1, 5_000)
+      ],
+      [undo('undone')],
+      start
+    );
+    expect(summary).toEqual({ reviewed: 2, studyMs: 5_000, again: 1, retention: 0.5 });
   });
 });

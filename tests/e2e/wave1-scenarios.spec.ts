@@ -302,14 +302,19 @@ test('scenario 11: cookie removal shows auth_required without navigation, then l
   await page.getByRole('link', { name: deckName }).press('Enter');
   await expect(page).toHaveURL(/\/study\//);
   await rateCurrent(page, '좋음');
-  const studyUrl = page.url();
+  // The study header keeps sync status on desktop; on phones it is on the home header.
+  if (test.info().project.name.includes('phone')) {
+    await page.getByRole('button', { name: '나가기' }).click();
+    await waitForHome(page);
+  }
+  const currentUrl = page.url();
 
   await context.clearCookies();
   await statusButton(page).click();
   await expect
     .poll(async () => statusText(page), { timeout: 20_000 })
     .toContain('다시 로그인 필요');
-  expect(page.url()).toBe(studyUrl);
+  expect(page.url()).toBe(currentUrl);
 
   await statusButton(page).click();
   await expect(page).toHaveURL(/\/login/);

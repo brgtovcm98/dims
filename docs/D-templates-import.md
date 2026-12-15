@@ -83,6 +83,8 @@
 
 카드는 `iframe` 없이 앱 화면 안에서 그린다. 블록 방식과 HTML 방식 모두 DOMPurify로 엄격하게 정제한다. HTML 방식은 여기에 더해 카드를 Shadow DOM 안에 그려 사용자 CSS가 앱 화면에 새어 나가지 않게 하고, 앱 CSS도 카드 안에 섞이지 않게 한다. 스크립트는 어떤 경로로도 실행하지 않는다. Base64 `data:` URL 인라인 변환은 쓰지 않는다.
 
+기본 카드 스타일(`card-base.css`)은 두 방식이 공유하는 `.card` 공통 규칙과 기본 방식(블록) 전용 표제·본문·보조 규칙으로 나눈다. 기본 방식 전용 규칙은 `.card-host[data-card-mode="blocks"]`와 `data-card-face`(앞면·뒷면) 호스트에만 적용하고(블록 방식 정제는 `div` 래퍼·클래스를 남기지 않으므로 호스트 속성으로 구분한다), HTML 방식 Shadow DOM의 사용자 HTML/CSS 템플릿에는 적용하지 않는다(기본 방식의 새 표제·뒷면 계층 때문에 사용자 정의 템플릿 모양이 바뀌지 않는다).
+
 ### 처리 순서
 1. 기본 유형은 `card_ord`, 사용자 정의는 노트 버전의 `template_id`와 블록 순서에 따라 앞면·뒷면 Markdown 문자열을 조합한다 (`core/render`). HTML 방식은 필드마다 Markdown을 HTML로 바꾼 뒤(2단계) 템플릿 코드의 치환 자리에 넣어 앞면·뒷면 HTML을 만든다. 클로즈 치환과 `[sound:<sha256>]` → `<audio controls src="/media/<sha256>">` 변환을 함께 수행한다.
 2. Markdown을 HTML로 변환한다 (`marked`).

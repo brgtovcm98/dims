@@ -14,7 +14,11 @@ import { diffTypedAnswer, type TypeDiffResult } from '#lib/core/render/typediff.
 import { dayStart } from '#lib/core/time/day.js';
 import { toStudyCard, toStudySettings } from '#lib/client/db/mappers.js';
 import type { CardRow, NoteRow, NoteTypeVersionRow } from '#lib/client/db/tables.js';
-import { buildQueueForTarget } from '#lib/client/repo/index.js';
+import {
+  buildQueueForTarget,
+  summarizeReviewLogs,
+  type TodaySummary
+} from '#lib/client/repo/index.js';
 import {
   buryCardsLocally,
   reviewCardLocally,
@@ -50,6 +54,7 @@ class StudyState {
   target = $state<StudyTarget | null>(null);
   targetName = $state('');
   deckName = $state('');
+  groupName = $state<string | null>(null);
   loading = $state(true);
   error = $state('');
   current = $state<StudyCardView | null>(null);
@@ -58,6 +63,9 @@ class StudyState {
   diff = $state<TypeDiffResult | null>(null);
   finished = $state(false);
   remaining = $state<RemainingCounts>({ new: 0, learning: 0, review: 0 });
+  today = $state<TodaySummary>({ reviewed: 0, studyMs: 0, again: 0, retention: null });
+  newPerDay = $state(20);
+  reviewsPerDay = $state(200);
   limitMessage = $state('');
   futureDueAt = $state<number | null>(null);
   futureCount = $state(0);
@@ -71,6 +79,7 @@ class StudyState {
   start(target: StudyTarget): void {
     this.target = target;
     this.deckName = '';
+    this.groupName = null;
     this.reviewStack = [];
     this.undoCount = 0;
     this.loading = true;
@@ -81,6 +90,7 @@ class StudyState {
     this.typed = '';
     this.diff = null;
     this.remaining = { new: 0, learning: 0, review: 0 };
+    this.today = { reviewed: 0, studyMs: 0, again: 0, retention: null };
     this.limitMessage = '';
     this.futureDueAt = null;
     this.futureCount = 0;
@@ -106,10 +116,13 @@ class StudyState {
       const settingsRow = await db.settings.get('singleton');
       if (!settingsRow) throw new Error('로컬 사본이 없습니다. 로그인해 주세요.');
       const settings = toStudySettings(settingsRow);
+      this.newPerDay = settings.newPerDay;
+      this.reviewsPerDay = settings.reviewsPerDay;
       const now = Date.now();
       if (this.target.type === 'deck') {
         const deck = await db.deck.get(this.target.deckId);
         this.deckName = deck?.name ?? '';
+        this.groupName = deck?.group_name ?? null;
         this.targetName = deck
           ? deck.group_name
             ? `${deck.group_name} / ${deck.name}`
@@ -117,6 +130,7 @@ class StudyState {
           : '덱';
       } else {
         this.deckName = '';
+        this.groupName = null;
         this.targetName = this.target.name;
       }
       const queue = await buildQueueForTarget(db, {
@@ -143,6 +157,12 @@ class StudyState {
         this.current = null;
         this.finished = true;
         this.revealed = false;
+        const start = dayStart(now, settings.timezone, settings.dayStartHour);
+        const [logs, undoRows] = await Promise.all([
+          db.review_log.where('review_time').aboveOrEqual(start).toArray(),
+          db.review_undo.toArray()
+        ]);
+        this.today = summarizeReviewLogs(logs, undoRows, start);
         this.futureDueAt = await this.findNextDue(settings.timezone, settings.dayStartHour);
         return;
       }
