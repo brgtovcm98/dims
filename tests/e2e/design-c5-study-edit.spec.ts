@@ -102,10 +102,11 @@ test('C5 D06 study edit: Space and 1 do not rate while the panel is open', async
   await expect(page.locator('#field-front')).toBeVisible();
 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const logCountBefore = (await localRows(page, 'review_log')).length;
   await page.keyboard.press(' ');
   await page.keyboard.press('1');
   await page.waitForTimeout(400);
-  expect(await localRows(page, 'review_log')).toHaveLength(0);
+  expect(await localRows(page, 'review_log')).toHaveLength(logCountBefore);
 
   await dialog.getByRole('button', { name: '취소', exact: true }).click();
   await expect(dialog).toBeHidden();
