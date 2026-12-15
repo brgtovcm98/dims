@@ -98,8 +98,12 @@ export {
   clearLocalCopy,
   clearPendingDeviceChange,
   discardPendingForNewDevice,
+  pendingDeviceChange,
+  pendingDeviceWork,
   restoreLocalCopy,
   snapshotLocalCopy,
   type LocalCopySnapshot,
-  type LoginDeviceResult
+  type LoginDeviceResult,
+  type PendingDeviceChange,
+  type PendingDeviceWork
 } from './session.js';

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { eq } from 'drizzle-orm';
 import type { CardRow, NoteRow, ReviewLogRow } from '../../src/lib/client/db/tables.js';
+import { device } from '../../src/lib/server/db/schema.js';
 import {
   chooseNoteType,
   fillField,
@@ -18,9 +20,11 @@ import {
   serverNoteRow,
   serverReviewLogRows,
   syncNowAndWait,
+  TEST_PASSWORD,
   unique,
   waitForDeck,
-  waitForHome
+  waitForHome,
+  withDb
 } from './helpers';
 
 function studyCardArea(page: Page) {
@@ -426,5 +430,77 @@ test('two-device sync: concurrent edits resolve by updated_at LWW and offline re
     });
   } finally {
     await deviceB.context.close();
+  }
+});
+
+test('D12: changed device blocks sync across reload and direct entry until the user chooses', async ({
+  context
+}) => {
+  const { page, session } = await openDeviceContext(context, { name: 'D12 pending device' });
+  try {
+    await waitForHome(page);
+    await goOffline(context, page);
+    const deckName = unique('D12 pending deck');
+    await page.getByRole('button', { name: '덱 만들기', exact: true }).first().click();
+    await page.getByRole('textbox', { name: '덱 이름*', exact: true }).fill(deckName);
+    await page.getByRole('dialog').getByRole('button', { name: '덱 만들기', exact: true }).click();
+    await expect(page.getByRole('link', { name: deckName })).toBeVisible({ timeout: 10_000 });
+    await expect
+      .poll(async () => (await localOutbox(page)).length, { timeout: 10_000 })
+      .toBeGreaterThan(0);
+
+    await withDb((db) =>
+      db.update(device).set({ revokedAt: Date.now() }).where(eq(device.id, session.deviceId)).run()
+    );
+    await context.setOffline(false);
+    await page.goto('/login');
+
+    const pushes: Array<{
+      device_id?: string;
+      ack_seq?: number;
+      ops?: Array<{ device_seq: number; entity?: string }>;
+    }> = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/api/v1/sync/push')) {
+        pushes.push(request.postDataJSON() as (typeof pushes)[number]);
+      }
+    });
+
+    await page.getByLabel('비밀번호', { exact: true }).fill(TEST_PASSWORD);
+    await page.getByRole('button', { name: '로그인', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    await expect(dialog.getByRole('heading', { name: '기기 변경 확인' })).toBeVisible();
+    await expect(dialog).toContainText(/변경 [1-9]\d*건/);
+    await page.waitForTimeout(400);
+    expect(pushes).toHaveLength(0);
+
+    await page.reload();
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    await expect(dialog.getByRole('heading', { name: '기기 변경 확인' })).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(pushes).toHaveLength(0);
+
+    await page.goto('/');
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    await expect(dialog.getByRole('heading', { name: '기기 변경 확인' })).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(pushes).toHaveLength(0);
+    const stateBefore = await localSyncState(page);
+    expect(stateBefore.device_id).not.toBe(session.deviceId);
+
+    await dialog.getByRole('button', { name: '새 기기로 보내기', exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 10_000 });
+    await expect.poll(() => pushes.length, { timeout: 20_000 }).toBeGreaterThan(0);
+    const first = pushes[0]!;
+    expect(first.device_id).toBe(stateBefore.device_id);
+    expect(first.device_id).not.toBe(session.deviceId);
+    expect(first.ack_seq).toBe(0);
+    expect(first.ops?.map((op) => op.device_seq)).toEqual(
+      Array.from({ length: first.ops?.length ?? 0 }, (_, index) => index + 1)
+    );
+    expect(first.ops?.some((op) => op.entity === 'deck')).toBe(true);
+  } finally {
+    await context.close();
   }
 });
