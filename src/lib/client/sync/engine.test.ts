@@ -435,4 +435,177 @@ describe('SyncEngine', () => {
       bus.close();
     }
   });
+
+  it('keeps local data, concurrent writes and outbox when reset pull fails; triggers are skipped (F1)', async () => {
+    await addNote('note-initial');
+    const server = new FakeSyncServer({ now: () => NOW });
+    let pullCalls = 0;
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const pullStarted = new Promise<void>((resolve) => (started = resolve));
+    server.pull = async () => {
+      pullCalls += 1;
+      started();
+      await gate;
+      return { status: 503, body: null };
+    };
+    const sync = engine(server);
+    const resetPromise = sync.resetLocalCopy();
+    await pullStarted;
+
+    const trigger = await sync.request('write');
+    expect(trigger.skipped).toBe(true);
+
+    await saveNoteLocally(store, {
+      id: 'note-concurrent',
+      deckId: 'deck-1',
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'Concurrent', back: 'Back' },
+      now: NOW + 1
+    });
+    const outboxBefore = await db.outbox.orderBy('device_seq').toArray();
+    const nextSeqBefore = (await db.sync_state.get('singleton'))!.next_device_seq;
+
+    release();
+    const result = await resetPromise;
+    expect(result.state).not.toBe('idle');
+    expect(result.errors.join(' ')).toContain('503');
+    expect(await db.note.get('note-initial')).toBeDefined();
+    expect(await db.note.get('note-concurrent')).toBeDefined();
+    expect(await db.outbox.orderBy('device_seq').toArray()).toEqual(outboxBefore);
+    expect((await db.sync_state.get('singleton'))?.next_device_seq).toBe(nextSeqBefore);
+    expect(pullCalls).toBe(1);
+    expect(sync.getStatus().pending).toBe(outboxBefore.length);
+  });
+
+  it('waits for an in-flight sync before running reset under the sync lock (F1)', async () => {
+    const server = new FakeSyncServer({ now: () => NOW });
+    let pulls = 0;
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const firstStarted = new Promise<void>((resolve) => (started = resolve));
+    server.pull = async () => {
+      pulls += 1;
+      if (pulls === 1) {
+        started();
+        await gate;
+      }
+      return {
+        status: 200,
+        body: {
+          epoch: 'epoch-1',
+          last_backup_at: null,
+          server_time: NOW,
+          next_since: 0,
+          has_more: false,
+          rows: {}
+        }
+      };
+    };
+    const sync = engine(server);
+    const firstSync = sync.request('manual');
+    await firstStarted;
+
+    const resetPromise = sync.resetLocalCopy();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pulls).toBe(1);
+    release();
+
+    const [firstResult, resetResult] = await Promise.all([firstSync, resetPromise]);
+    expect(firstResult.state).toBe('idle');
+    expect(resetResult.state).toBe('idle');
+    expect(pulls).toBe(2);
+  });
+
+  it('restores the snapshot and emits bus/pending/paused status when reset apply fails (F2)', async () => {
+    await addNote('note-initial');
+    await attachMedia(store, {
+      blob: new Blob(['pending-media'], { type: 'image/png' }),
+      mime: 'image/png',
+      now: NOW
+    });
+    const bus = createLocalBus({ channelFactory: () => null });
+    const messages: LocalDbMessage[] = [];
+    const unsubscribe = bus.subscribe((message) => messages.push(message));
+    try {
+      const server = new FakeSyncServer({ now: () => NOW });
+      let release!: () => void;
+      let started!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const pullStarted = new Promise<void>((resolve) => (started = resolve));
+      server.pull = async () => {
+        started();
+        await gate;
+        return {
+          status: 200,
+          body: {
+            epoch: 'epoch-1',
+            last_backup_at: null,
+            server_time: NOW,
+            next_since: 0,
+            has_more: false,
+            rows: {},
+            counts: { deck: 1, note: 1, card: 1, note_tag: 0 }
+          }
+        };
+      };
+      const sync = new SyncEngine({
+        db,
+        transport: server,
+        lock: createSerialLock(),
+        bus,
+        now: () => NOW,
+        prefetch: false,
+        collectQueueMediaShas: async () => [],
+        applyPage: async () => {
+          throw new Error('disk failure');
+        }
+      });
+      sync.pauseForDeviceChange();
+      const resetPromise = sync.resetLocalCopy();
+      await pullStarted;
+
+      await saveNoteLocally(store, {
+        id: 'note-concurrent',
+        deckId: 'deck-1',
+        notetype: 'basic',
+        versionId: 'basic@1',
+        fields: { front: 'Concurrent', back: 'Back' },
+        now: NOW + 1
+      });
+      const outboxBefore = await db.outbox.orderBy('device_seq').toArray();
+      const nextSeqBefore = (await db.sync_state.get('singleton'))!.next_device_seq;
+      messages.length = 0;
+      release();
+
+      const result = await resetPromise;
+      expect(result.state).toBe('device_changed');
+      expect(result.errors.join(' ')).toContain('disk failure');
+      const status = sync.getStatus();
+      expect(status.state).toBe('device_changed');
+      expect(status.pending).toBe(outboxBefore.length);
+      expect(status.mediaPending).toBe(1);
+      expect((await db.sync_state.get('singleton'))?.next_device_seq).toBe(nextSeqBefore);
+      expect(await db.outbox.orderBy('device_seq').toArray()).toEqual(outboxBefore);
+      expect(await db.note.get('note-initial')).toBeDefined();
+      expect(await db.note.get('note-concurrent')).toBeDefined();
+      expect(await db.media_cache.where('uploaded').equals(0).count()).toBe(1);
+      expect(
+        messages.some(
+          (message) =>
+            message.origin === 'sync' &&
+            message.tables.includes('outbox') &&
+            message.tables.includes('settings') &&
+            message.tables.includes('deck') &&
+            message.tables.includes('card')
+        )
+      ).toBe(true);
+    } finally {
+      unsubscribe();
+      bus.close();
+    }
+  });
 });
