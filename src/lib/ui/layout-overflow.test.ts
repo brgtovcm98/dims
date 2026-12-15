@@ -7,6 +7,9 @@ const root = dirname(fileURLToPath(import.meta.url));
 const read = (relative: string) => readFileSync(join(root, relative), 'utf8');
 
 const noteList = read('notes/NoteList.svelte');
+const noteFilters = read('notes/NoteFilters.svelte');
+const noteCardList = read('notes/NoteCardList.svelte');
+const bulkActionBar = read('notes/BulkActionBar.svelte');
 const noteEditor = read('notes/NoteEditor.svelte');
 const notesDialog = read('notes/ConfirmDialog.svelte');
 const appNav = read('components/AppNav.svelte');
@@ -34,15 +37,21 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(noteList).toMatch(
       /\.body\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
-    expect(noteList).toMatch(
-      /\.filters input,\s*\.filters select,\s*\.bulk input,\s*\.bulk select\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
+    expect(noteFilters).toMatch(/\.filter-area\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s);
+    expect(noteFilters).toMatch(/\.filters\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s);
+    expect(noteFilters).toMatch(
+      /input,\s*select\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
-    expect(noteList).toMatch(/\.bulk\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s);
-    expect(noteList).toMatch(
-      /\.bulk label\s*\{[^}]*flex:\s*1 1 180px;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
+    expect(noteFilters).toMatch(
+      /\.filter-chips\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/s
     );
+    expect(noteCardList).toMatch(/\.note-card\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s);
+    expect(bulkActionBar).toMatch(
+      /\.bulk\s*\{[^}]*max-width:\s*calc\(100vw - 32px\);[^}]*min-width:\s*0;/s
+    );
+    expect(bulkActionBar).toContain('bottom: calc(68px + env(safe-area-inset-bottom));');
     expect(noteList).toContain('padding-bottom: calc(84px + env(safe-area-inset-bottom));');
-    expect(noteList).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
+    expect(noteEditor).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
     expect(baseCss).toContain('scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom));');
   });
 

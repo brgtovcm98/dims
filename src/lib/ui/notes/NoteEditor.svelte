@@ -134,6 +134,23 @@
 
   let suggestions = $derived(tagSuggestions(allTags, tagInput));
   let deckLabelValue = $derived(deckLabel(decks.find((deck) => deck.id === deckId)) ?? '');
+  let cardSummary = $derived.by(() => {
+    if (cards.length === 0) return '예정 없음';
+    const finite = cards
+      .map((card) => card.due_at)
+      .filter((value): value is number => Number.isFinite(value));
+    if (finite.length === 0) return '예정 없음';
+    const text = formatDue(Math.min(...finite), Date.now(), settings?.timezone ?? 'UTC');
+    if (text === '지금') return '오늘 복습 예정';
+    if (text === '—') return '예정 없음';
+    return `다음 복습 ${text}`;
+  });
+  let cardSummaryDot = $derived.by(() => {
+    if (cards.length === 0) return 'none';
+    if (cards.some((card) => card.state === 1 || card.state === 3)) return 'learning';
+    if (cards.some((card) => card.state === 2)) return 'review';
+    return 'new';
+  });
   let currentVersion = $derived(
     types.find((type) => type.id === selectedTypeId)?.current_version_id ?? ''
   );
@@ -757,38 +774,83 @@
   class="editor"
   class:panel={mode === 'panel'}
   class:mobile-preview={mobileTab === 'preview'}
+  class:panel-preview={mode === 'panel' && mobileTab === 'preview'}
 >
   <header class="editor-header">
-    <div class="title-group">
-      <div class="title-row">
-        <h1>{noteId ? '노트 편집' : '노트 추가'}</h1>
-        {#if dirty}
-          <span class="dirty">저장되지 않은 변경</span>
-        {/if}
+    {#if mode === 'panel'}
+      <div class="panel-head-row">
+        <div class="title-group">
+          <div class="title-row">
+            <h1>노트 편집</h1>
+            {#if dirty}
+              <span class="dirty">저장되지 않은 변경</span>
+            {/if}
+          </div>
+        </div>
+        <div class="panel-tabs" role="tablist" aria-label="편집/미리보기 전환">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === 'edit'}
+            class:active={mobileTab === 'edit'}
+            onclick={() => (mobileTab = 'edit')}
+          >
+            편집
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === 'preview'}
+            class:active={mobileTab === 'preview'}
+            onclick={() => (mobileTab = 'preview')}
+          >
+            미리보기
+          </button>
+        </div>
+        <div class="panel-head-actions">
+          {#if noteId}
+            <a class="fullscreen-link" href={resolve('/(local)/notes/[id]', { id: noteId })}>
+              <Icon name="external" />
+              전체 화면
+            </a>
+          {/if}
+          <button
+            type="button"
+            class="icon-close"
+            aria-label="편집 닫기"
+            title="닫기"
+            onclick={requestClose}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
       </div>
-    </div>
-    <div class="header-actions desktop-actions">
-      {#if mode === 'panel'}
-        <button type="button" class="btn secondary" aria-label="편집 닫기" onclick={requestClose}>
-          닫기
-        </button>
-      {:else}
+    {:else}
+      <div class="title-group">
+        <div class="title-row">
+          <h1>{noteId ? '노트 편집' : '노트 추가'}</h1>
+          {#if dirty}
+            <span class="dirty">저장되지 않은 변경</span>
+          {/if}
+        </div>
+      </div>
+      <div class="header-actions desktop-actions">
         <button type="button" class="btn secondary" onclick={requestClose}>취소</button>
-      {/if}
-      <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
-        {#if saving}
-          <span class="spinner" aria-hidden="true"></span>
-        {:else}
-          <Icon name="check" />
-        {/if}
-        {saving ? '저장 중…' : saveLabel}
-      </button>
-    </div>
-    <div class="header-actions mobile-actions">
-      <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
-        {saving ? '저장 중…' : '저장'}
-      </button>
-    </div>
+        <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
+          {#if saving}
+            <span class="spinner" aria-hidden="true"></span>
+          {:else}
+            <Icon name="check" />
+          {/if}
+          {saving ? '저장 중…' : saveLabel}
+        </button>
+      </div>
+      <div class="header-actions mobile-actions">
+        <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
+          {saving ? '저장 중…' : '저장'}
+        </button>
+      </div>
+    {/if}
   </header>
 
   {#if loading}
@@ -796,26 +858,28 @@
   {:else if error && !definition}
     <AlertBanner tone="alert">{error}</AlertBanner>
   {:else}
-    <div class="mobile-tabs" role="tablist" aria-label="편집/미리보기 전환">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mobileTab === 'edit'}
-        class:active={mobileTab === 'edit'}
-        onclick={() => (mobileTab = 'edit')}
-      >
-        편집
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mobileTab === 'preview'}
-        class:active={mobileTab === 'preview'}
-        onclick={() => (mobileTab = 'preview')}
-      >
-        미리보기
-      </button>
-    </div>
+    {#if mode !== 'panel'}
+      <div class="mobile-tabs" role="tablist" aria-label="편집/미리보기 전환">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'edit'}
+          class:active={mobileTab === 'edit'}
+          onclick={() => (mobileTab = 'edit')}
+        >
+          편집
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'preview'}
+          class:active={mobileTab === 'preview'}
+          onclick={() => (mobileTab = 'preview')}
+        >
+          미리보기
+        </button>
+      </div>
+    {/if}
 
     <div class="editor-body">
       <div class="editor-pane">
@@ -1074,6 +1138,13 @@
                 <Icon name="trash" /> 노트 삭제
               </button>
             {/if}
+            {#if mode === 'panel' && original}
+              <span class="card-status-chip">
+                <span>연결된 카드 {cards.length}장</span>
+                <span class="state-dot {cardSummaryDot}" aria-hidden="true"></span>
+                <span>{cardSummary}</span>
+              </span>
+            {/if}
             <div class="version-slot">
               {#if showApplyButton}
                 <span class="version-notice">새 버전이 있습니다.</span>
@@ -1204,6 +1275,22 @@
         </section>
       {/if}
     </div>
+
+    {#if mode === 'panel'}
+      <footer class="panel-footer">
+        <button type="button" class="btn secondary" onclick={requestClose} disabled={saving}>
+          취소
+        </button>
+        <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
+          {#if saving}
+            <span class="spinner" aria-hidden="true"></span>
+          {:else}
+            <Icon name="check" />
+          {/if}
+          {saving ? '저장 중…' : saveLabel}
+        </button>
+      </footer>
+    {/if}
   {/if}
 </section>
 
@@ -1339,8 +1426,157 @@
   }
 
   .editor.panel {
-    padding: var(--dims-space-2);
+    padding: 28px 32px 0;
     gap: var(--dims-space-2);
+    min-height: 100%;
+  }
+
+  .panel-head-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .panel-head-row .title-group {
+    flex: 0 1 auto;
+  }
+
+  .panel-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
+  }
+
+  .panel-tabs button {
+    min-height: 31px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font: inherit;
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .panel-tabs button.active {
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    box-shadow: 0 1px 2px rgb(20 20 20 / 10%);
+  }
+
+  .panel-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    flex: 0 0 auto;
+  }
+
+  .fullscreen-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 0 8px;
+    border-radius: var(--dims-radius);
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .fullscreen-link:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .icon-close {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 40px;
+    border: 0;
+    border-radius: var(--dims-radius);
+    background: transparent;
+    color: var(--dims-ink-muted);
+    cursor: pointer;
+  }
+
+  .icon-close:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .editor.panel .editor-body {
+    flex: 1 1 auto;
+    gap: var(--dims-space-3);
+  }
+
+  .editor.panel .form-grid {
+    grid-template-columns: minmax(0, 314fr) minmax(0, 178fr);
+    align-items: start;
+  }
+
+  .editor.panel .deck-field {
+    order: 1;
+  }
+
+  .editor.panel .type-field {
+    order: 2;
+  }
+
+  .editor.panel.panel-preview .editor-pane {
+    display: none;
+  }
+
+  .editor.panel:not(.panel-preview) .preview-pane {
+    display: none;
+  }
+
+  .panel-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 16px 0 24px;
+    border-top: 1px solid var(--dims-line);
+    background: var(--dims-paper);
+  }
+
+  .card-status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-body);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .card-status-chip .state-dot {
+    margin-right: 0;
+  }
+
+  .state-dot.none {
+    background: transparent;
   }
 
   .editor-header {
@@ -1372,7 +1608,7 @@
   }
 
   .editor.panel h1 {
-    font-size: var(--dims-text-lg);
+    font-size: var(--dims-text-xl);
   }
 
   .dirty {
@@ -1521,7 +1757,7 @@
 
   .lock-icon {
     position: absolute;
-    right: 10px;
+    right: 30px;
     top: 50%;
     transform: translateY(-50%);
     display: inline-flex;

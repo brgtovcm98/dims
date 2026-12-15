@@ -34,7 +34,9 @@
     | 'layers'
     | 'target'
     | 'deck'
-    | 'play';
+    | 'play'
+    | 'search'
+    | 'filter';
 
   let { name, size = 16, label }: { name: IconName; size?: number; label?: string } = $props();
 
@@ -50,7 +52,7 @@
     undo: 'M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12',
     bury: 'M5 12h14M12 5v14',
     suspend: 'M8 5v14M16 5v14',
-    more: 'M6 12h.01M12 12h.01M18 12h.01',
+    more: 'M5 12h1.5M11.25 12h1.5M17.5 12h1.5',
     help: 'M9.5 9a2.5 2.5 0 1 1 4 2c-.9.7-1.5 1.2-1.5 2.5M12 17h.01',
     lock: 'M6 10h12v10H6zM9 10V7a3 3 0 0 1 6 0v3',
     close: 'M6 6l12 12M18 6 6 18',
@@ -76,7 +78,9 @@
     target:
       'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',
     deck: 'M5 7h14v12H5zM7 4h10M9 10h6M9 13h6M9 16h4',
-    play: 'm8 5 11 7-11 7V5z'
+    play: 'm8 5 11 7-11 7V5z',
+    search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3',
+    filter: 'M4 6h16M7 12h10M10 18h4'
   };
 </script>
 
