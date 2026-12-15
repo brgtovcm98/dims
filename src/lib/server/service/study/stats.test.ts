@@ -97,6 +97,46 @@ describe('study.getStats (MCP get_stats)', () => {
     ]);
     expect(stats.leeches.map((item) => item.note_id)).toEqual(['note-due', 'note-leech']);
   });
+
+  it('excludes future review_time logs beyond the day boundary from today and retention', async () => {
+    createDeck(ctx, { id: 'deck-1', name: 'One' });
+    await add(ctx, [
+      {
+        id: 'note-1',
+        deckId: 'deck-1',
+        notetype: 'basic',
+        fields: { front: 'front', back: 'back' }
+      }
+    ]);
+    const cardRow = current.db.select().from(card).get()!;
+
+    // UTC day start 04:00: ctx.now is 2026-01-01 10:01 UTC, so the day ends 2026-01-02 04:00 UTC.
+    insertReviewLog(current.db, {
+      id: 'log-future-boundary',
+      cardId: cardRow.id,
+      reviewTime: Date.parse('2026-01-02T04:00:00.000Z'),
+      stateBefore: 2,
+      rating: 1
+    });
+    insertReviewLog(current.db, {
+      id: 'log-future-later',
+      cardId: cardRow.id,
+      reviewTime: Date.parse('2026-01-03T10:00:00.000Z'),
+      stateBefore: 2,
+      rating: 1
+    });
+    insertReviewLog(current.db, {
+      id: 'log-today',
+      cardId: cardRow.id,
+      reviewTime: ctx.now - 1_000,
+      stateBefore: 2,
+      rating: 3
+    });
+
+    const stats = getStats(ctx);
+    expect(stats.today).toEqual({ reviewed: 1, study_ms: 1_000 });
+    expect(stats.retention_30d).toBe(1);
+  });
 });
 
 describe('study.setCardsSuspended (MCP suspend_cards)', () => {
@@ -136,5 +176,23 @@ describe('study.setCardsSuspended (MCP suspend_cards)', () => {
     expect(current.db.select().from(card).where(eq(card.id, 'card-1')).get()?.suspended).toBe(
       false
     );
+  });
+
+  it('deduplicates repeated card ids into one updated or unchanged result', () => {
+    insertDeck(current.db, { id: 'deck-1' });
+    insertNote(current.db, { id: 'note-1', deckId: 'deck-1' });
+    insertCard(current.db, { id: 'card-1', noteId: 'note-1', deckId: 'deck-1' });
+
+    const first = setCardsSuspended(ctx, {
+      cardIds: ['card-1', 'card-1', 'missing', 'missing'],
+      suspended: true
+    });
+    expect(first).toEqual({ updated: ['card-1'], unchanged: [], missing: ['missing'] });
+    const audits = current.db.select().from(auditLog).all();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]?.targetIds).toEqual(['card-1']);
+
+    const second = setCardsSuspended(ctx, { cardIds: ['card-1', 'card-1'], suspended: true });
+    expect(second).toEqual({ updated: [], unchanged: ['card-1'], missing: [] });
   });
 });
