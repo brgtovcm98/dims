@@ -98,3 +98,68 @@
   color: var(--dims-ink-muted);
   font-size: var(--dims-text-sm);
 }
+
+/*
+ * Default block-template layout (H P03, D 4절). Blocks-mode sanitization keeps
+ * the card host attributes (`data-card-mode="blocks"`, `data-card-face`) while
+ * dropping block wrapper classes, so scope here by the host attributes. User
+ * HTML/CSS templates (`data-card-mode="html"`) only get the shared `.card`
+ * rules above and keep their own look.
+ */
+.card-host[data-card-mode='blocks'] {
+  text-align: center;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--dims-ink);
+  overflow-wrap: anywhere;
+}
+
+.card-host[data-card-mode='blocks'] p {
+  margin: 0 0 0.5em;
+}
+
+.card-host[data-card-mode='blocks'] p:last-child {
+  margin-bottom: 0;
+}
+
+.card-host[data-card-mode='blocks'][data-card-face='front'] p:first-child {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.card-host[data-card-mode='blocks'][data-card-face='front'] p:first-child + p {
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--dims-body);
+}
+
+.card-host[data-card-mode='blocks'][data-card-face='front'] .cloze {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  margin: 0.875rem auto 0;
+  padding: 0.5rem 1.5rem;
+  border-radius: var(--dims-radius);
+  background: var(--dims-soft);
+  color: var(--dims-ink);
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.card-host[data-card-mode='blocks'][data-card-face='back'] p:first-child {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.card-host[data-card-mode='blocks'][data-card-face='back'] p:first-child + p {
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--dims-ink-muted);
+}

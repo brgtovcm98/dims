@@ -392,6 +392,11 @@ test('P09 14: renamed/reordered fields save a confirmed new version and D11 keep
   await page.goto(`/study/${deckId}`);
   await expect(page.getByRole('group', { name: '학습 카드 (탭하면 정답 보기)' })).toBeVisible();
   await rateCurrent(page, '쉬움');
+  // The phone study header has no sync status button; trigger the manual sync from home.
+  if (test.info().project.name.includes('phone')) {
+    await page.goto('/');
+    await waitForHome(page);
+  }
   await syncNowAndWait(page);
 
   const originalNote = (await localRows<NoteRow>(page, 'note')).find(

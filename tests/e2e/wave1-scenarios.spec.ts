@@ -163,7 +163,7 @@ test('scenario 2: four built-in note types render in study, including typed diff
   );
 });
 
-test('scenario 6: leech filter, edit and unsuspend', async ({ context }) => {
+test('scenario 6: leech filter, edit and unsuspend', async ({ context }, testInfo) => {
   const deckName = unique('S6 Deck');
   const sortText = unique('leech-note');
   const deckId = await seedDeck({ name: deckName });
@@ -175,16 +175,21 @@ test('scenario 6: leech filter, edit and unsuspend', async ({ context }) => {
     cardOverrides: { suspended: true, lapses: 8 }
   });
 
+  const isPhone = testInfo.project.name.includes('phone');
   const page = await openWithSession(context, { path: '/notes' });
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
 
+  await page.getByRole('button', { name: '필터', exact: true }).click();
   const leechOnly = page.getByRole('checkbox', { name: '거머리만' });
   await leechOnly.check();
-  const row = page.locator('tbody tr').filter({ hasText: sortText });
+  const row = page
+    .locator(isPhone ? 'ul.card-list li.note-card' : 'tbody tr')
+    .filter({ hasText: sortText });
   await expect(row).toBeVisible();
   await expect(row.getByText('보류', { exact: true })).toBeVisible();
 
   await page.getByRole('checkbox', { name: `${sortText} 선택` }).check();
+  await page.getByRole('button', { name: '더보기 작업', exact: true }).click();
   await page.getByRole('button', { name: '편집', exact: true }).click();
   const editorHeading = page.getByRole('heading', { name: '노트 편집' });
   const editorPanel = page.getByRole('complementary', { name: '노트 편집' });
@@ -194,10 +199,12 @@ test('scenario 6: leech filter, edit and unsuspend', async ({ context }) => {
   } else {
     await page.goBack();
     await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '필터', exact: true }).click();
     await page.getByRole('checkbox', { name: '거머리만' }).check();
   }
 
   await page.getByRole('checkbox', { name: `${sortText} 선택` }).check();
+  await page.getByRole('button', { name: '더보기 작업', exact: true }).click();
   await page.getByRole('button', { name: '보류 해제', exact: true }).click();
   await expect(row.getByText('보류', { exact: true })).toHaveCount(0);
 });
@@ -295,14 +302,19 @@ test('scenario 11: cookie removal shows auth_required without navigation, then l
   await page.getByRole('link', { name: deckName }).press('Enter');
   await expect(page).toHaveURL(/\/study\//);
   await rateCurrent(page, '좋음');
-  const studyUrl = page.url();
+  // The study header keeps sync status on desktop; on phones it is on the home header.
+  if (test.info().project.name.includes('phone')) {
+    await page.getByRole('button', { name: '나가기' }).click();
+    await waitForHome(page);
+  }
+  const currentUrl = page.url();
 
   await context.clearCookies();
   await statusButton(page).click();
   await expect
     .poll(async () => statusText(page), { timeout: 20_000 })
     .toContain('다시 로그인 필요');
-  expect(page.url()).toBe(studyUrl);
+  expect(page.url()).toBe(currentUrl);
 
   await statusButton(page).click();
   await expect(page).toHaveURL(/\/login/);

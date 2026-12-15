@@ -20,6 +20,40 @@ export async function getSettings(db: DimsDB): Promise<SettingsRow | null> {
   return (await db.settings.get('singleton')) ?? null;
 }
 
+export interface TodaySummary {
+  reviewed: number;
+  studyMs: number;
+  again: number;
+  retention: number | null;
+}
+
+/**
+ * Today's study summary from review logs (H P02·P03, C 10절). Home and the
+ * study completion card both use this so their numbers come from one source.
+ * Undone reviews are excluded from counts, time, Again and retention.
+ */
+export function summarizeReviewLogs(
+  logRows: ReviewLogRow[],
+  undoRows: ReviewUndoRow[],
+  start: number
+): TodaySummary {
+  const undone = new Set(undoRows.map((row) => row.review_id));
+  const todayLogs = logRows.filter((log) => log.review_time >= start && !undone.has(log.id));
+  const todayReviews = todayLogs.filter((log) => log.kind === 'review');
+  const retentionLogs = logRows.filter(
+    (log) => log.kind === 'review' && log.state_before === 2 && !undone.has(log.id)
+  );
+  return {
+    reviewed: todayReviews.length,
+    studyMs: todayLogs.reduce((totalMs, log) => totalMs + log.duration_ms, 0),
+    again: todayReviews.filter((log) => log.rating === 1).length,
+    retention:
+      retentionLogs.length === 0
+        ? null
+        : retentionLogs.filter((log) => log.rating !== 1).length / retentionLogs.length
+  };
+}
+
 interface DeckPartition {
   cards: StudyCard[];
   notes: StudyNote[];

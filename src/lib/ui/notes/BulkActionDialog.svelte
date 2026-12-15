@@ -1,0 +1,124 @@
+<script lang="ts">
+  import Dialog from '../components/ConfirmDialog.svelte';
+
+  let {
+    open,
+    count,
+    decks,
+    busy = false,
+    onapply,
+    oncancel
+  }: {
+    open: boolean;
+    count: number;
+    decks: { id: string; label: string }[];
+    busy?: boolean;
+    onapply: (input: { deckId: string; addTags: string; removeTags: string }) => void;
+    oncancel: () => void;
+  } = $props();
+
+  let deckId = $state('');
+  let addTags = $state('');
+  let removeTags = $state('');
+  let wasOpen = false;
+
+  $effect(() => {
+    if (open && !wasOpen) {
+      deckId = '';
+      addTags = '';
+      removeTags = '';
+    }
+    wasOpen = open;
+  });
+
+  const canApply = $derived(
+    deckId !== '' || addTags.trim().length > 0 || removeTags.trim().length > 0
+  );
+</script>
+
+<Dialog
+  {open}
+  title="일괄 덱 이동 · 태그 편집"
+  confirmLabel={`${count}개 노트에 적용`}
+  cancelLabel="취소"
+  wide
+  {busy}
+  confirmDisabled={!canApply}
+  onconfirm={() => onapply({ deckId, addTags, removeTags })}
+  {oncancel}
+>
+  <div class="bulk-dialog">
+    <span class="count-pill">선택된 노트 {count}건</span>
+
+    <div class="field">
+      <label for="bulk-deck">대상 덱</label>
+      <select id="bulk-deck" bind:value={deckId}>
+        <option value="">변경 안 함</option>
+        {#each decks as deck (deck.id)}
+          <option value={deck.id}>{deck.label}</option>
+        {/each}
+      </select>
+      <small>이동하지 않으려면 변경 안 함을 유지하세요.</small>
+    </div>
+
+    <label class="field">
+      <span>추가할 태그</span>
+      <input bind:value={addTags} placeholder="태그 입력 (:: 계층 지원)" />
+    </label>
+
+    <label class="field">
+      <span>제거할 태그</span>
+      <input bind:value={removeTags} placeholder="제거할 태그 입력" />
+    </label>
+  </div>
+</Dialog>
+
+<style>
+  .bulk-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .count-pill {
+    align-self: flex-start;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--dims-soft);
+    color: var(--dims-body);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  .field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+  }
+
+  .field select,
+  .field input {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: var(--dims-button-h);
+    padding: 0 10px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font: inherit;
+    font-size: var(--dims-text-sm);
+    font-weight: 400;
+  }
+
+  .field small {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 400;
+  }
+</style>

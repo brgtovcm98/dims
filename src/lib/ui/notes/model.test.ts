@@ -172,6 +172,7 @@ describe('buildNoteListItems', () => {
 
     expect(items[0]).toMatchObject({
       id: 'n1',
+      subtitle: '사과',
       deckLabel: 'JLPT / Vocabulary',
       notetypeName: '기본',
       tags: ['fruit', 'leech'],
@@ -180,7 +181,7 @@ describe('buildNoteListItems', () => {
       suspended: false,
       leech: true
     });
-    expect(items[1]).toMatchObject({ status: 'draft', suspended: true });
+    expect(items[1]).toMatchObject({ status: 'draft', suspended: true, subtitle: '' });
   });
 
   it('detects leeches from lapses as well as the tag', () => {
