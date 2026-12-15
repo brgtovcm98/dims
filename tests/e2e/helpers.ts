@@ -603,7 +603,7 @@ export async function seedLocalDevice(page: Page, deviceId: string): Promise<voi
 
 export async function login(page: Page, password = TEST_PASSWORD): Promise<void> {
   await prepareLogin(page);
-  await page.getByLabel('비밀번호').fill(password);
+  await page.getByLabel('비밀번호', { exact: true }).fill(password);
   await page.getByRole('button', { name: '로그인', exact: true }).click();
   await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 });
 }

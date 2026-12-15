@@ -16,7 +16,7 @@ import { createLocalBus, type LocalDbMessage } from '../bus.js';
 import { saveNoteLocally } from '../write/actions/note.js';
 import { reviewCardLocally } from '../write/actions/review.js';
 import { attachMedia } from '../media/attach.js';
-import { SyncEngine } from './engine.js';
+import { SyncEngine, type PullProgress } from './engine.js';
 import { SYNC_PROTOCOL } from './protocol.js';
 import { createSerialLock } from './lock.js';
 import { createSyncTriggers } from './triggers.js';
@@ -191,6 +191,58 @@ describe('SyncEngine', () => {
     expect(server.pulls.length).toBe(2);
     expect(server.pulls.every((pull) => pull.counts)).toBe(true);
     expect(sync.getStatus().countMismatch).not.toBeNull();
+  });
+
+  it('reports note and media rows received during the pull and clears them when done (P01)', async () => {
+    const { note } = await addNote('note-1');
+    const server = new FakeSyncServer({ now: () => NOW });
+    server.pages = [
+      {
+        epoch: 'epoch-1',
+        last_backup_at: null,
+        server_time: NOW,
+        next_since: 1,
+        has_more: true,
+        rows: { note: [{ ...note, server_seq: 1 }] }
+      },
+      {
+        epoch: 'epoch-1',
+        last_backup_at: null,
+        server_time: NOW,
+        next_since: 2,
+        has_more: false,
+        rows: {
+          media: [
+            {
+              sha256: 'media-1',
+              original_filename: 'one.png',
+              mime: 'image/png',
+              size: 10,
+              created_at: NOW,
+              updated_at: NOW,
+              deleted_at: null,
+              device_id: null,
+              server_seq: 2
+            }
+          ]
+        }
+      }
+    ];
+    const sync = engine(server);
+    const observed: PullProgress[] = [];
+    sync.subscribe((status) => {
+      if (status.pullProgress) observed.push({ ...status.pullProgress });
+    });
+
+    const result = await sync.request('startup', { counts: true });
+
+    expect(result.state).toBe('idle');
+    expect(observed).toEqual([
+      { notes: 0, media: 0 },
+      { notes: 1, media: 0 },
+      { notes: 1, media: 1 }
+    ]);
+    expect(sync.getStatus().pullProgress).toBeNull();
   });
 
   it('records clock skew and warns after five minutes', async () => {

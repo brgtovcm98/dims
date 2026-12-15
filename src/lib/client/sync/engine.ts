@@ -31,6 +31,12 @@ export type SyncEngineState =
 /** Active-row counts compared on the last pull page (F 4절 건수 확인). */
 export type Counts = SyncCounts;
 
+/** Raw note/media rows received so far in the current pull run (P01 progress). */
+export interface PullProgress {
+  notes: number;
+  media: number;
+}
+
 export interface SyncStatus {
   state: SyncEngineState;
   pending: number;
@@ -38,6 +44,7 @@ export interface SyncStatus {
   clockSkewMs: number;
   clockSkewWarning: boolean;
   countMismatch: Counts | null;
+  pullProgress: PullProgress | null;
   errors: string[];
   lastSyncedAt: number | null;
 }
@@ -89,6 +96,7 @@ export class SyncEngine {
     clockSkewMs: 0,
     clockSkewWarning: false,
     countMismatch: null,
+    pullProgress: null,
     errors: [],
     lastSyncedAt: null
   };
@@ -384,6 +392,7 @@ export class SyncEngine {
       // F 4절 건수 확인: keep `counts=1` on every page of this run. The server
       // only computes counts on the last page (`has_more = false`), so a
       // multi-page sync would otherwise never receive them.
+      this.update({ pullProgress: { notes: 0, media: 0 } });
       for (let pageIndex = 0; pageIndex < 1000; pageIndex += 1) {
         const state = await getSyncState(this.db);
         const page = await this.transport.pull({
@@ -444,6 +453,13 @@ export class SyncEngine {
         }
 
         const body = page.body;
+        const progress = this.status.pullProgress ?? { notes: 0, media: 0 };
+        this.update({
+          pullProgress: {
+            notes: progress.notes + (body.rows.note?.length ?? 0),
+            media: progress.media + (body.rows.media?.length ?? 0)
+          }
+        });
         const applied = await applyPullPage(this.db, body);
         pulled += applied.applied;
         for (const table of applied.tables) changedTables.add(table);
@@ -556,6 +572,7 @@ export class SyncEngine {
       clockSkewMs,
       clockSkewWarning: Math.abs(clockSkewMs) > CLOCK_SKEW_MS,
       countMismatch,
+      pullProgress: null,
       ...(syncedAt !== undefined ? { lastSyncedAt: syncedAt } : {})
     });
     await this.refreshPending();
