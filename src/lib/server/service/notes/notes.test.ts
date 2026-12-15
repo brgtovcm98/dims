@@ -388,4 +388,20 @@ describe('notes.markPendingDelete', () => {
         ?.status
     ).toBe('pending_delete');
   });
+
+  it('deduplicates repeated ids into one updated or unchanged result', async () => {
+    await add(ctx, [
+      {
+        id: 'note-1',
+        deckId: 'deck-1',
+        notetype: 'basic',
+        fields: { front: 'a', back: 'b' }
+      }
+    ]);
+
+    const first = markPendingDelete(ctx, ['note-1', 'note-1', 'missing', 'missing']);
+    expect(first).toEqual({ updated: ['note-1'], missing: ['missing'] });
+    const second = markPendingDelete(ctx, ['note-1', 'note-1']);
+    expect(second).toEqual({ updated: [], missing: [], unchanged: ['note-1'] });
+  });
 });
