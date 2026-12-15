@@ -2,10 +2,42 @@ import type { Handle } from '@sveltejs/kit/hooks';
 import { SESSION_COOKIE, resolveSessionToken } from '#lib/server/auth/session.js';
 import { writeSessionCookie } from '#lib/server/auth/cookie.js';
 import { getDb, initializeDatabase } from '#lib/server/db/index.js';
+import { BASE_SECURITY_HEADERS, DEV_SECURITY_HEADERS } from '#lib/server/http/security-headers.js';
 
 export const init = async () => {
   await initializeDatabase();
 };
+
+const securityHeaders =
+  process.env.NODE_ENV === 'development' ? DEV_SECURITY_HEADERS : BASE_SECURITY_HEADERS;
+
+/**
+ * Applies response security headers without replacing a page's SvelteKit CSP
+ * (which carries per-page inline script hashes). Non-page responses (JSON API,
+ * `/mcp`, `/healthz`) get the base policy.
+ */
+function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  let changed = false;
+  for (const [name, value] of Object.entries(securityHeaders)) {
+    if (name === 'Content-Security-Policy') {
+      if (headers.has(name)) continue;
+      // A 304 revalidation must keep the browser's cached page CSP with its
+      // per-page inline script hashes instead of replacing it with the base one.
+      if (response.status === 304) continue;
+    }
+    if (headers.get(name) !== value) {
+      headers.set(name, value);
+      changed = true;
+    }
+  }
+  if (!changed) return response;
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
 
 /**
  * Resolves the session cookie into `locals` for API routes (E 4절, I 2절).
@@ -29,5 +61,5 @@ export const handle: Handle = async ({ event, resolve }) => {
     }
   }
 
-  return resolve(event);
+  return withSecurityHeaders(await resolve(event));
 };
