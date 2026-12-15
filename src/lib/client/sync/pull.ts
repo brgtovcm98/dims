@@ -10,7 +10,7 @@ import type { SyncEntity } from '../db/tables.js';
 import { getSyncState } from './state.js';
 import type { PullPage } from './protocol.js';
 import { applyOutboxOpLocally } from './reapply.js';
-import { mergeDuplicateLocalReviewLogs } from './review-log-merge.js';
+import { mergeDuplicateLocalReviewData } from './review-log-merge.js';
 
 const APPLY_ORDER: readonly SyncEntity[] = [
   'note_type_version',
@@ -33,6 +33,8 @@ export interface PullApplyResult {
   applied: number;
   inboxed: number;
   lastServerSeq: number;
+  /** Tables actually written locally, deduplicated (for the sync bus). */
+  tables: string[];
 }
 
 export async function applyPullPage(
@@ -46,6 +48,7 @@ export async function applyPullPage(
   let applied = 0;
   let inboxed = 0;
   let lastServerSeq = 0;
+  const writtenTables = new Set<string>();
 
   await db.transaction(
     'rw',
@@ -87,12 +90,14 @@ export async function applyPullPage(
                 entity,
                 payload: row
               });
+              writtenTables.add('schema_inbox');
               inboxed += 1;
               continue;
             }
           }
 
           await putRow(db, entity, row);
+          writtenTables.add(entity);
           changed.add(`${entity}:${id}`);
           applied += 1;
           lastServerSeq = Math.max(lastServerSeq, Number(row.server_seq ?? 0));
@@ -109,36 +114,50 @@ export async function applyPullPage(
         if (!resolvable) continue;
         const id = rowKey(inbox.entity, row);
         await putRow(db, inbox.entity, row);
+        writtenTables.add(inbox.entity);
         await db.schema_inbox.delete([inbox.server_seq, inbox.entity]);
+        writtenTables.add('schema_inbox');
         if (id) changed.add(`${inbox.entity}:${id}`);
         applied += 1;
       }
 
       // Legacy duplicates are merged before outbox re-application so pending
       // undo ops see the canonical server review id.
-      await mergeDuplicateLocalReviewLogs(db);
+      const merged = await mergeDuplicateLocalReviewData(db);
+      for (const table of merged.changedTables) writtenTables.add(table);
 
       const pending = await db.outbox.orderBy('device_seq').toArray();
       for (const op of pending) {
         if (changed.has(`${op.entity}:${op.entity_id}`)) {
-          await applyOutboxOpLocally(db, op);
+          const written = await applyOutboxOpLocally(db, op);
+          for (const table of written) writtenTables.add(table);
         }
       }
 
-      const state = await getSyncState(db);
+      const previousState = await db.sync_state.get('singleton');
+      const state = previousState ?? (await getSyncState(db));
+      if (!previousState) writtenTables.add('sync_state');
       const nextSeq = page.next_since ?? lastServerSeq;
-      await db.sync_state.put({
+      const nextState = {
         ...state,
         last_server_seq: Math.max(state.last_server_seq, nextSeq),
         server_epoch: page.epoch,
         last_backup_at: page.last_backup_at
-      });
+      };
+      if (
+        nextState.last_server_seq !== state.last_server_seq ||
+        nextState.server_epoch !== state.server_epoch ||
+        nextState.last_backup_at !== state.last_backup_at
+      ) {
+        await db.sync_state.put(nextState);
+        writtenTables.add('sync_state');
+      }
 
       options.beforeCommit?.();
     }
   );
 
-  return { applied, inboxed, lastServerSeq };
+  return { applied, inboxed, lastServerSeq, tables: [...writtenTables] };
 }
 
 async function putRow(db: DimsDB, entity: SyncEntity, row: Record<string, unknown>): Promise<void> {

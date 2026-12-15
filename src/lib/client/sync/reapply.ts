@@ -11,11 +11,11 @@ import type { DimsDB } from '../db/dexie.js';
 import { toReviewLogRecord, toStudyCard, toStudySettings } from '../db/mappers.js';
 import type { OutboxRow } from '../db/tables.js';
 
-export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<void> {
+export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<string[]> {
   // A version-conflict op was already moved to the recovery table; never
   // replay its stale payload over fresher server rows (F 5절).
   if ((await db.schema_conflict.get(op.device_seq)) !== undefined) {
-    return;
+    return [];
   }
 
   const payload = op.payload;
@@ -26,8 +26,9 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
     const row = (await table.get(key as never)) as Record<string, unknown> | undefined;
     if (row) {
       await table.put({ ...row, deleted_at: op.client_time, updated_at: op.client_time });
+      return [op.entity];
     }
-    return;
+    return [];
   }
 
   if (op.kind === 'upsert') {
@@ -55,8 +56,11 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
         ...(nextPointer === undefined ? {} : { current_version_id: nextPointer })
       };
       await db.note_type.put(nextType as never);
-      if (version) await db.note_type_version.put(version as never);
-      return;
+      if (version) {
+        await db.note_type_version.put(version as never);
+        return ['note_type', 'note_type_version'];
+      }
+      return ['note_type'];
     }
 
     const table = db.table(op.entity);
@@ -72,7 +76,7 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
         enable_fuzz: payload.enable_fuzz === true ? 1 : 0,
         bury_siblings: payload.bury_siblings === true ? 1 : 0
       } as never);
-      return;
+      return ['settings'];
     }
 
     if (op.entity === 'card') {
@@ -82,8 +86,9 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
           ...payload,
           suspended: payload.suspended === true ? 1 : 0
         } as never);
+        return ['card'];
       }
-      return;
+      return [];
     }
 
     if (op.entity === 'note_tag' && !existing) {
@@ -93,7 +98,7 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
         device_id: null,
         server_seq: 0
       } as never);
-      return;
+      return ['note_tag'];
     }
 
     if (op.entity === 'note') {
@@ -104,7 +109,7 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
       } else {
         await table.put(row as never);
       }
-      return;
+      return ['note'];
     }
 
     if (existing) {
@@ -112,16 +117,16 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
     } else {
       await table.put(payload as never);
     }
-    return;
+    return [op.entity];
   }
 
   const cardId = String(payload.card_id ?? op.entity_id);
   const cardRow = await db.card.get(cardId);
-  if (!cardRow || cardRow.deleted_at !== null) return;
+  if (!cardRow || cardRow.deleted_at !== null) return [];
 
   if (op.kind === 'review') {
     const settingsRow = await db.settings.get('singleton');
-    if (!settingsRow) return;
+    if (!settingsRow) return [];
     const settings = toStudySettings(settingsRow);
     const reviewedAt = Number(payload.review_time ?? op.client_time);
     const result = reviewCard({
@@ -155,7 +160,7 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
       if (buried)
         await db.card.put({ ...buried, buried_until: nextBoundary, updated_at: reviewedAt });
     }
-    return;
+    return ['card'];
   }
 
   if (op.kind === 'reset') {
@@ -174,13 +179,13 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
       buried_until: reset.buriedUntil,
       updated_at: op.client_time
     });
-    return;
+    return ['card'];
   }
 
   if (op.kind === 'undo') {
     const reviewId = String(payload.review_id ?? '');
     const logRow = reviewId ? await db.review_log.get(reviewId) : undefined;
-    if (!logRow) return;
+    if (!logRow) return [];
     const log = toReviewLogRecord(logRow);
     const restored = restoreCardFromLog(toStudyCard(cardRow), log, op.client_time);
     await db.card.put({
@@ -200,7 +205,10 @@ export async function applyOutboxOpLocally(db: DimsDB, op: OutboxRow): Promise<v
       const buried = await db.card.get(buriedId);
       if (buried) await db.card.put({ ...buried, buried_until: null, updated_at: op.client_time });
     }
+    return ['card'];
   }
+
+  return [];
 }
 
 async function isAncestorVersion(

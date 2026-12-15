@@ -12,7 +12,9 @@ import { upsertDeckLocally, upsertSettingsLocally } from '../write/actions/entit
 import { applyPullPage } from './pull.js';
 import { SyncEngine } from './engine.js';
 import { createSerialLock } from './lock.js';
+import { createLocalBus, type LocalDbMessage } from '../bus.js';
 import type { PullPage, SyncTransport } from './protocol.js';
+import type { ReviewLogRow } from '../db/tables.js';
 import { pushSync } from '../../server/service/sync/push.js';
 import { pullSync } from '../../server/service/sync/pull.js';
 import { ctxFor, insertDevice } from '../../server/service/sync/testing.js';
@@ -173,12 +175,36 @@ describe('review_log id merge across devices', () => {
       const state = await dbB.sync_state.get('singleton');
       if (!state) throw new Error('sync_state missing');
       await dbB.sync_state.put({ ...state, device_id: 'device-b' });
-      const engineB = engineFor(dbB, serverTransport(server, 'device-b'));
-      expect((await engineB.request('manual')).state).toBe('idle');
-      expect(await dbB.review_log.count()).toBe(1);
-      expect(await dbB.review_undo.count()).toBe(1);
-      expect((await dbB.review_log.toArray())[0]?.id).toBe(reviewed.logId);
-      expect((await dbB.review_undo.toArray())[0]?.review_id).toBe(reviewed.logId);
+      const busB = createLocalBus({ channelFactory: () => null });
+      const messages: LocalDbMessage[] = [];
+      const unsubscribe = busB.subscribe((message) => messages.push(message));
+      const engineB = new SyncEngine({
+        db: dbB,
+        transport: serverTransport(server, 'device-b'),
+        lock: createSerialLock(),
+        bus: busB,
+        now: () => NOW,
+        prefetch: false,
+        collectQueueMediaShas: async () => []
+      });
+      try {
+        expect((await engineB.request('manual')).state).toBe('idle');
+        expect(await dbB.review_log.count()).toBe(1);
+        expect(await dbB.review_undo.count()).toBe(1);
+        expect((await dbB.review_log.toArray())[0]?.id).toBe(reviewed.logId);
+        expect((await dbB.review_undo.toArray())[0]?.review_id).toBe(reviewed.logId);
+        const syncMessages = messages.filter((message) => message.origin === 'sync');
+        expect(syncMessages.length).toBeGreaterThan(0);
+        expect(syncMessages.some((message) => message.tables.includes('review_log'))).toBe(true);
+        expect(syncMessages.some((message) => message.tables.includes('review_undo'))).toBe(true);
+        expect(syncMessages.some((message) => message.tables.includes('card'))).toBe(true);
+        for (const message of syncMessages) {
+          expect(new Set(message.tables).size).toBe(message.tables.length);
+        }
+      } finally {
+        unsubscribe();
+        busB.close();
+      }
     } finally {
       await dbB.delete();
     }
@@ -321,5 +347,93 @@ describe('review_log id merge across devices', () => {
     await applyPullPage(db, page({}));
     expect(await db.review_log.count()).toBe(2);
     expect((await db.review_undo.get('local-undo-1'))?.review_id).toBe('legacy-server-review-id');
+  });
+
+  it('merges legacy review_undo duplicates and counts unique undone reviews for the limit', async () => {
+    await saveNoteLocally(store, {
+      id: 'note-undo-1',
+      deckId: 'deck-1',
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'One', back: 'Back' },
+      now: NOW
+    });
+    const card = (await db.card.where('note_id').equals('note-undo-1').first())!;
+    await db.outbox.clear();
+    const logs: ReviewLogRow[] = Array.from({ length: 6 }, (_, index) => ({
+      id: `review-log-${index + 1}`,
+      card_id: card.id,
+      kind: 'review',
+      rating: 3,
+      review_time: NOW + (index + 1) * 1_000,
+      state_before: 0,
+      due_before: NOW,
+      last_review_before: null,
+      stability_before: null,
+      stability_fast_before: null,
+      difficulty_before: null,
+      step_before: 0,
+      reps_before: index,
+      lapses_before: 0,
+      duration_ms: 100,
+      device_id: 'device-a',
+      device_seq: index + 10,
+      server_seq: index + 10,
+      server_received_at: NOW + (index + 1) * 1_000,
+      model_version: 'FSRS-7',
+      weights_version: 1,
+      buried_card_ids: []
+    }));
+    await db.review_log.bulkPut(logs);
+
+    // Five local undos, each with a legacy pulled server duplicate of review_undo.
+    for (let index = 1; index <= 5; index += 1) {
+      const undone = await undoLastReviewLocally(store, {
+        cardId: card.id,
+        now: NOW + 20_000 + index
+      });
+      const local = (
+        await db.review_undo.where('review_id').equals(undone.reviewId).toArray()
+      ).find((row) => row.server_seq === 0);
+      if (!local) throw new Error('local undo row missing');
+      await db.review_undo.put({
+        ...local,
+        id: `server-undo-${index}`,
+        server_seq: 100 + index
+      });
+    }
+    expect(await db.review_undo.count()).toBe(10);
+
+    // A sixth undo must still be allowed (5 unique review ids, not 10 rows).
+    const sixth = await undoLastReviewLocally(store, {
+      cardId: card.id,
+      now: NOW + 30_000
+    });
+    expect(sixth.reviewId).toBe('review-log-1');
+    expect(await db.review_undo.count()).toBe(11);
+
+    const serverUndoIds = [
+      'server-undo-1',
+      'server-undo-2',
+      'server-undo-3',
+      'server-undo-4',
+      'server-undo-5'
+    ];
+    const before = await Promise.all(
+      serverUndoIds.map((id) => db.review_undo.get(id).then((row) => row && { ...row }))
+    );
+
+    await applyPullPage(db, page({}));
+    expect(await db.review_undo.count()).toBe(6);
+    expect(
+      (await db.review_undo.where('server_seq').equals(0).toArray()).map((row) => row.review_id)
+    ).toEqual(['review-log-1']);
+    const after = await Promise.all(serverUndoIds.map((id) => db.review_undo.get(id)));
+    expect(after).toEqual(before);
+
+    // Idempotent on the next pull.
+    await applyPullPage(db, page({}));
+    expect(await db.review_undo.count()).toBe(6);
+    expect((await db.review_undo.get('server-undo-1'))?.review_id).toBe('review-log-6');
   });
 });
