@@ -1,0 +1,8 @@
+front,back,tag
+repeat,first,dup
+repeat,second,dup
+,missing-front,err
+only-front
+repeat,later,match
+unique,last,ok
+unique,extra-column,junk,extra

@@ -41,11 +41,16 @@ export class DomainError extends Error {
   readonly status: number;
   readonly details: Record<string, unknown> | undefined;
 
-  constructor(code: DomainErrorCode, message: string, details?: Record<string, unknown>) {
+  constructor(
+    code: DomainErrorCode,
+    message: string,
+    details?: Record<string, unknown>,
+    status?: number
+  ) {
     super(message);
     this.name = 'DomainError';
     this.code = code;
-    this.status = DOMAIN_ERROR_STATUS[code];
+    this.status = status ?? DOMAIN_ERROR_STATUS[code];
     this.details = details;
   }
 }

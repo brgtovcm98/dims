@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",
+    "@types/papaparse": "^5.5.3",
     "argon2": "0.45.3",
     "better-sqlite3": "13.2.0",
     "dexie": "4.4.7",
@@ -29,6 +30,7 @@
     "drizzle-orm": "0.45.4",
     "marked": "18.4.1",
     "mcp-handler": "2.5.0",
+    "papaparse": "^5.7.2",
     "ts-fsrs": "6.0.1",
     "zod": "4.6.7"
   },
