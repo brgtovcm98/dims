@@ -9,13 +9,17 @@ export {
   type ImportDelimiter
 } from './delimiter.js';
 export {
+  ImportLimitError,
+  assertImportLimits,
   decodeUtf8,
+  neutralizeCsvCell,
   parseCsvRows,
   parseImportDocument,
   sampleRows,
   serializeCsv,
   type ImportColumn,
   type ImportDataRow,
+  type ImportLimitKind,
   type ParsedImportDocument
 } from './parse.js';
 export {

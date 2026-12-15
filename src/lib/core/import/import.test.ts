@@ -2,12 +2,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { NoteTypeDefinition } from '../../shared/types.js';
+import { IMPORT_MAX_COLUMNS, IMPORT_MAX_ROWS } from '../../shared/limits.js';
 import {
+  ImportLimitError,
   analyzeImportRows,
   applyImportDuplicateRules,
   decodeUtf8,
   detectDelimiter,
+  parseCsvRows,
   parseImportDocument,
+  serializeCsv,
   suggestMapping,
   validateImportMapping
 } from './index.js';
@@ -138,6 +142,71 @@ describe('core/import parsing (D 5절, D 6절)', () => {
   it('rejects non-UTF-8 bytes', () => {
     expect(decodeUtf8(new Uint8Array([0xff, 0xfe, 0x00, 0x41]))).toBeNull();
     expect(decodeUtf8(new Uint8Array([0x61, 0xc3, 0x28]))).toBeNull();
+  });
+
+  it('stops during the pre-scan on row and column limit violations', () => {
+    const manyRows = [
+      'front,back',
+      ...Array.from({ length: IMPORT_MAX_ROWS + 1 }, (_, i) => `f${i},b${i}`)
+    ].join('\n');
+    expect(() => parseImportDocument(manyRows, { delimiter: 'comma', has_header: true })).toThrow(
+      ImportLimitError
+    );
+    try {
+      parseImportDocument(manyRows, { delimiter: 'comma', has_header: true });
+    } catch (error) {
+      expect(error).toMatchObject({ limit: 'rows', max: IMPORT_MAX_ROWS });
+    }
+
+    const blankFlood = '\n'.repeat(IMPORT_MAX_ROWS + 10);
+    expect(() => parseImportDocument(blankFlood, { delimiter: 'comma', has_header: true })).toThrow(
+      ImportLimitError
+    );
+
+    const columnBomb = `${Array.from({ length: IMPORT_MAX_COLUMNS + 2 }, (_, i) => `c${i}`).join(',')}\na,b\n`;
+    try {
+      parseImportDocument(columnBomb, { delimiter: 'comma', has_header: true });
+      throw new Error('expected limit error');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ImportLimitError);
+      expect(error).toMatchObject({ limit: 'columns', max: IMPORT_MAX_COLUMNS });
+    }
+  });
+
+  it('accepts exactly the row limit and a large single cell within the byte limit', () => {
+    const exactRows = [
+      'front,back',
+      ...Array.from({ length: IMPORT_MAX_ROWS }, (_, i) => `f${i},${i}`)
+    ].join('\n');
+    const doc = parseImportDocument(exactRows, { delimiter: 'comma', has_header: true });
+    expect(doc.rows).toHaveLength(IMPORT_MAX_ROWS);
+
+    const bigCell = 'x'.repeat(1_000_000);
+    const big = parseImportDocument(`front,back\n${bigCell},b\n`, {
+      delimiter: 'comma',
+      has_header: true
+    });
+    expect(big.rows).toHaveLength(1);
+    expect(big.rows[0].cells).toEqual([bigCell, 'b']);
+  });
+
+  it('handles an unterminated quote without hanging or crashing', () => {
+    const doc = parseImportDocument('front,back\n"unterminated,rest', {
+      delimiter: 'comma',
+      has_header: true
+    });
+    expect(doc.rows).toHaveLength(1);
+    expect(doc.rows[0].cells.join('')).toContain('unterminated');
+  });
+
+  it('neutralizes CSV formula cells including headers', () => {
+    const csv = serializeCsv([
+      ['=header', '+plus', '-minus', '@at', '\ttab', '\rcr', 'safe', "'quoted"]
+    ]);
+    const rows = parseCsvRows(csv, 'comma');
+    expect(rows).toEqual([
+      ["'=header", "'+plus", "'-minus", "'@at", "'\ttab", "'\rcr", 'safe', "'quoted"]
+    ]);
   });
 });
 

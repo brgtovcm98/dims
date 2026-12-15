@@ -42,6 +42,12 @@ export interface AddNoteInput {
   createdAt?: number;
   updatedAt?: number;
   deviceId?: string | null;
+  /** Import runner reuses already computed core/cardgen card data (F4). */
+  precomputed?: {
+    cards: ComputedCard[];
+    sortText: string;
+    checksum: number;
+  };
 }
 
 export interface NoteInputError {
@@ -296,25 +302,42 @@ async function prepareNote(
     return fail(`unknown note source "${String(input.source)}"`, { reason: 'unknown_source' });
   }
 
-  const cards = await computeCards(
-    { id, notetype, fields },
-    {
-      id: version.row.id,
-      typeId: version.row.typeId,
-      definition: version.definition
-    }
-  );
-  if (cards.length === 0) {
-    return fail('note produces no cards', {
-      reason: 'no_cards',
-      missingRequired: fieldCheck.missingRequired
-    });
-  }
+  let cards: ComputedCard[];
+  let sortText: string;
+  let noteChecksum: number;
 
-  const sortText = extractSortText(
-    { id, notetype, fields },
-    { id: version.row.id, typeId: version.row.typeId, definition: version.definition }
-  );
+  if (input.precomputed) {
+    cards = input.precomputed.cards;
+    if (cards.length === 0) {
+      return fail('note produces no cards', {
+        reason: 'no_cards',
+        missingRequired: fieldCheck.missingRequired
+      });
+    }
+    sortText = input.precomputed.sortText;
+    noteChecksum = input.precomputed.checksum;
+  } else {
+    cards = await computeCards(
+      { id, notetype, fields },
+      {
+        id: version.row.id,
+        typeId: version.row.typeId,
+        definition: version.definition
+      }
+    );
+    if (cards.length === 0) {
+      return fail('note produces no cards', {
+        reason: 'no_cards',
+        missingRequired: fieldCheck.missingRequired
+      });
+    }
+
+    sortText = extractSortText(
+      { id, notetype, fields },
+      { id: version.row.id, typeId: version.row.typeId, definition: version.definition }
+    );
+    noteChecksum = await checksum(sortText);
+  }
 
   return {
     ok: true,
@@ -330,7 +353,7 @@ async function prepareNote(
       source,
       sourceRef: input.sourceRef ?? null,
       sortText,
-      checksum: await checksum(sortText),
+      checksum: noteChecksum,
       cards,
       tags: normalizeTags(input.tags),
       createdAt: input.createdAt ?? ctx.now,

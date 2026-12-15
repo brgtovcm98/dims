@@ -136,6 +136,33 @@ describe('import API input validation (E 2절)', () => {
     expect(body.error.details).toHaveProperty('filename');
   });
 
+  it('rejects overlong or control-character filenames with 422 before touching the DB', async () => {
+    const longName = 'a'.repeat(256);
+    const longEvents = makeEvents(locals, {
+      uploadUrl: `http://localhost/api/v1/imports?filename=${longName}`
+    });
+    const longResponse = await postUpload(longEvents.upload);
+    expect(longResponse.status).toBe(422);
+    expect(await longResponse.json()).toMatchObject({
+      error: {
+        code: 'invalid_input',
+        details: { reason: 'invalid_filename', detail: 'too_long' }
+      }
+    });
+
+    const controlEvents = makeEvents(locals, {
+      uploadUrl: 'http://localhost/api/v1/imports?filename=bad%00name.csv'
+    });
+    const controlResponse = await postUpload(controlEvents.upload);
+    expect(controlResponse.status).toBe(422);
+    expect(await controlResponse.json()).toMatchObject({
+      error: {
+        code: 'invalid_input',
+        details: { reason: 'invalid_filename', detail: 'control_characters' }
+      }
+    });
+  });
+
   it('rejects malformed JSON and invalid ImportOptions on preview/run', async () => {
     const badJson = makeEvents(locals, { previewBody: '{', runBody: '{' });
     const previewResponse = await postPreview(badJson.preview);

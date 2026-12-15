@@ -25,7 +25,10 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     );
     return new Response(csv, {
       status: 200,
-      headers: { 'Content-Type': 'text/csv; charset=utf-8' }
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="import-errors-${params.id}.csv"`
+      }
     });
   } catch (error) {
     return toErrorResponse(error);

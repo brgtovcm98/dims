@@ -13,6 +13,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import {
+  ImportLimitError,
   analyzeImportRows,
   applyImportDuplicateRules,
   decodeUtf8,
@@ -27,16 +28,22 @@ import {
   type ValidatedImportRow
 } from '../../../core/import/index.js';
 import { uuidv7 } from '../../../core/ids/uuidv7.js';
-import type {
-  ColumnMap,
-  ImportOptions,
-  ImportPreviewResponse,
-  ImportPreviewRow,
-  ImportTotalsResponse
+import {
+  validateImportFilename,
+  type ColumnMap,
+  type ImportOptions,
+  type ImportPreviewResponse,
+  type ImportPreviewRow,
+  type ImportTotalsResponse
 } from '../../../shared/schema/import.js';
 import type { DelimiterOption } from '../../../core/import/delimiter.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
-import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, IMPORT_SAMPLE_ROWS } from '../../../shared/limits.js';
+import {
+  IMPORT_MAX_BYTES,
+  IMPORT_MAX_COLUMNS,
+  IMPORT_MAX_ROWS,
+  IMPORT_SAMPLE_ROWS
+} from '../../../shared/limits.js';
 import { deck, importJob, note, noteType, noteTypeVersion } from '../../db/schema.js';
 import type { ServiceContext } from '../context.js';
 import { DomainError } from '../errors.js';
@@ -199,14 +206,27 @@ function parseOptionsDocument(
   text: string,
   options: { delimiter: DelimiterOption; has_header: boolean }
 ): ParsedImportDocument {
-  const document = parseImportDocument(text, options);
-  if (document.rows.length > IMPORT_MAX_ROWS) {
-    throw payloadTooLarge('import file exceeds 50,000 rows', {
-      reason: 'rows',
-      max_rows: IMPORT_MAX_ROWS
-    });
+  try {
+    const document = parseImportDocument(text, options);
+    if (document.rows.length > IMPORT_MAX_ROWS) {
+      throw new ImportLimitError('rows', IMPORT_MAX_ROWS);
+    }
+    return document;
+  } catch (error) {
+    if (error instanceof ImportLimitError) {
+      if (error.limit === 'columns') {
+        throw payloadTooLarge(`import row exceeds ${IMPORT_MAX_COLUMNS} columns`, {
+          reason: 'columns',
+          max_columns: IMPORT_MAX_COLUMNS
+        });
+      }
+      throw payloadTooLarge(`import file exceeds ${IMPORT_MAX_ROWS} rows`, {
+        reason: 'rows',
+        max_rows: IMPORT_MAX_ROWS
+      });
+    }
+    throw error;
   }
-  return document;
 }
 
 function resolveNoteType(ctx: ImportContext, options: ImportOptions): NoteTypeDefinition {
@@ -328,10 +348,16 @@ function formatErrorReason(errors: ValidatedImportRow['errors']): string {
 }
 
 async function upload(ctx: ImportContext, input: UploadInput): Promise<ImportUploadResponse> {
-  const filename = (input.filename ?? '').trim();
-  if (filename.length === 0) {
-    throw new DomainError('invalid_input', 'filename is required', { reason: 'missing_filename' });
+  const filenameCheck = validateImportFilename(input.filename);
+  if (!filenameCheck.ok) {
+    throw new DomainError(
+      'invalid_input',
+      filenameCheck.message,
+      filenameCheck.details,
+      filenameCheck.status
+    );
   }
+  const filename = filenameCheck.filename;
   const delimiterOption: DelimiterOption = input.delimiter ?? 'auto';
   const hasHeader = input.has_header ?? true;
 
@@ -420,16 +446,30 @@ async function preview(
   id: string,
   options: ImportOptions
 ): Promise<ImportPreviewResponse> {
+  const existingJob = getJob(ctx, id);
+  if (existingJob.status === 'done') {
+    throw new DomainError('conflict', 'Import job is already done', {
+      reason: 'already_done'
+    });
+  }
   const { document, definition } = await prepareDocument(ctx, id, options);
   const base = await analyzeImportRows({ document, options, definition });
   const existing = existingActiveChecksums(ctx, options.notetype_id);
   const resolved = applyImportDuplicateRules(base.rows, existing, options.duplicate);
 
-  ctx.db
+  const updated = ctx.db
     .update(importJob)
     .set({ options: { ...options } })
-    .where(eq(importJob.id, id))
+    .where(and(eq(importJob.id, id), eq(importJob.status, 'previewed')))
     .run();
+  if (updated.changes === 0) {
+    const job = getJob(ctx, id);
+    if (job.status === 'done') {
+      throw new DomainError('conflict', 'Import job is already done', {
+        reason: 'already_done'
+      });
+    }
+  }
 
   return {
     id,
@@ -455,17 +495,19 @@ async function run(
   }
 
   const { document, definition } = await prepareDocument(ctx, id, options);
-  const base = await analyzeImportRows({ document, options, definition });
+  const base = await analyzeImportRows({
+    document,
+    options,
+    definition,
+    noteIdForRow: () => uuidv7(ctx.now)
+  });
 
-  const validRowIndices: number[] = [];
   const inputs: AddNoteInput[] = [];
 
-  base.rows.forEach((row, index) => {
-    if (row.action === 'error' || row.errors.length > 0) return;
-    const noteId = uuidv7(ctx.now);
-    validRowIndices.push(index);
+  base.rows.forEach((row) => {
+    if (row.action === 'error' || row.errors.length > 0 || !row.build) return;
     inputs.push({
-      id: noteId,
+      id: row.build.noteId,
       deckId: options.deck_id,
       notetype: options.notetype_id,
       versionId: options.version_id,
@@ -476,7 +518,12 @@ async function run(
       tags: row.tags,
       createdAt: ctx.now,
       updatedAt: ctx.now,
-      deviceId: ctx.deviceId ?? null
+      deviceId: ctx.deviceId ?? null,
+      precomputed: {
+        cards: row.build.cards,
+        sortText: row.build.sortText,
+        checksum: row.build.checksum
+      }
     });
   });
 
@@ -488,13 +535,7 @@ async function run(
     });
   }
 
-  const preparedByRow = new Map<number, PreparedNote>();
-  for (const item of prepared) {
-    const rowIndex = validRowIndices[item.index];
-    if (rowIndex !== undefined) {
-      preparedByRow.set(rowIndex, item);
-    }
-  }
+  const preparedById = new Map(prepared.map((item) => [item.id, item] as const));
 
   const result = ctx.db.transaction(
     (tx): ImportRunResponse => {
@@ -548,9 +589,9 @@ async function run(
 
       const resolved = applyImportDuplicateRules(base.rows, existing, options.duplicate);
       const selected: PreparedNote[] = [];
-      resolved.rows.forEach((row, index) => {
+      resolved.rows.forEach((row) => {
         if (row.action !== 'add') return;
-        const item = preparedByRow.get(index);
+        const item = row.build ? preparedById.get(row.build.noteId) : undefined;
         if (!item) {
           throw new Error(`prepared note missing for import row ${row.row_number}`);
         }
@@ -592,7 +633,6 @@ async function run(
     },
     { behavior: 'immediate' }
   );
-
   return result;
 }
 
@@ -617,7 +657,7 @@ async function errorCsv(ctx: ImportContext, id: string): Promise<string> {
   const options = job.options as unknown as ImportOptions;
   const bytes = await readJobBytes(ctx, id);
   const text = decodeStored(bytes);
-  const document = parseImportDocument(text, {
+  const document = parseOptionsDocument(text, {
     delimiter: options.delimiter,
     has_header: options.has_header
   });
