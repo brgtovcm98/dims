@@ -56,11 +56,11 @@ async function chooseFile(
 }
 
 async function waitForSettingsStep(page: Page): Promise<void> {
-  await expect(page.getByRole('heading', { name: '설정', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '가져오기 설정', exact: true })).toBeVisible({
     timeout: 15_000
   });
-  await expect(page.getByLabel('대상 노트 유형')).toBeEnabled({ timeout: 15_000 });
-  await expect(page.getByLabel('대상 덱')).toBeEnabled({ timeout: 15_000 });
+  await expect(page.getByLabel('노트 유형')).toBeEnabled({ timeout: 15_000 });
+  await expect(page.getByLabel('덱')).toBeEnabled({ timeout: 15_000 });
 }
 
 async function expectCurrentStep(page: Page, label: string): Promise<void> {
@@ -69,51 +69,50 @@ async function expectCurrentStep(page: Page, label: string): Promise<void> {
 
 async function requestPreview(page: Page): Promise<void> {
   await page.getByRole('button', { name: '미리보기', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '미리보기', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '노트 미리보기', exact: true })).toBeVisible({
     timeout: 15_000
   });
-  await expect(page.getByRole('heading', { name: /처음 \d+행 렌더링/ })).toBeVisible();
+  await expect(page.locator('.preview-table')).toBeVisible();
 }
 
 async function expectTotals(
   page: Page,
   expected: { add: string; cards: string; skipped: string; errors: string }
 ): Promise<void> {
-  const totals = page.locator('section.totals .total');
-  await expect(totals.filter({ hasText: '추가 노트' }).locator('strong')).toHaveText(expected.add);
-  await expect(totals.filter({ hasText: '생성 카드' }).locator('strong')).toHaveText(
-    expected.cards
-  );
-  await expect(totals.filter({ hasText: '건너뜀' }).locator('strong')).toHaveText(expected.skipped);
-  await expect(totals.filter({ hasText: '오류' }).locator('strong')).toHaveText(expected.errors);
+  const band = page.locator('section.totals[aria-label="예상 결과"]');
+  const cell = (label: string) => band.locator('.total').filter({ hasText: label });
+  await expect(cell('전체 행').locator('strong')).toHaveText(/^\d+행$/);
+  await expect(cell('추가 예정').locator('strong')).toHaveText(`${expected.add}개`);
+  await expect(cell('추가 예정').locator('.total-sub')).toHaveText(`카드 ${expected.cards}장`);
+  await expect(cell('중복 건너뜀').locator('strong')).toHaveText(`${expected.skipped}행`);
+  await expect(cell('오류').locator('strong')).toHaveText(`${expected.errors}행`);
 }
 
 async function runImport(page: Page): Promise<void> {
-  await page.getByRole('button', { name: '실행', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '임포트 결과', exact: true })).toBeVisible({
+  await page.getByRole('button', { name: '임포트 실행', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^노트 \d+개를 추가했습니다$/ })).toBeVisible({
     timeout: 15_000
   });
-  await expect(
-    page.getByRole('status').filter({ hasText: '임포트를 완료했습니다.' })
-  ).toBeVisible();
 }
 
 async function expectResult(
   page: Page,
   expected: { added: string; cards: string; skipped: string; errors: string }
 ): Promise<void> {
-  const row = (label: string) =>
-    page.locator('.result-row').filter({ hasText: label }).locator('dd');
-  await expect(row('추가한 노트')).toHaveText(expected.added);
-  await expect(row('생성한 카드')).toHaveText(expected.cards);
-  await expect(row('건너뜀')).toHaveText(expected.skipped);
-  await expect(row('오류')).toHaveText(expected.errors);
+  const band = page.locator('section.totals[aria-label="임포트 요약"]');
+  const cell = (label: string) => band.locator('.total').filter({ hasText: label });
+  const total = Number(expected.added) + Number(expected.skipped) + Number(expected.errors);
+  await expect(cell('전체 행').locator('strong')).toHaveText(`${total}행`);
+  await expect(cell('추가 완료').locator('strong')).toHaveText(`${expected.added}개`);
+  await expect(cell('추가 완료').locator('.total-sub')).toHaveText(`카드 ${expected.cards}장`);
+  await expect(cell('중복 건너뜀').locator('strong')).toHaveText(`${expected.skipped}행`);
+  await expect(cell('오류').locator('strong')).toHaveText(`${expected.errors}행`);
 }
 
 async function selectBasicTarget(page: Page, deckId: string): Promise<void> {
   await expect(page.getByLabel('구분자')).toHaveValue('comma');
-  await page.getByLabel('대상 노트 유형').selectOption('basic');
-  await page.getByLabel('대상 덱').selectOption(deckId);
+  await page.getByLabel('노트 유형').selectOption('basic');
+  await page.getByLabel('덱').selectOption(deckId);
 }
 
 test('P06 5: CSV/TSV import walks file, settings, preview, run and opens imported notes in P04', async ({
@@ -126,7 +125,7 @@ test('P06 5: CSV/TSV import walks file, settings, preview, run and opens importe
   const commonTag = `common-${token}`.toLowerCase();
   const page = await openWithSession(context, { path: '/import' });
 
-  await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '임포트', exact: true })).toBeVisible({
     timeout: 20_000
   });
   await expectCurrentStep(page, '파일');
@@ -136,9 +135,9 @@ test('P06 5: CSV/TSV import walks file, settings, preview, run and opens importe
   await expectCurrentStep(page, '설정');
   await expectNoHorizontalOverflow(page);
   await expect(page.getByText(payload.name)).toBeVisible();
-  await expect(page.getByText('2행 · 구분자 쉼표')).toBeVisible();
+  await expect(page.locator('.file-chip')).toContainText('2행 · UTF-8');
   await selectBasicTarget(page, deckId);
-  await expect(page.getByLabel('대상 버전')).toContainText('v1 (현재)');
+  await expect(page.getByText('현재 버전 v1')).toBeVisible();
   await page.getByLabel('공통 태그').fill(commonTag);
   await expect(page.getByLabel('열 1 매핑')).toHaveValue('field:front');
   await expect(page.getByLabel('열 2 매핑')).toHaveValue('field:back');
@@ -148,19 +147,20 @@ test('P06 5: CSV/TSV import walks file, settings, preview, run and opens importe
   await requestPreview(page);
   await expectCurrentStep(page, '미리보기');
   await expectNoHorizontalOverflow(page);
-  await expect(page.getByRole('heading', { name: '처음 2행 렌더링' })).toBeVisible();
+  await expect(page.getByText('중복 및 오류 행을 제외하고 노트 2개를 추가합니다.')).toBeVisible();
   await expect(page.locator('.preview-row')).toHaveCount(2, { timeout: 15_000 });
   await expect(page.locator('.preview-row').first()).toContainText(`${token}-りんご`);
   await expect(page.locator('.preview-row').first()).toContainText(commonTag);
   await expect(page.locator('.preview-row').first()).toContainText('fruit, food');
   await expect(page.locator('.preview-row').nth(1)).toContainText(`${token}-Question, one?`);
-  await expect(page.locator('.rendered-card .card-host')).toHaveCount(4);
+  await expect(page.locator('.preview-table .card-host')).toHaveCount(0);
   await expectTotals(page, { add: '2', cards: '2', skipped: '0', errors: '0' });
 
   await runImport(page);
   await expectCurrentStep(page, '결과');
   await expectNoHorizontalOverflow(page);
   await expectResult(page, { added: '2', cards: '2', skipped: '0', errors: '0' });
+  await expect(page.locator('.error-result-card')).toHaveCount(0);
 
   const pulls: string[] = [];
   page.on('request', (request) => {
@@ -205,7 +205,10 @@ test('P06 5: importing the same file twice skips all duplicates, then duplicate=
   await chooseFile(page, payload);
   await selectBasicTarget(page, deckId);
   await requestPreview(page);
-  await expect(page.locator('.preview-row .status-pill')).toHaveText(['건너뜀', '건너뜀']);
+  await expect(page.locator('.preview-row .status-pill')).toHaveText([
+    '중복 · 건너뜀',
+    '중복 · 건너뜀'
+  ]);
   await expectTotals(page, { add: '0', cards: '0', skipped: '2', errors: '0' });
   await runImport(page);
   await expectResult(page, { added: '0', cards: '0', skipped: '2', errors: '0' });
@@ -213,7 +216,7 @@ test('P06 5: importing the same file twice skips all duplicates, then duplicate=
   await page.goto('/import');
   await chooseFile(page, payload);
   await selectBasicTarget(page, deckId);
-  await page.getByRole('radio', { name: /새로 추가/ }).check();
+  await page.getByLabel('중복 처리').selectOption('add');
   await requestPreview(page);
   await expect(page.locator('.preview-row .status-pill')).toHaveText(['추가', '추가']);
   await expectTotals(page, { add: '2', cards: '2', skipped: '0', errors: '0' });
@@ -234,25 +237,32 @@ test('P06: preview lists error rows and the result downloads errors.csv with its
   await selectBasicTarget(page, deckId);
   await requestPreview(page);
   await expectNoHorizontalOverflow(page);
-  await expect(page.getByRole('heading', { name: '오류 행 (1)' })).toBeVisible();
-  const errorRow = page.locator('.error-rows li').first();
-  await expect(errorRow).toContainText('4행');
-  await expect(errorRow).toContainText('앞면: required');
+  await expect(page.locator('tr.preview-row.error-row')).toHaveCount(1);
+  const errorRow = page.locator('tr.preview-row.error-row').first();
+  await expect(errorRow).toContainText('4');
+  await expect(errorRow).toContainText('오류 · 앞면 누락');
+  await expect(errorRow).toContainText('비어 있음');
   await expectTotals(page, { add: '3', cards: '3', skipped: '3', errors: '1' });
   await expect(page.getByText('경고 2건')).toBeVisible();
-  await expect(page.locator('.preview-row')).toHaveCount(6);
+  await expect(page.locator('.preview-row')).toHaveCount(7);
   await expect(page.locator('.preview-row .status-pill')).toHaveText([
     '추가',
-    '건너뜀',
+    '중복 · 건너뜀',
+    '오류 · 앞면 누락',
     '추가',
-    '건너뜀',
+    '중복 · 건너뜀',
     '추가',
-    '건너뜀'
+    '중복 · 건너뜀'
   ]);
 
   await runImport(page);
   await expectResult(page, { added: '3', cards: '3', skipped: '3', errors: '1' });
-  const downloadLink = page.getByRole('link', { name: '오류 행 CSV 다운로드 (1건)' });
+  const errorCard = page.locator('.error-result-card');
+  await expect(errorCard).toBeVisible();
+  await expect(errorCard.getByRole('heading', { name: '오류 1행' })).toBeVisible();
+  await expect(errorCard).toContainText('파일 4행');
+  await expect(errorCard).toContainText('앞면에 값이 없습니다.');
+  const downloadLink = page.getByRole('link', { name: '오류 행 CSV 다운로드', exact: true });
   await expect(downloadLink).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
   await downloadLink.click();
@@ -361,7 +371,7 @@ test('P06: changing delimiter and header re-parses columns, samples and mapping 
   await page.getByLabel('열 1 매핑').selectOption('field:front');
   await page.getByLabel('열 2 매핑').selectOption('field:back');
   await requestPreview(page);
-  await expect(page.getByRole('heading', { name: '처음 2행 렌더링' })).toBeVisible();
+  await expect(page.locator('.preview-table')).toBeVisible();
   await expect(page.locator('.preview-row')).toHaveCount(2, { timeout: 15_000 });
   await expect(page.locator('.preview-row').first()).toContainText(`${token}-猫`);
   await expectTotals(page, { add: '2', cards: '2', skipped: '0', errors: '0' });
@@ -388,7 +398,6 @@ test('P06 preview renders only the first 20 rows while totals cover every row', 
   await chooseFile(page, payload);
   await selectBasicTarget(page, deckId);
   await requestPreview(page);
-  await expect(page.getByRole('heading', { name: '처음 20행 렌더링' })).toBeVisible();
   await expect(page.locator('.preview-row')).toHaveCount(20, { timeout: 15_000 });
   await expect(page.locator('.preview-row').last()).toContainText(`${token}-row-20`);
   await expect(page.getByText(`${token}-row-21`)).toHaveCount(0);
@@ -423,8 +432,8 @@ test('P06: missing required mapping and duplicate field mapping block preview/ru
   await page.getByLabel('열 2 매핑').selectOption('field:back');
   await expect(previewButton).toBeEnabled();
   await requestPreview(page);
-  await expect(page.getByRole('button', { name: '실행', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '설정으로 돌아가기', exact: true }).first().click();
+  await expect(page.getByRole('button', { name: '임포트 실행', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: '이전', exact: true }).click();
   await waitForSettingsStep(page);
   await page.getByLabel('열 2 매핑').selectOption('field:front');
   await expect(page.getByText('같은 필드를 두 번 연결할 수 없습니다: 앞면')).toBeVisible();
@@ -454,13 +463,13 @@ test('P06 H9 9: offline shows C7 on /import and keeps the current import step af
   await expect(
     page.getByRole('heading', { name: '인터넷에 연결되면 사용할 수 있습니다', exact: true })
   ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeHidden();
+  await expect(page.getByRole('heading', { name: '임포트', exact: true })).toBeHidden();
   await expectNoHorizontalOverflow(page);
 
   await goOnline(context, page);
-  await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '임포트', exact: true })).toBeVisible();
   await expectCurrentStep(page, '미리보기');
-  await expect(page.getByRole('heading', { name: '미리보기', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '노트 미리보기', exact: true })).toBeVisible();
   await expectTotals(page, { add: '2', cards: '2', skipped: '0', errors: '0' });
   await expect(page.locator('.preview-row').first()).toContainText(token);
   await runImport(page);
@@ -478,7 +487,7 @@ test('P06 entry paths: settings data tab and P04 more menu open /import', async 
   await expect(settingsImport).toBeVisible();
   await settingsImport.click();
   await expect(page).toHaveURL(/\/import$/);
-  await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '임포트', exact: true })).toBeVisible({
     timeout: 20_000
   });
   await expectNoHorizontalOverflow(page);
@@ -492,7 +501,7 @@ test('P06 entry paths: settings data tab and P04 more menu open /import', async 
   await expect(moreImport).toBeVisible();
   await moreImport.click();
   await expect(page).toHaveURL(/\/import$/);
-  await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '임포트', exact: true })).toBeVisible({
     timeout: 20_000
   });
 });
@@ -527,7 +536,7 @@ test('P06 entry path: P02 empty state shows the import link', async ({ context }
   await expectNoHorizontalOverflow(page);
   await importLink.click();
   await expect(page).toHaveURL(/\/import$/);
-  await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '임포트', exact: true })).toBeVisible({
     timeout: 20_000
   });
 });

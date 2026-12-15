@@ -321,6 +321,8 @@ describe('P07 settings screen (H P07)', () => {
       const getTabs = () => [...target.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
       const tabs = getTabs();
       expect(tabs.map((item) => item.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+      expect(tabs[0]?.classList.contains('active')).toBe(true);
+      expect(target.querySelector('.sub')).toBeNull();
       for (const item of tabs) {
         const id = item.getAttribute('aria-controls');
         expect(id).toBeTruthy();
@@ -467,10 +469,89 @@ describe('P07 settings screen (H P07)', () => {
       client_time: NOW
     });
     fireEvent.click(dialogButton('초기화'));
-    await waitFor(() => (currentDialog()?.textContent ?? '').includes('먼저 동기화하세요'));
-    expect(currentDialog()?.textContent).toContain('미전송 변경 1건');
+    await waitFor(() =>
+      (currentDialog()?.textContent ?? '').includes('미전송 변경 1건 · 미디어 0개')
+    );
+    expect(currentDialog()?.textContent).toContain('주의 · 미전송 데이터 있음');
+    expect(currentDialog()?.textContent).toContain('이 기기를 초기화할까요?');
+    expect(currentDialog()?.textContent).toContain('먼저 동기화');
+    expect(currentDialog()?.textContent).toContain('그래도 초기화');
     expect(currentDialog()).not.toBeNull();
     expect(await runtime.db.settings.count()).toBe(1);
+  });
+
+  it('shows the pending-changes D05 warning variant with actual counts and buttons', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ devices: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      )
+    );
+    const runtime = getRuntime();
+    await runtime.db.outbox.put({
+      device_seq: 1,
+      kind: 'upsert',
+      entity: 'note',
+      entity_id: 'note-pending',
+      payload: {},
+      client_time: NOW
+    });
+    await runtime.db.media_cache.put({
+      sha256: 'b'.repeat(64),
+      mime: 'image/png',
+      size: 12,
+      blob: new Blob(['x']),
+      uploaded: 0,
+      upload_error: null,
+      last_used_at: NOW
+    });
+    const target = mountScreen('devices');
+    await waitFor(() => (target.textContent ?? '').includes('등록된 기기가 없습니다.'));
+
+    fireEvent.click(getByRole(target, 'button', { name: '이 기기 초기화' }));
+    await waitFor(() => currentDialog() !== null);
+    const dialog = currentDialog()!;
+    expect(dialog.textContent).toContain('주의 · 미전송 데이터 있음');
+    expect(dialog.querySelector('h2')?.textContent).toBe('이 기기를 초기화할까요?');
+    expect(dialog.textContent).toContain(
+      '이 기기의 로컬 데이터와 로그인 정보가 삭제됩니다. 아직 서버로 전송되지 않은 변경 사항이 남아 있어 먼저 동기화하는 것을 권장합니다.'
+    );
+    expect(dialog.textContent).toContain(
+      '미전송 변경 1건 · 미디어 1개 (초기화 시 이 기기에서 삭제됨)'
+    );
+    expect(dialog.textContent).toContain(
+      '다른 기기 폐기 시에는 해당 기기의 이후 동기화가 즉시 거부됩니다.'
+    );
+    expect(dialogButton('먼저 동기화')).toBeTruthy();
+    expect(dialogButton('취소')).toBeTruthy();
+    expect(dialogButton('그래도 초기화')).toBeTruthy();
+    fireEvent.click(dialogButton('취소'));
+    await waitFor(() => currentDialog() === null);
+    expect(await runtime.db.settings.count()).toBe(1);
+  });
+
+  it('changes the theme through the segmented radio buttons', async () => {
+    const target = mountScreen('general');
+    await waitForGeneral(target);
+
+    const dark = getByRole(target, 'radio', { name: '어둡게' }) as HTMLInputElement;
+    fireEvent.click(dark);
+    const runtime = getRuntime();
+    let row = await runtime.db.settings.get('singleton');
+    for (let attempt = 0; attempt < 60 && row?.theme !== 'dark'; attempt += 1) {
+      await flush();
+      row = await runtime.db.settings.get('singleton');
+    }
+    expect(row?.theme).toBe('dark');
+    expect(app.theme).toBe('dark');
+    expect(dark.checked).toBe(true);
+    const ops = await runtime.db.outbox.toArray();
+    expect(ops.some((op) => op.entity === 'settings' && op.payload.theme === 'dark')).toBe(true);
+    await app.setTheme('system');
   });
 
   it('reloads the other-devices list after coming back online', async () => {
@@ -736,7 +817,8 @@ describe('P07 settings screen (H P07)', () => {
 
     fireEvent.click(getByRole(target, 'button', { name: '이 기기 초기화' }));
     await waitFor(() => currentDialog() !== null);
-    fireEvent.click(dialogButton('초기화'));
+    expect(currentDialog()?.textContent).toContain('미전송 변경 1건 · 미디어 0개');
+    fireEvent.click(dialogButton('그래도 초기화'));
     await waitFor(() =>
       (currentDialog()?.textContent ?? '').includes(
         '서버 동기화에 실패해 초기화하지 않음. 로컬 데이터는 그대로 유지됩니다.'
