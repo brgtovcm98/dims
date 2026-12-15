@@ -1,14 +1,16 @@
 <script lang="ts">
   let {
     label,
-    tone = 'neutral'
+    tone = 'neutral',
+    class: className = ''
   }: {
     label: string;
     tone?: 'neutral' | 'active' | 'learning' | 'review' | 'danger';
+    class?: string;
   } = $props();
 </script>
 
-<span class="pill {tone}">{label}</span>
+<span class="pill {tone} {className}">{label}</span>
 
 <style>
   .pill {

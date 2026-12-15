@@ -1,10 +1,26 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import Button from './Button.svelte';
+  import StatusPill from './StatusPill.svelte';
   import { app } from '../state/app.svelte.js';
   import { recheckOnline } from '../online.js';
+  import { formatSyncAge, offlineStripLabel } from '../states.js';
 
   const offlineBody =
     '이 화면은 서버와 통신해야 합니다. 오프라인에서도 홈, 학습, 노트 편집은 평소처럼 이용할 수 있습니다.';
+
+  let now = $state(Date.now());
+  const syncAge = $derived(formatSyncAge(app.status.lastSyncedAt, now));
+  const stripLabel = $derived(offlineStripLabel(app.status.pending));
+
+  onMount(() => {
+    now = Date.now();
+    const timer = window.setInterval(() => {
+      now = Date.now();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  });
 
   function recheck(): void {
     recheckOnline({
@@ -15,79 +31,166 @@
   }
 </script>
 
-<div class="online-required dims-page" role="status" aria-live="polite">
-  <div class="box">
-    <span class="chip">오프라인 · 온라인 전용</span>
-    <h1>인터넷에 연결되면 사용할 수 있습니다</h1>
-    <p class="muted">{offlineBody}</p>
-    <div class="actions">
-      <a class="home-link" href={resolve('/(local)')}>홈으로</a>
-      <button type="button" class="recheck" onclick={recheck}>연결 다시 확인</button>
+<div class="online-required" role="status" aria-live="polite">
+  <div class="offline-strip">
+    <span class="strip-left">
+      <span class="dot" aria-hidden="true"></span>
+      <span>{stripLabel}</span>
+    </span>
+    {#if syncAge}
+      <span class="strip-age">{syncAge}</span>
+    {/if}
+  </div>
+
+  <div class="center">
+    <div class="box">
+      <StatusPill class="chip" label="오프라인 · 온라인 전용" tone="learning" />
+      <h1>인터넷에 연결되면 사용할 수 있습니다</h1>
+      <p class="body muted">{offlineBody}</p>
+      <div class="actions">
+        <a class="home-link" href={resolve('/(local)')}>홈으로</a>
+        <Button variant="secondary" onclick={recheck}>연결 다시 확인</Button>
+      </div>
+      <hr class="divider" />
+      <p class="help">오프라인 가능 화면: 홈, 학습, 노트 목록·편집, 설정(일반·학습)</p>
     </div>
   </div>
 </div>
 
 <style>
   .online-required {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .offline-strip {
+    display: none;
+  }
+
+  .center {
+    flex: 1;
     display: grid;
     place-items: center;
-    min-height: 60dvh;
+    padding: var(--dims-space-2);
   }
 
   .box {
-    width: min(440px, 100%);
+    width: min(480px, 100%);
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--dims-space-2);
-    padding: var(--dims-space-4) var(--dims-space-2);
-    text-align: center;
+    padding: var(--dims-space-4);
     background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius-lg);
   }
 
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 0 8px;
-    border-radius: 999px;
-    background: var(--dims-soft);
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
+  .body {
+    font-size: var(--dims-text-sm);
+    line-height: 1.5;
   }
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--dims-space-1);
   }
 
-  .home-link,
-  .recheck {
+  .home-link {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: var(--dims-button-h);
     padding: 0 var(--dims-space-2);
     border-radius: var(--dims-radius);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-  }
-
-  .home-link {
     background: var(--dims-ink);
     color: var(--dims-on-primary);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    white-space: nowrap;
   }
 
-  .recheck {
-    border: 1px solid var(--dims-border);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
+  .divider {
+    width: 100%;
+    margin: var(--dims-space-1) 0 0;
+    border: 0;
+    border-top: 1px solid var(--dims-line);
   }
 
-  .recheck:hover {
-    background: var(--dims-soft);
+  .help {
+    margin: 0;
+    font-size: var(--dims-text-xs);
+    color: var(--dims-ink-muted);
+  }
+
+  @media (max-width: 767px) {
+    .online-required {
+      padding: var(--dims-space-2);
+      padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    }
+
+    .offline-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--dims-space-1);
+      min-height: 35px;
+      padding: var(--dims-space-1) 12px;
+      border: 1px solid color-mix(in srgb, var(--dims-learning) 30%, var(--dims-border));
+      border-radius: var(--dims-radius);
+      background: var(--dims-surface-warning);
+      color: var(--dims-learning);
+      font-size: var(--dims-text-xs);
+      font-weight: 600;
+    }
+
+    .strip-left {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--dims-space-1);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .strip-age {
+      font-weight: 500;
+    }
+
+    .center {
+      padding: var(--dims-space-2) 0;
+    }
+
+    .box {
+      padding: var(--dims-space-3);
+    }
+
+    .actions {
+      width: 100%;
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .home-link {
+      width: 100%;
+      min-height: var(--dims-field-h);
+    }
+
+    .actions :global(.btn) {
+      width: 100%;
+      height: var(--dims-field-h);
+      min-height: var(--dims-field-h);
+    }
+
+    .divider,
+    .help {
+      display: none;
+    }
   }
 </style>
