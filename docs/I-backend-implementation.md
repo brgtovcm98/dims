@@ -37,8 +37,10 @@ src/
       service/               auth, sync, notes, notetypes, decks, study, media, import, devices, tokens, audit, ops, export, search, review
       mcp/                   tools/*.ts(도구 1개당 파일), handler.ts
       auth/                  password.ts, session.ts, bearer.ts, lockout.ts
-      jobs/                  backup.ts, purge.ts, scheduler.ts(앱 안 타이머)
+      jobs/                  backup.ts, purge.ts, scheduler.ts(앱 안 타이머), ops-state.ts(작업 상태·용량 캐시)
       http/                  respond.ts(오류 형식), log.ts(JSON 로그)
+  scripts/
+    restore-backup.mjs       앱 밖 복원 스크립트(G 3절, 8절)
   routes/
     login/+page.svelte      P01 (클라이언트 페이지, POST /api/v1/auth/login 호출)
     (online)/+layout.server.ts, import/+page.server.ts
@@ -77,12 +79,10 @@ src/
 | `/api/v1/mcp-tokens` | GET, POST | `tokens.list()`, `tokens.issue(ctx, { name, scopes, expiresAt? })` | 세션 |
 | `/api/v1/mcp-tokens/[id]/revoke` | POST | `tokens.revoke(ctx, id)` | 세션 |
 | `/api/v1/audit` | GET | `audit.list(ctx, query)` | 세션 |
-| `/api/v1/ops/status` (M6 구현 예정) | GET | `ops.status()` | 세션 |
-| `/api/v1/export` (M6 구현 예정) | GET | `exporter.stream()` | 세션 |
+| `/api/v1/ops/status` | GET | `ops.status()` | 세션 |
+| `/api/v1/export` | GET | `exporter.stream()` | 세션 |
 | `/mcp` | GET, POST | `mcp/tools/*` → 각 서비스 | Bearer |
 | `/healthz` | GET | `ops.health()` | 없음 |
-
-- `/api/v1/ops/status`와 `/api/v1/export`는 M6(운영·백업) 구현 예정이며 현재 코드·`service/ops`·`service/export`가 없다. H P07의 데이터·백업 섹션도 M6 전까지 자리표시다.
 
 ### `hooks.server.ts`의 `handle`
 1. 요청 시작 시각을 잰다(로그용).
@@ -125,6 +125,7 @@ CSP는 SvelteKit `csp` 설정(`mode: 'hash'`)으로 페이지 응답에 넣고(G
 ### 하루 경계 (`core/time/day.ts`)
 - `dayStart(now, timezone, dayStartHour)`: 그 시각이 속한 "오늘"의 시작 UTC ms. `Intl.DateTimeFormat(…, { timeZone })`로 현지 날짜를 구한 뒤 `dayStartHour` 이전이면 전날로 본다.
 - `nextDayStart(...)`: 매장 해제 시각(C 5절)과 한도 계산의 끝.
+- `nextLocalTime(now, timezone, hour, minute)`: `now`보다 나중인 현지 시각 `hour:minute`의 다음 UTC ms. 일간 백업 예약 계산(`jobs/scheduler.ts`)에 쓴다.
 - 일광 절약 시간이 있는 시간대에서는 하루 길이가 23·25시간일 수 있으므로 "+24시간"으로 계산하지 않고 현지 날짜를 하루 올린 뒤 UTC로 바꾼다.
 
 ### 스케줄러 (`core/scheduler`)
@@ -304,8 +305,8 @@ kind별 처리기:
 - `tokens.list(ctx)`: `token_hash`를 빼고 `{ id, name, scopes, created_at, expires_at, last_used_at, revoked_at }` 최신순. `tokens.revoke(ctx, id)`: 이미 폐기됐으면 기존 `revoked_at`을 유지하고 감사는 처음 폐기 때만 남긴다. 없으면 `not_found`.
 - `audit.record(tx, ctx, action, targetIds, summary)`: 같은 트랜잭션에서 기록. 기록 대상·동작 이름은 E 5절 목록만. `audit.list(ctx, query)`: `actor`, `action`, `token_id`, `from`, `to` 필터와 `(created_at DESC, id DESC)` 복합 커서(`<created_at>:<id>`), `limit` 1~100(기본 50). 응답은 `{ items, next_cursor }`.
 - `auth/bearer.ts`: `sha256(token)`으로 `api_token`을 찾아 폐기·만료를 거절하고, 성공 시 `last_used_at`을 60초 간격으로만 갱신한다. 반환한 `AuthInfo`의 `clientId`는 토큰 id, `scopes`는 저장 범위다. `/mcp` 경로만 이 검증을 쓰고 다른 API는 세션 쿠키만 본다.
-- `ops.status()` (M6 구현 예정): 마지막 백업 시각·크기, DB·미디어·백업 디렉터리 크기. 디렉터리 크기는 요청마다 세지 않고 백업 작업이 끝날 때 계산해 메모리에 둔다.
-- `exporter.stream()` (M6 구현 예정): 읽기 트랜잭션 하나에서 표별 행을 JSON으로 흘려 보낸다. 세션·토큰 표는 넣지 않는다.
+- `ops.status({ dataDir })`: E 문서 2절 응답을 만든다. 마지막 일간 백업은 `readLastBackupInfo(dataDir)`(`service/sync/last-backup.ts`)가 `srs-YYYYMMDD.db` 중 mtime 최신 파일 하나의 mtime·size를 돌려주고 `pre-migrate-*.db`는 무시한다. `jobs/ops-state.ts`의 프로세스 메모리 상태(마지막 백업·정리 시도·실패 시각)와 용량 캐시를 합친다. `computeDiskUsage(dataDir)`는 `srs.db`·`srs.db-wal`·`srs.db-shm`, `/data/media` 파일, `/data/backups` 파일(마이그레이션 전 백업 포함) 크기 합계를 센다. 백업 작업이 끝날 때 계산해 `dataDir`별 캐시에 넣고, 캐시가 없으면 첫 `ops.status` 조회에서 한 번 계산해 넣는다(요청마다 다시 세지 않음). 응답에는 경로·파일 이름·카드 내용·토큰을 넣지 않는다.
+- `exporter.stream({ db, now })`: E 문서 2절 `dims-export` `format_version: 1`을 `ReadableStream`으로 돌려준다. DB 파일이면 별도 읽기 전용 연결을 열어 `BEGIN` 읽기 트랜잭션 하나를 유지하고 표를 정해진 순서(`settings`, `deck`, `note_type`, `note_type_version`, `note`, `card`, `note_tag`, `review_log`, `review_undo`, `media`)로 각각 `iterate()`하며 약 64KB 청크로 `TextEncoder` 출력을 enqueue한다. 표 사이·행 사이 쉼표는 스트림 상태로 관리하고, 소비자가 취소하면 트랜잭션을 롤백하고 연결을 닫는다. 각 표는 명시한 열만 `snake_case` 객체로 매핑하며 JSON 열은 파싱해 값으로 넣는다. `session`·`api_token`·`device`·`schema_rejection`·`import_job`·`audit_log`·`server_sync_state`·`note_fts`는 쿼리하지 않는다. 라우트는 `Content-Type: application/json; charset=utf-8`, `Content-Disposition: attachment; filename="dims-export.json"`, `Cache-Control: no-store`만 붙인다.
 
 ## 6. MCP
 
@@ -334,9 +335,12 @@ kind별 처리기:
 | 톰스톤 정리 | 백업 성공 직후만 | 30일 지난 소프트 삭제 행을 표별로 영구 삭제하고, 지운 행의 최대 `server_seq`로 `purged_through_seq` 갱신(한 트랜잭션). 삭제된 노트의 `note_fts` 행도 함께 지움. 30일 지난 임포트 원본 파일 삭제. 미디어 파일은 지우지 않음 |
 | 세션 정리 | 하루 1회 | 만료된 `session` 행 삭제(동기화 대상이 아니므로 톰스톤 불필요) |
 
-- 백업이 실패하면 정리하지 않고, 실패를 로그와 `ops.status()`에 남긴다.
-- 다음 실행 시각이 프로세스 재시작으로 지나갔으면, 시작 시 마지막 백업이 24시간보다 오래됐을 때 한 번 바로 실행한다.
-- 복원은 앱 밖 작업이다(G 3절): 앱 중지 상태에서 복원 스크립트가 백업 파일을 `/data/srs.db`로 복사하고 `server_sync_state.epoch`를 새 무작위 값으로 바꾼다. 스크립트 파일과 실행 방법은 M6에서 만들 때 G 문서에 적는다. 그 전에는 명령을 적지 않는다(AGENTS.md).
+- `jobs/backup.ts`의 `runBackupJob({ db, dataDir, now })`: `settings.timezone`·`day_start_hour`로 `dayKey(now, timezone, dayStartHour)`를 구해 대상 `backups/srs-YYYYMMDD.db`를 정한다. 이미 있으면 `skipped`로 끝내고 백업·보관 정리·톰스톤 정리를 다시 하지 않는다. 없으면 `backups/` 임시 파일에 `db.backup(temp)`(better-sqlite3) 후 rename하고, G 3절 보관 규칙(최신 일간 14 + 최근 12개 완료 월의 마지막 일간)으로 오래된 `srs-YYYYMMDD.db`만 지운 뒤 용량을 캐시에 넣고 `runPurgeJob`을 호출한다. `pre-migrate-*.db`는 절대 지우지 않는다. 날짜·시각 계산은 `core/time`의 `dayKey`·`nextLocalTime`에 `now`를 넘겨 쓰며 작업 함수는 시계를 직접 읽지 않는다.
+- `jobs/purge.ts`의 `runPurgeJob({ db, dataDir, now })`: `cutoff = now - 30 * 24 * 60 * 60 * 1000`. 한 트랜잭션에서 `deleted_at IS NOT NULL AND deleted_at <= cutoff`인 `note_tag` → `card` → `note` → `deck` 순으로 영구 삭제한다(외래 키 위반 방지). 삭제 전 대상 행의 `server_seq` 최댓값과 지울 `note` id를 모아 두고, `note_fts`에서 그 `note_id` 행을 지운 뒤 `server_sync_state.purged_through_seq = max(기존 값, 삭제한 행의 최대 server_seq)`를 갱신한다(지울 행이 없으면 그대로). `review_log`·`review_undo`·`audit_log`·`media`·`session`·`api_token`·`device` 행은 지우지 않는다. 트랜잭션 밖에서 `import_job.created_at <= cutoff`인 작업의 `imports/<job id>.csv` 원본 파일만 지운다(`import_job` 행은 남김). 미디어 파일은 지우지 않는다.
+- `jobs/ops-state.ts`: `dataDir`별로 마지막 백업 시도·성공·실패 시각, 마지막 정리 성공·실패 시각, 용량 캐시를 모듈 메모리에 둔다. 백업/정리 성공은 실패 시각을 `null`로 지우고 실패는 현재 시각을 기록한다. 테스트용 초기화 함수를 둔다.
+- `jobs/scheduler.ts`: `init`에서 `startJobSchedulerOnce(opened, DATA_DIR)`로 한 번만 등록한다. `createJobScheduler({ db, dataDir, clock?, setTimeout?, clearTimeout?, logError? })`가 타이머 본체이며 테스트는 가짜 타이머를 주입한다. 예약 시각은 현재 설정을 읽어 `nextLocalTime(now, timezone, dayStartHour, 30)`으로 계산한다. 시작 시 `readLastBackupAt`이 `null`이 아니고 `now - lastBackupAt > 24h`이면 바로 한 번 실행하고(없으면 다음 예약까지 기다림), 실행 뒤 다시 다음 예약을 건다. 매 타이머 실행은 만료된 `session` 행(`expires_at <= now`)도 정리한다. `runBackupJob`이 던진 오류는 잡아 `logError`로 `{ t, level: "error", job: "backup", code: "backup_failed", stack }`만 로그(오류 메시지·카드 내용·토큰 없음)하고 상태를 기록한 뒤 다음 예약을 계속 건다. 앱을 종료하지 않는다. 실패하면 정리하지 않는다.
+- 앱 시작 시 `initializeDatabase`가 `DATA_DIR/app.lock`에 `{ "pid": <process.pid>, "started_at": <now> }`를 원자적으로 쓰고 `process` exit에서 지운다. 이 파일은 복원 스크립트가 앱 실행 중 여부를 확인하는 데만 쓴다(단일 프로세스 전제).
+- 복원은 앱 밖 작업이다(G 3절): `scripts/restore-backup.mjs <백업 파일>`은 `DATA_DIR`(기본 `/data`)의 `app.lock`을 확인해 살아 있는 PID면 거부하고, 백업을 읽기 전용으로 열어 `PRAGMA quick_check`가 `ok`인지, `__drizzle_migrations`·`server_sync_state`·`settings` 표가 있는지, `__drizzle_migrations`의 최대 `created_at`이 `drizzle/meta/_journal.json`의 알려진 `when` 중 하나이면서 최신 값 이하인지 확인한다. 통과하면 대상 디렉터리에 임시 사본을 만들어 `server_sync_state`(`id='singleton'`)의 `epoch`를 다른 새 UUID로 바꾸고, 기존 `srs.db`가 있으면 `srs.db.bak`으로, `-wal`·`-shm`가 있으면 `srs.db.bak-wal`·`srs.db.bak-shm`으로 옮긴 뒤 임시 사본을 `srs.db`로 rename한다. 중간 실패 시 기존 파일을 건드리지 않거나 남은 임시 파일을 지우고 0 아닌 종료 코드로 끝난다. 앱 시작 시 자동 복원은 하지 않는다.
 
 ## 9. 로그·관찰
 

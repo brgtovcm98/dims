@@ -21,12 +21,12 @@
 | `POST /api/v1/review/notes/:id/approve`, `POST /api/v1/review/notes/:id/reject`, `POST /api/v1/review/notes/:id/confirm-delete`, `POST /api/v1/review/notes/:id/cancel-delete` | AI 검토: 초안 승인·거부, 삭제 확정·취소 (H 문서 P04 AI 검토 탭, 형식은 이 문서 2절) | 세션 쿠키 |
 | `GET/POST /api/v1/mcp-tokens`, `POST /api/v1/mcp-tokens/:id/revoke` | MCP 토큰 목록 조회·발급·폐기 (H 문서 P07 토큰 섹션, 온라인 시 호출) | 세션 쿠키 |
 | `GET /api/v1/audit` | 감사 로그(`audit_log`) 조회 (H 문서 P07 토큰 섹션, 온라인 시 호출) | 세션 쿠키 |
-| `GET /api/v1/ops/status` (M6 구현 예정) | 마지막 백업 시각·크기 및 DB·미디어·백업 디스크 용량 조회 (H 문서 P07 백업 섹션, 온라인 시 호출) | 세션 쿠키 |
-| `GET /api/v1/export` (M6 구현 예정) | 전체 JSON 내보내기 (백업 겸 이전용) | 세션 쿠키 |
+| `GET /api/v1/ops/status` | 마지막 백업 시각·크기 및 DB·미디어·백업 디스크 용량 조회 (H 문서 P07 백업 섹션, 온라인 시 호출, 형식은 이 문서 2절) | 세션 쿠키 |
+| `GET /api/v1/export` | 전체 JSON 내보내기 스트리밍 (백업 겸 이전용, 형식은 이 문서 2절) | 세션 쿠키 |
 | `/mcp` | Claude 등 MCP 클라이언트 | Bearer 토큰 (OAuth 2.1은 후순위) |
 | `/healthz` | Docker 헬스체크 | 없음 (DB 연결 여부만 반환) |
 
-- `ops/status`와 `export`는 M6(운영·백업) 구현 예정이며 현재 코드에는 라우트·서비스가 없다. `H` P07의 데이터·백업 섹션도 M6 전까지 자리표시다.
+- `ops/status`와 `export`는 세션 쿠키 전용이며 기기 폐기 상태면 다른 웹 API와 같이 `403 forbidden`, 세션 없으면 `401 unauthorized`다. 응답에 파일 경로·비밀값을 넣지 않는다.
 
 ## 2. HTTP 엔드포인트 공통 규칙
 
@@ -77,6 +77,51 @@
 | `POST /api/v1/mcp-tokens` + `{ name: string, scopes: ("read"\|"write")[], expires_at?: number \| null }` | 이름은 앞뒤 공백을 제거해 1~100자, `scopes`는 1개 이상의 중복 없는 허용 범위, `expires_at`은 있으면 현재 시각보다 미래의 UTC 밀리초. `201 { token, id, name, scopes, created_at, expires_at, last_used_at, revoked_at }`로 원문 `token`을 이 응답에서만 보여 준다. 실패는 `400 invalid_input` |
 | `POST /api/v1/mcp-tokens/:id/revoke` | 폐기 즉시 무효. `200 { id, revoked_at }`, 이미 폐기됐으면 저장된 `revoked_at`을 그대로 돌려주고 감사를 다시 남기지 않는다. 없으면 `404 not_found` |
 | `GET /api/v1/audit?limit=<1..100>&cursor=<문자열>&actor=<ui\|mcp\|sync>&action=<문자열>&token_id=<문자열>&from=<ms>&to=<ms>` | `200 { items: AuditItem[], next_cursor: string \| null }`. 최신순(`created_at` 내림차순 같은 시각은 `id` 내림차순). `limit` 기본 50, 최대 100. `cursor`는 앞 응답의 `next_cursor`를 그대로 넘긴다. `from`·`to`는 `created_at` 포함 범위다. `AuditItem = { id, created_at, actor, token_id, action, target_ids, summary }` |
+
+### 운영 상태·내보내기 API (M6)
+세션 쿠키 전용, 요청 본문·쿼리 없음. 오류 형식은 2절 공통 규칙.
+
+`GET /api/v1/ops/status` → `200`:
+```json
+{
+  "last_backup_at": null,
+  "last_backup_size_bytes": null,
+  "last_backup_attempt_at": null,
+  "last_backup_error_at": null,
+  "last_purge_at": null,
+  "last_purge_error_at": null,
+  "usage_bytes": { "db": 0, "media": 0, "backups": 0 }
+}
+```
+- `last_backup_at`·`last_backup_size_bytes`: 일간 백업 `srs-YYYYMMDD.db` 중 mtime이 가장 늦은 파일의 mtime(UTC ms)과 바이트 크기. 없으면 둘 다 `null`. `pre-migrate-*.db`는 제외.
+- `last_backup_attempt_at`: 이 프로세스에서 백업 작업을 마지막으로 실행한 시각. 같은 날짜 파일이 있어 건너뛴 실행도 포함한다. `last_backup_error_at`: 마지막 백업 작업이 실패한 시각, 성공하면 `null`. `last_purge_at`: 마지막 정리 작업이 성공한 시각, `last_purge_error_at`: 마지막 정리 작업이 실패한 시각(성공하면 `null`). 프로세스를 재시작하면 이 네 값은 `null`로 시작한다.
+- `usage_bytes`: `db`는 `srs.db`·`srs.db-wal`·`srs.db-shm`, `media`는 `/data/media` 아래 파일, `backups`는 `/data/backups` 아래 파일(마이그레이션 전 백업 포함)의 크기 합계(바이트). 파일 경로·이름은 응답에 넣지 않는다.
+
+`GET /api/v1/export` → `200`, `Content-Type: application/json; charset=utf-8`, `Content-Disposition: attachment; filename="dims-export.json"`, `Cache-Control: no-store`. 응답 본문은 메모리에 전부 올리지 않고 표별 행을 청크로 흘려 보내는 UTF-8 JSON이다.
+```json
+{
+  "format": "dims-export",
+  "format_version": 1,
+  "exported_at": 0,
+  "data": {
+    "settings": [],
+    "deck": [],
+    "note_type": [],
+    "note_type_version": [],
+    "note": [],
+    "card": [],
+    "note_tag": [],
+    "review_log": [],
+    "review_undo": [],
+    "media": []
+  }
+}
+```
+- `format`은 `"dims-export"`, `format_version`은 현재 `1`, `exported_at`은 UTC ms다. 호환되지 않는 형식 변경 시 `format_version`을 올린다.
+- 각 표 배열의 행은 B 문서 3절의 열 이름을 `snake_case`로 그대로 쓴다(동기화 와이어와 같은 이름). JSON 열(`definition`, `fields`, `weights`, `buried_card_ids`)은 문자열이 아니라 JSON 값으로 넣는다. 소프트 삭제 행도 `deleted_at`과 함께 포함한다.
+- 포함 표: `settings`, `deck`, `note_type`, `note_type_version`, `note`, `card`, `note_tag`, `review_log`, `review_undo`, `media`(메타데이터 행만, 파일 바이트는 제외). 이 내보내기만으로 노트·카드·덱·태그·노트 유형·복습 기록·설정을 읽을 수 있으며 미디어 파일은 `/data/media`를 따로 복사한다.
+- 제외: 비밀번호 해시(환경 변수), `session`, `api_token`(토큰 해시 포함), `device`(기기 인증 정보), `schema_rejection`, `import_job`, `audit_log`, 서버 전용 `server_sync_state`·`note_fts`. 토큰·세션 해시와 기기 정보는 어떤 행에도 포함되지 않는다.
+- 행 순서는 표별 저장 순서로 고정하지 않는다. 하나의 읽기 트랜잭션 스냅샷에서 읽는다.
 
 ### 검색 (텍스트 + 구조화 필터)
 커스텀 검색 문법 파서(`deck:`, `prop:` 등)는 두지 않고, **자유 텍스트(`query`) + 구조화 필터** 조합으로 단순화한다.
