@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
 
@@ -12,6 +12,7 @@
   import StudyCompletion from './StudyCompletion.svelte';
   import StudyHelpDialog from './StudyHelpDialog.svelte';
   import TypedAnswerBox from './TypedAnswerBox.svelte';
+  import NoteEditor from '../notes/NoteEditor.svelte';
   import { studyState, type StudyTarget } from '../state/study.svelte.js';
   import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
@@ -23,10 +24,13 @@
   let { target }: { target: StudyTarget } = $props();
 
   let helpOpen = $state(false);
+  let editOpen = $state(false);
+  let sheet = $state(false);
   let inputUnlocked = $state(false);
   let typedRuns = $state<TypeDiffRun[]>([]);
   let moreElement = $state<HTMLDetailsElement>();
   let lastKey = '';
+  let lastEditRequest = 0;
 
   const targetKey = $derived(
     target.type === 'deck' ? `deck:${target.deckId}` : `group:${target.name}`
@@ -45,9 +49,40 @@
     typedRuns = [];
   });
 
+  onMount(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(max-width: 767px)');
+    const update = () => (sheet = media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  });
+
   onDestroy(() => studyState.stop());
 
+  $effect(() => {
+    const request = studyState.editRequest;
+    if (request === lastEditRequest) return;
+    lastEditRequest = request;
+    openEdit();
+  });
+
+  function openEdit(): void {
+    if (!studyState.current) return;
+    if (moreElement) moreElement.open = false;
+    editOpen = true;
+  }
+
+  async function closeEdit(): Promise<void> {
+    editOpen = false;
+    await studyState.refreshCurrent();
+    if (studyState.revealed && studyState.current?.note.notetype === 'type') {
+      typedRuns = typedDiffRuns(studyState.typed, studyState.current.note.fields.answer ?? '');
+    }
+  }
+
   function reveal(): void {
+    if (editOpen) return;
     studyState.reveal();
     inputUnlocked = false;
     window.setTimeout(() => (inputUnlocked = true), 300);
@@ -57,6 +92,7 @@
   }
 
   async function rate(rating: Rating): Promise<void> {
+    if (editOpen) return;
     await studyState.rate(rating);
     typedRuns = [];
   }
@@ -71,6 +107,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    if (editOpen) return;
     if (!studyState.current && !studyState.finished) return;
     const element = event.target as HTMLElement | null;
     if (element?.closest('button, a, summary, select, textarea')) return;
@@ -82,7 +119,7 @@
       revealed: studyState.revealed,
       inputFocused,
       msSinceReveal: studyState.msSinceReveal(),
-      dialogOpen: helpOpen
+      dialogOpen: helpOpen || editOpen
     });
     if (!action) return;
     event.preventDefault();
@@ -107,7 +144,7 @@
         void studyState.undo();
         break;
       case 'edit':
-        if (studyState.current) window.location.href = studyState.current.editHref;
+        openEdit();
         break;
       case 'bury-card':
         void studyState.buryCard();
@@ -175,7 +212,12 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="study-shell" data-intervals={intervalLabel}>
+<div
+  class="study-shell"
+  data-intervals={intervalLabel}
+  aria-hidden={editOpen ? 'true' : undefined}
+  inert={editOpen}
+>
   <header class="study-header">
     <div class="header-left">
       <button
@@ -203,16 +245,15 @@
     <div class="header-actions">
       <div class="sync-status"><StatusBar compact /></div>
       {#if studyState.current}
-        <!-- eslint-disable svelte/no-navigation-without-resolve -- dynamic note id -->
-        <a
+        <button
+          type="button"
           class="edit-button"
-          href={studyState.current.editHref}
           aria-label="편집"
-          title="노트 편집"
+          title="노트 편집 (E)"
+          onclick={openEdit}
         >
           <Icon name="pencil" size={18} /><span class="edit-label">편집</span>
-        </a>
-        <!-- eslint-enable svelte/no-navigation-without-resolve -->
+        </button>
       {/if}
       <details class="more" bind:this={moreElement}>
         <summary aria-label="더보기"><Icon name="more" size={20} /></summary>
@@ -438,6 +479,17 @@
 </div>
 
 <StudyHelpDialog open={helpOpen} onclose={() => (helpOpen = false)} />
+
+{#if editOpen && studyState.current}
+  {#key studyState.current.note.id}
+    <NoteEditor
+      noteId={studyState.current.note.id}
+      mode="study"
+      {sheet}
+      onClose={() => void closeEdit()}
+    />
+  {/key}
+{/if}
 
 <style>
   .study-shell {

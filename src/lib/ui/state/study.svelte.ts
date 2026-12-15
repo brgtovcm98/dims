@@ -41,7 +41,6 @@ export interface StudyCardView {
   mode: RenderMode;
   css: string;
   intervals: RatingInterval[];
-  editHref: string;
 }
 
 export interface RemainingCounts {
@@ -69,6 +68,7 @@ class StudyState {
   limitMessage = $state('');
   futureDueAt = $state<number | null>(null);
   futureCount = $state(0);
+  editRequest = $state(0);
 
   private revealedAt = 0;
   private reviewStack: string[] = [];
@@ -178,7 +178,13 @@ class StudyState {
 
   private async loadCard(
     cardId: string,
-    settings: ReturnType<typeof toStudySettings>
+    settings: ReturnType<typeof toStudySettings>,
+    preserved?: {
+      revealed: boolean;
+      revealedAt: number;
+      typed: string;
+      diff: TypeDiffResult | null;
+    }
   ): Promise<void> {
     const { db } = getRuntime();
     const card = await db.card.get(cardId);
@@ -244,13 +250,53 @@ class StudyState {
       backHtml: rendered.back,
       mode: rendered.mode,
       css: customDefinition?.css ?? '',
-      intervals,
-      editHref: `/notes/${note.id}`
+      intervals
     };
-    this.revealed = false;
-    this.revealedAt = 0;
-    this.typed = '';
-    this.diff = null;
+    if (preserved) {
+      this.revealed = preserved.revealed;
+      this.revealedAt = preserved.revealedAt;
+      this.typed = preserved.typed;
+      this.diff =
+        preserved.revealed && note.notetype === 'type'
+          ? diffTypedAnswer(preserved.typed, note.fields.answer ?? '')
+          : preserved.diff;
+    } else {
+      this.revealed = false;
+      this.revealedAt = 0;
+      this.typed = '';
+      this.diff = null;
+    }
+  }
+
+  /** Re-render the current card after D06 edit/close without resetting the session. */
+  async refreshCurrent(): Promise<void> {
+    const current = this.current;
+    if (!current) return;
+    const { db } = getRuntime();
+    const card = await db.card.get(current.card.id);
+    if (!card || card.deleted_at !== null) {
+      await this.reload();
+      return;
+    }
+    const settingsRow = await db.settings.get('singleton');
+    if (!settingsRow) {
+      await this.reload();
+      return;
+    }
+    try {
+      await this.loadCard(current.card.id, toStudySettings(settingsRow), {
+        revealed: this.revealed,
+        revealedAt: this.revealedAt,
+        typed: this.typed,
+        diff: this.diff
+      });
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : '학습 데이터를 불러오지 못했습니다.';
+    }
+  }
+
+  requestEdit(): void {
+    this.editRequest += 1;
   }
 
   msSinceReveal(): number {
@@ -281,7 +327,7 @@ class StudyState {
       this.reviewStack.push(current.card.id);
       if (result.leech) {
         app.toast('보류되었습니다 · 편집', '편집', () => {
-          window.location.href = current.editHref;
+          this.requestEdit();
         });
       }
       await this.reload();
