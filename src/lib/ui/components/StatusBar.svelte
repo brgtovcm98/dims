@@ -69,6 +69,9 @@
     </span>
   {:else if variant === 'header'}
     <span class="title">{display.title}</span>
+    {#if app.status.pending > 0}
+      <span class="title">· 미전송 {app.status.pending}건</span>
+    {/if}
   {:else}
     <span class="text">{display.title}</span>
     {#if !compact && app.status.clockSkewWarning}
