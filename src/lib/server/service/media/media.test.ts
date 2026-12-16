@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -115,6 +115,21 @@ describe('storeMedia', () => {
       storeMedia(ctx, { sha256: shaOf(big), body: streamOf(big) })
     ).rejects.toMatchObject({ code: 'payload_too_large' });
     expect(current.db.select().from(media).all()).toHaveLength(0);
+  });
+
+  it('rejects a malformed sha256 and reports malformed or missing files as not found', async () => {
+    await expect(
+      storeMedia(ctx, { sha256: 'not-a-sha', body: streamOf(PNG) })
+    ).rejects.toMatchObject({ code: 'invalid_input', details: { reason: 'invalid_sha256' } });
+    await expect(openMedia(ctx, 'not-a-sha')).rejects.toMatchObject({ code: 'not_found' });
+
+    const sha = shaOf(PNG);
+    await storeMedia(ctx, { sha256: sha, body: streamOf(PNG) });
+    rmSync(join(ctx.dataDir, 'media', sha.slice(0, 2), sha));
+    await expect(openMedia(ctx, sha)).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'media file not found'
+    });
   });
 
   it('rejects unsupported content and SVG', async () => {
