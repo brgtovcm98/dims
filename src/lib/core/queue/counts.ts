@@ -1,6 +1,6 @@
 /** Daily-limit counters and learning-step durations (C 4절). */
 import { State } from 'ts-fsrs';
-import type { StudyCard, StudySettings } from '../study/types.js';
+import type { QueueCardInput, StudySettings } from '../study/types.js';
 import { parseSteps } from '../time/steps.js';
 
 const DAY_MINUTES = 24 * 60;
@@ -22,7 +22,7 @@ export function stepUnitMinutes(unit: string): number {
 }
 
 /** Duration of the card's current (re)learning step; day or more means daily. */
-export function cardStepMinutes(card: StudyCard, settings: StudySettings): number {
+export function cardStepMinutes(card: QueueCardInput, settings: StudySettings): number {
   if (card.state !== State.Learning && card.state !== State.Relearning) {
     return DAY_MINUTES;
   }

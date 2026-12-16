@@ -223,4 +223,57 @@ describe('sync review/reset/undo production handlers (C 4·7·8절, F 5절)', ()
     expect(cardRowOf(db, cardTwo.id).buriedUntil).toBe(until);
     expect(queueFor(db, SYNC_NOW + 2_000).cardIds).toEqual([]);
   });
+
+  it('rejects undo for a missing card, an unknown review, an already undone review, and past the undo limit', async () => {
+    const db = setup();
+    await seedDeckAndNotes(db, [{ id: 'note-1', fields: { front: 'front', back: 'back' } }]);
+    const initial = db.db.select().from(card).where(eq(card.noteId, 'note-1')).get()!;
+
+    const missingCard = await push(db, [
+      undoOp(nextSeq(), 'missing-card', { createdAt: SYNC_NOW + 1_000 })
+    ]);
+    expect(missingCard.results[0]).toMatchObject({
+      status: 'rejected',
+      reason: 'card_missing'
+    });
+
+    const noReview = await push(db, [
+      undoOp(nextSeq(), initial.id, { createdAt: SYNC_NOW + 1_000 })
+    ]);
+    expect(noReview.results[0]).toMatchObject({ status: 'rejected', reason: 'undo_not_found' });
+
+    await push(db, [
+      reviewOp(nextSeq(), initial, { rating: Rating.Good, reviewTime: SYNC_NOW + 60_000 })
+    ]);
+    const firstLog = db.db.select().from(reviewLog).where(eq(reviewLog.cardId, initial.id)).get()!;
+    const firstUndo = await push(db, [
+      undoOp(nextSeq(), initial.id, { reviewId: firstLog.id, createdAt: SYNC_NOW + 61_000 })
+    ]);
+    expect(firstUndo.results[0].status).toBe('applied');
+
+    const secondUndo = await push(db, [
+      undoOp(nextSeq(), initial.id, { reviewId: firstLog.id, createdAt: SYNC_NOW + 62_000 })
+    ]);
+    expect(secondUndo.results[0]).toMatchObject({
+      status: 'rejected',
+      reason: 'already_undone'
+    });
+
+    // Reach MAX_UNDO_STREAK (10): one undo already exists from the explicit review above.
+    for (let index = 0; index < 9; index += 1) {
+      const reviewTime = SYNC_NOW + 120_000 + index * 10_000;
+      const current = cardRowOf(db, initial.id);
+      await push(db, [reviewOp(nextSeq(), current, { rating: Rating.Good, reviewTime })]);
+      const undone = await push(db, [
+        undoOp(nextSeq(), initial.id, { createdAt: reviewTime + 1_000 })
+      ]);
+      expect(undone.results[0].status).toBe('applied');
+    }
+    expect(db.db.select({ value: count() }).from(reviewUndo).get()?.value).toBe(10);
+
+    const overLimit = await push(db, [
+      undoOp(nextSeq(), initial.id, { createdAt: SYNC_NOW + 999_000 })
+    ]);
+    expect(overLimit.results[0]).toMatchObject({ status: 'rejected', reason: 'undo_limit' });
+  });
 });

@@ -62,12 +62,12 @@ B 6절 클라이언트 표와 동기화 대상 표를 Dexie 스키마로 선언�
 | 표 | 기본 키 | 인덱스 | 쓰는 곳 |
 |---|---|---|---|
 | `settings` | `id` | | 스케줄러·하루 경계 |
-| `deck` | `id` | `group_name`, `server_seq` | 홈, `DeckPicker` |
+| `deck` | `id` | `group_name`, `server_seq`, `deleted_at` | 홈, `DeckPicker`, 활성 행 수 |
 | `note_type` | `id` | | 유형 목록 |
 | `note_type_version` | `id` | `type_id` | 렌더링, 카드 생성 |
-| `note` | `id` | `deck_id`, `status`, `[notetype+checksum]`, `updated_at` | 목록, 중복 경고 |
-| `card` | `id` | `note_id`, `[deck_id+suspended+state+due_at]`, `buried_until` | 큐, 남은 수 |
-| `note_tag` | `[note_id+tag]` | `tag`, `note_id` | 태그 필터, 자동 완성 |
+| `note` | `id` | `deck_id`, `status`, `[notetype+checksum]`, `updated_at`, `deleted_at` | 목록, 중복 경고, 활성 행 수 |
+| `card` | `id` | `note_id`, `[deck_id+suspended+state+due_at]`, `buried_until`, `deleted_at` | 큐, 남은 수, 활성 행 수 |
+| `note_tag` | `[note_id+tag]` | `tag`, `note_id`, `deleted_at` | 태그 필터, 자동 완성, 활성 행 수 |
 | `review_log` | `id` | `card_id`, `review_time`, `[card_id+review_time]` | 되돌리기, 오늘 수, 기억률 |
 | `review_undo` | `id` | `review_id` | 되돌리기 판정 |
 | `media` | `sha256` | | 업로드 상태 표시 |
@@ -80,6 +80,7 @@ B 6절 클라이언트 표와 동기화 대상 표를 Dexie 스키마로 선언�
 - `sync_state`는 B 6절 열을 그대로 둔 단일 행이다.
 - 검색 색인 표는 두지 않는다. 노트 목록 검색은 `note`를 훑으면서 `core/text.plainText` 결과와 비교한다(E 2절). 5만 장 합성 데이터 측정에서 병목은 IndexedDB 전체 읽기와 45k행 DOM 생성이었고 순수 모델 계산(`buildNoteListItems` 약 390ms)·검색 필터(`filterNoteItems` 약 6ms)는 작았다. 따라서 `note.plain_text` 캐시 열(스키마 변경)은 도입하지 않고 목록 가상 스크롤을 우선한다(P04 구현 메모, A 9절).
 - Dexie 스키마 버전은 정수로 올리고, 열 의미가 바뀌는 업그레이드는 B 5절 두 단계 원칙을 따른다.
+- `deleted_at` 인덱스는 IndexedDB가 `null`을 인덱스 키로 색인하지 않는 규칙을 이용한다. 활성 행 수 확인(`countActiveRows`)은 표 전체 `count()`에서 `deleted_at` 인덱스로 센 삭제 행 수를 빼서 행을 읽지 않고 센다(F 4절 "건수 확인"). 이 인덱스를 추가하며 Dexie 스키마 버전을 2로 올렸다(기존 사본은 열 데이터 마이그레이션 없이 인덱스만 추가된다).
 
 ### 저장소 구현 (`client/repo`)
 `core/repo.ts` 인터페이스를 Dexie로 구현한다. 읽기는 모두 `deleted_at`이 빈 행만 돌려주는 것이 기본이고, 동기화 코드만 삭제 행을 함께 다루는 내부 함수를 쓴다.
@@ -161,10 +162,12 @@ F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라�
 1. `since = sync_state.last_server_seq`로 요청하고, 저장된 `epoch = sync_state.server_epoch`가 있을 때만 `epoch` 쿼리를 함께 보낸다(첫 풀은 생략).
 2. 응답 한 페이지를 Dexie 트랜잭션 하나로 적용한다(F 4절):
    - 행 적용 순서: `note_type_version` → `note_type` → `deck` → `note` → `card` → `note_tag` → `review_log`·`review_undo` → `settings`·`media`.
+   - 페이지의 행은 표별로 모아 `bulkPut` 한 번으로 쓴다. 같은 표 안의 행 순서는 서버 응답 순서를 유지한다(F 4절).
    - 참조하는 정의가 아직 없는 행은 `schema_inbox`에 넣고, 정의가 도착한 페이지에서 꺼내 적용한다(F 5절).
+   - 로컬 임시 `review_log`·`review_undo`(`server_seq = 0`)가 있을 때만 중복을 병합하고, 없으면 인덱스 개수 확인으로 건너뛴다(F 4절).
    - 아웃박스에 남은 op가 있는 행은 덮어쓴 뒤 그 op들을 `device_seq` 순으로 로컬에서 다시 적용한다.
    - `last_server_seq`, `server_epoch`, `last_backup_at` 저장.
-3. `has_more`면 반복한다. 페이지를 받을 때마다 `SyncStatus.pullProgress`에 받은 `note`·`media` 행 수를 누적한다. 마지막 페이지에 `counts`가 있고 아웃박스가 비어 있으면 로컬 활성 행 수와 비교해 다르면 설정 기기 섹션에 경고를 남긴다.
+3. `has_more`면 반복한다. 페이지를 받을 때마다 `SyncStatus.pullProgress`에 받은 `note`·`media` 행 수를 누적한다. 마지막 페이지에 `counts`가 있고 아웃박스가 비어 있으면 로컬 활성 행 수와 비교해 다르면 설정 기기 섹션에 경고를 남긴다. 로컬 활성 행 수는 `deleted_at` 인덱스로 삭제 행만 세어 전체 `count()`에서 빼고 행을 읽지 않는다(F 4절).
 4. 학습 화면이 열려 있으면 풀이 끝난 뒤 남은 큐를 다시 계산한다(보고 있는 카드 유지, F 4절).
 5. 풀이 끝나면 오늘 큐의 카드가 참조하는 미디어를 미리 받는다(F 2절).
 

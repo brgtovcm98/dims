@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { apiToken, auditLog, card } from '../../db/schema.js';
+import { apiToken, auditLog, card, reviewUndo } from '../../db/schema.js';
 import { createTestDatabase, type TestDatabase } from '../../db/testing.js';
 import type { ServiceContext } from '../context.js';
 import { create as createDeck } from '../decks/index.js';
@@ -132,6 +132,41 @@ describe('study.getStats (MCP get_stats)', () => {
       stateBefore: 2,
       rating: 3
     });
+
+    const stats = getStats(ctx);
+    expect(stats.today).toEqual({ reviewed: 1, study_ms: 1_000 });
+    expect(stats.retention_30d).toBe(1);
+  });
+
+  it('excludes undone reviews from today summary and 30-day retention', () => {
+    createDeck(ctx, { id: 'deck-1', name: 'One' });
+    insertNote(current.db, { id: 'note-1', deckId: 'deck-1' });
+    insertCard(current.db, { id: 'card-1', noteId: 'note-1', deckId: 'deck-1' });
+    insertReviewLog(current.db, {
+      id: 'log-kept',
+      cardId: 'card-1',
+      reviewTime: ctx.now - 1_000,
+      stateBefore: 2,
+      rating: 3
+    });
+    insertReviewLog(current.db, {
+      id: 'log-undone',
+      cardId: 'card-1',
+      reviewTime: ctx.now - 500,
+      stateBefore: 2,
+      rating: 1
+    });
+    current.db
+      .insert(reviewUndo)
+      .values({
+        id: 'undo-1',
+        reviewId: 'log-undone',
+        createdAt: ctx.now,
+        deviceId: 'device-1',
+        deviceSeq: 1,
+        serverSeq: 9001
+      })
+      .run();
 
     const stats = getStats(ctx);
     expect(stats.today).toEqual({ reviewed: 1, study_ms: 1_000 });

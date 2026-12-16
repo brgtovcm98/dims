@@ -1,5 +1,13 @@
 import Database from 'better-sqlite3';
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -236,6 +244,25 @@ describe('daily backup job (G 3절, I 8절)', () => {
     expect(status.last_backup_error_at).toBeNull();
     expect(status.last_purge_at).toBeNull();
     expect(status.last_purge_error_at).toBe(now);
+  });
+
+  it('clears a leftover temp backup and treats a missing backup directory as empty', async () => {
+    const { dataDir, opened } = await setup();
+    setSchedule(opened, 'UTC', 5);
+    const now = Date.parse('2026-02-03T05:30:00.000Z');
+    const backupDir = join(dataDir, 'backups');
+    mkdirSync(backupDir, { recursive: true });
+    const backupName = backupFileName(now, 'UTC', 5);
+    const tempPath = join(backupDir, `.${backupName}.tmp-${process.pid}-${now}`);
+    writeFileSync(tempPath, 'stale temp');
+
+    const result = await runBackupJob({ db: opened, dataDir, now });
+    expect(result.status).toBe('created');
+    expect(existsSync(result.backup_path)).toBe(true);
+    expect(existsSync(tempPath)).toBe(false);
+
+    const missingDir = join(dataDir, 'not-created');
+    expect(pruneDailyBackups(missingDir, now, 'UTC', 5)).toEqual([]);
   });
 
   it('prunes only daily files outside the retention set', () => {
