@@ -2,6 +2,7 @@
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import Select from '../components/Select.svelte';
   import TextField from '../components/TextField.svelte';
   import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
@@ -272,11 +273,11 @@
               />
               <label class="select-field">
                 <span>거머리 동작</span>
-                <select bind:value={form.leechAction}>
+                <Select size="standard" bind:value={form.leechAction}>
                   {#each LEECH_ACTIONS as action (action.id)}
                     <option value={action.id}>{action.label}</option>
                   {/each}
-                </select>
+                </Select>
               </label>
             </div>
             <div class="checks">
@@ -318,8 +319,9 @@
               aria-invalid={fieldErrors.timezone ? 'true' : undefined}
               aria-describedby={fieldErrors.timezone ? 'timezone-error' : undefined}
             />
-            <select
-              class="compact-select"
+            <Select
+              size="standard"
+              class="daystart-select"
               aria-label="하루 시작 시각"
               title="하루 시작 시각"
               bind:value={form.dayStartHour}
@@ -335,7 +337,7 @@
                         : `오후 ${hour - 12}시`} 시작
                 </option>
               {/each}
-            </select>
+            </Select>
             <datalist id="settings-timezones">
               {#each TIMEZONE_SUGGESTIONS as zone (zone)}
                 <option value={zone}></option>
@@ -559,8 +561,7 @@
   }
 
   .inline-field input,
-  .compact-input,
-  .compact-select {
+  .compact-input {
     min-height: 38px;
     padding: 0 12px;
     border: 1px solid var(--dims-border);
@@ -582,7 +583,7 @@
     width: 140px;
   }
 
-  .compact-select {
+  .timezone-control :global(.daystart-select) {
     width: 124px;
   }
 
@@ -663,11 +664,6 @@
     font-size: var(--dims-text-xs);
     font-weight: 600;
     color: var(--dims-ink-muted);
-  }
-
-  .compact-select {
-    min-height: 38px;
-    font-size: var(--dims-text-sm);
   }
 
   .checks {

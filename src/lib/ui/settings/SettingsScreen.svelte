@@ -182,20 +182,6 @@
     min-height: 240px;
   }
 
-  :global {
-    .settings-form select {
-      width: 100%;
-      min-width: 0;
-      max-width: 100%;
-      min-height: var(--dims-field-h);
-      padding: 0 12px;
-      border: 1px solid var(--dims-border);
-      border-radius: var(--dims-radius);
-      background: var(--dims-paper);
-      font-size: var(--dims-text-md);
-    }
-  }
-
   @media (max-width: 767px) {
     .tabs {
       gap: var(--dims-space-1);

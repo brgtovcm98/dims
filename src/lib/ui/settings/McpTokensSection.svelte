@@ -5,6 +5,7 @@
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import Select from '../components/Select.svelte';
   import StatusPill from '../components/StatusPill.svelte';
   import { formatDateTime } from '../format.js';
   import { app } from '../state/app.svelte.js';
@@ -370,21 +371,31 @@
         <div class="audit-filters">
           <label>
             <span>주체</span>
-            <select aria-label="활동 주체 필터" value={filters.actor} onchange={changeActor}>
+            <Select
+              size="compact"
+              aria-label="활동 주체 필터"
+              value={filters.actor}
+              onchange={changeActor}
+            >
               <option value="all">전체</option>
               <option value="ui">UI</option>
               <option value="mcp">MCP</option>
               <option value="sync">동기화</option>
-            </select>
+            </Select>
           </label>
           <label>
             <span>동작</span>
-            <select aria-label="활동 동작 필터" value={filters.action} onchange={changeAction}>
+            <Select
+              size="compact"
+              aria-label="활동 동작 필터"
+              value={filters.action}
+              onchange={changeAction}
+            >
               <option value="all">전체</option>
               {#each auditActionOptions() as option (option.value)}
                 <option value={option.value}>{option.label}</option>
               {/each}
-            </select>
+            </Select>
           </label>
         </div>
       </div>
@@ -668,17 +679,6 @@
     font-weight: 600;
   }
 
-  .audit-filters select {
-    min-height: var(--dims-field-compact-h);
-    padding: 0 var(--dims-space-1);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    color: var(--dims-body);
-    font: inherit;
-    font-size: var(--dims-text-sm);
-  }
-
   .more-row {
     display: flex;
     justify-content: center;
@@ -700,10 +700,6 @@
     .audit-filters label {
       flex: 1 1 140px;
       min-width: 0;
-    }
-
-    .audit-filters select {
-      width: 100%;
     }
   }
 </style>

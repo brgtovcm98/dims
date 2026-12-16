@@ -5,6 +5,7 @@
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
   import Icon from '../components/Icon.svelte';
+  import Select from '../components/Select.svelte';
   import TextField from '../components/TextField.svelte';
   import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
@@ -1042,7 +1043,8 @@
             <div class="settings-row">
               <label class="field">
                 <span>덱</span>
-                <select
+                <Select
+                  size="standard"
                   bind:value={selectedDeckId}
                   disabled={refreshing || uploading || decks.length === 0}
                   onchange={onDeckChange}
@@ -1055,7 +1057,7 @@
                       {deck.label}{deck.synced ? '' : ' (동기화 필요)'}
                     </option>
                   {/each}
-                </select>
+                </Select>
               </label>
               <div class="field">
                 <div class="field-head">
@@ -1064,7 +1066,8 @@
                     <span class="version-note">현재 버전 {currentVersionLabel}</span>
                   {/if}
                 </div>
-                <select
+                <Select
+                  size="standard"
                   id="import-type-select"
                   bind:value={selectedTypeId}
                   disabled={refreshing || uploading || types.length === 0}
@@ -1078,11 +1081,12 @@
                       {type.name}{type.synced ? '' : ' (동기화 필요)'}
                     </option>
                   {/each}
-                </select>
+                </Select>
               </div>
               <label class="field">
                 <span>구분자</span>
-                <select
+                <Select
+                  size="standard"
                   bind:value={delimiterChoice}
                   disabled={refreshing || uploading}
                   onchange={onDelimiterChange}
@@ -1090,11 +1094,12 @@
                   {#each DELIMITER_OPTIONS as option (option.id)}
                     <option value={option.id}>{option.label}</option>
                   {/each}
-                </select>
+                </Select>
               </label>
               <label class="field">
                 <span>중복 처리</span>
-                <select
+                <Select
+                  size="standard"
                   value={duplicate}
                   disabled={refreshing || uploading}
                   onchange={(event) =>
@@ -1105,7 +1110,7 @@
                   {#each DUPLICATE_OPTIONS as option (option.id)}
                     <option value={option.id}>{option.label}</option>
                   {/each}
-                </select>
+                </Select>
               </label>
             </div>
             {#if duplicateHint}
@@ -1193,8 +1198,12 @@
                       <td data-label="노트 필드" class="mapping-target">
                         <span class="mapping-arrow" aria-hidden="true">→</span>
                         <div class="mapping-select-wrap">
-                          <select
+                          <Select
+                            size="compact"
                             aria-label={`열 ${index + 1} 매핑`}
+                            value={current.kind === 'field'
+                              ? `field:${current.field_id}`
+                              : current.kind}
                             disabled={refreshing || !definition}
                             onchange={(event) =>
                               onMappingChange(
@@ -1202,19 +1211,14 @@
                                 (event.currentTarget as HTMLSelectElement).value
                               )}
                           >
-                            <option value="ignore" selected={current.kind === 'ignore'}>
-                              무시
-                            </option>
-                            <option value="tags" selected={current.kind === 'tags'}>태그</option>
+                            <option value="ignore">무시</option>
+                            <option value="tags">태그</option>
                             {#each definition?.fields ?? [] as field (field.id)}
-                              <option
-                                value={`field:${field.id}`}
-                                selected={current.kind === 'field' && current.field_id === field.id}
-                              >
+                              <option value={`field:${field.id}`}>
                                 {field.name}{requiredIds.has(field.id) ? ' (필수)' : ''}
                               </option>
                             {/each}
-                          </select>
+                          </Select>
                           {#if current.kind !== 'ignore' && mappingEquals(current, autoMapping[index])}
                             <span class="auto-badge">자동 매핑</span>
                           {/if}
@@ -1802,20 +1806,6 @@
     white-space: nowrap;
   }
 
-  .field select,
-  select {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    min-height: var(--dims-field-h);
-    padding: 0 12px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    font-size: var(--dims-text-md);
-  }
-
   .duplicate-hint {
     margin-top: -6px;
   }
@@ -1904,11 +1894,6 @@
     gap: 4px;
     min-width: 0;
     flex: 1;
-  }
-
-  .mapping-select-wrap select {
-    min-height: var(--dims-field-compact-h);
-    font-size: var(--dims-text-sm);
   }
 
   .auto-badge {
