@@ -85,6 +85,7 @@ export {
   type PullProgress,
   type SyncEngineOptions,
   type SyncEngineState,
+  type PrefetchScheduler,
   type SyncRunResult,
   type SyncStatus
 } from './sync/engine.js';

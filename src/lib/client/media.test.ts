@@ -214,4 +214,52 @@ describe('media cache', () => {
     expect(row?.uploaded).toBe(1);
     expect(row?.last_used_at).toBe(NOW);
   });
+
+  it('keeps pending attachments untouched during prefetch (F 4절)', async () => {
+    const attached = await attachMedia(store, {
+      blob: new Blob(['pending-bytes'], { type: 'image/png' }),
+      mime: 'image/png',
+      now: NOW
+    });
+    let fetchCalls = 0;
+    const result = await prefetchMedia(
+      db,
+      [attached.sha256],
+      async () => {
+        fetchCalls += 1;
+        return { blob: new Blob(['network']), mime: 'image/png' };
+      },
+      NOW + 1
+    );
+
+    expect(result).toEqual({ fetched: 0, failed: 0 });
+    expect(fetchCalls).toBe(0);
+    const row = await db.media_cache.get(attached.sha256);
+    expect(row?.uploaded).toBe(0);
+    expect(row?.blob.size).toBe(13);
+  });
+
+  it('stops prefetching when aborted and fetches only uncached files on retry', async () => {
+    const shas = ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)];
+    const controller = new AbortController();
+    const fetched: string[] = [];
+    const fetcher = async (sha: string) => {
+      fetched.push(sha);
+      return { blob: new Blob(['media']), mime: 'image/png' };
+    };
+
+    const first = await prefetchMedia(db, shas, fetcher, NOW, undefined, {
+      signal: controller.signal,
+      yieldTo: async () => controller.abort()
+    });
+    expect(first).toEqual({ fetched: 1, failed: 0 });
+    expect(fetched).toEqual([shas[0]]);
+    expect(await db.media_cache.get(shas[0])).toBeDefined();
+    expect(await db.media_cache.get(shas[1])).toBeUndefined();
+
+    const retry = await prefetchMedia(db, shas, fetcher, NOW + 1);
+    expect(retry).toEqual({ fetched: 2, failed: 0 });
+    expect(fetched).toEqual([shas[0], shas[1], shas[2]]);
+    expect(await db.media_cache.count()).toBe(3);
+  });
 });

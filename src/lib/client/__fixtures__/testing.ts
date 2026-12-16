@@ -86,6 +86,7 @@ export class FakeSyncServer implements SyncTransport {
   order: string[] = [];
   applied = new Map<string, string>();
   pages: PullPage[] = [];
+  fetchMedia?: SyncTransport['fetchMedia'];
   private options: FakeServerOptions;
 
   constructor(options: FakeServerOptions = {}) {
