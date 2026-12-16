@@ -19,6 +19,7 @@
     buildNoteListItems,
     collectTags,
     countReviewBadge,
+    deckLabel,
     EMPTY_FILTERS,
     filterNoteItems,
     NOTE_LIST_PANEL_QUERY,
@@ -110,14 +111,11 @@
   let deckChoices = $derived(
     decks
       .slice()
-      .sort((left, right) => {
-        const leftLabel = left.group_name ? `${left.group_name} / ${left.name}` : left.name;
-        const rightLabel = right.group_name ? `${right.group_name} / ${right.name}` : right.name;
-        return leftLabel.localeCompare(rightLabel);
-      })
+      .sort((left, right) => deckLabel(left).localeCompare(deckLabel(right)))
       .map((deck) => ({
         id: deck.id,
-        label: deck.group_name ? `${deck.group_name} / ${deck.name}` : deck.name
+        label: deckLabel(deck),
+        group: deck.group_name
       }))
   );
 

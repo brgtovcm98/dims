@@ -17,6 +17,7 @@
   import { computeCards, extractSortText } from '../../core/cardgen/index.js';
   import { uuidv7 } from '../../core/ids/uuidv7.js';
   import { isBuiltinNoteTypeId } from '../../core/notetype/builtins.js';
+  import DeckPicker from '../components/DeckPicker.svelte';
   import Select from '../components/Select.svelte';
   import type { VersionApplyPlan } from '../../core/notetype/index.js';
   import { renderFaces } from '../../core/render/index.js';
@@ -150,6 +151,9 @@
   let applyingVersion = $state(false);
 
   let suggestions = $derived(tagSuggestions(allTags, tagInput));
+  let deckPickerOptions = $derived(
+    decks.map((deck) => ({ id: deck.id, label: deckLabel(deck), group: deck.group_name }))
+  );
   let deckLabelValue = $derived(deckLabel(decks.find((deck) => deck.id === deckId)) ?? '');
   let selectedTypeName = $derived(
     types.find((type) => type.id === selectedTypeId)?.name ?? selectedTypeId
@@ -1197,16 +1201,13 @@
                 <span class="label-desktop">덱</span>
                 <span class="label-mobile">대상 덱</span>
               </label>
-              <Select
+              <DeckPicker
                 size="standard"
                 id="note-deck"
+                options={deckPickerOptions}
                 bind:value={deckId}
                 onchange={() => (dirty = true)}
-              >
-                {#each decks as deck (deck.id)}
-                  <option value={deck.id}>{deckLabel(deck)}</option>
-                {/each}
-              </Select>
+              />
             </div>
 
             <div class="field-select type-field">
