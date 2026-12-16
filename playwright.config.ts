@@ -12,7 +12,9 @@ import { argon2id, hash } from 'argon2';
  *   `testMatch`/`testIgnore`로 좁혀 실행해 기존 spec의 중복 실행을 막는다.
  * - `npm run build` 뒤 `node build`로 띄운 실제 앱을 대상으로 한다(docs/A M0, docs/G 2절).
  * - 서버는 이 실행 전용 임시 `DATA_DIR`로만 기동한다. 운영 `/data`를 열지 않는다.
- * - 서비스 워커 오프라인 새로고침(M6)과 폰 실기 사설 HTTPS는 여기서 검증하지 않는다.
+ * - 서비스 워커 두 빌드 업데이트 E2E(`sw-update.spec.ts`)는 별도
+ *   `npm run test:e2e:sw`로 실행하고 여기서는 제외한다(docs/A 8절, docs/J 12절).
+ * - 폰 실기 사설 HTTPS는 여기서 검증하지 않는다.
  */
 
 const port = Number(process.env.E2E_PORT ?? 4173);
@@ -57,7 +59,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
-      testIgnore: /responsive-(landscape|tablet)\.spec\.ts$/,
+      testIgnore: [/responsive-(landscape|tablet)\.spec\.ts$/, /sw-update\.spec\.ts$/],
       use: {
         browserName: 'chromium',
         viewport: { width: 1280, height: 800 }
@@ -65,7 +67,7 @@ export default defineConfig({
     },
     {
       name: 'phone-chromium',
-      testIgnore: /responsive-(landscape|tablet)\.spec\.ts$/,
+      testIgnore: [/responsive-(landscape|tablet)\.spec\.ts$/, /sw-update\.spec\.ts$/],
       use: {
         browserName: 'chromium',
         viewport: { width: 360, height: 800 },

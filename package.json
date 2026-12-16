@@ -18,6 +18,7 @@
     "test": "svelte-kit sync && vitest run",
     "test:watch": "svelte-kit sync && vitest",
     "test:e2e": "playwright test",
+    "test:e2e:sw": "playwright test --config playwright.sw.config.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

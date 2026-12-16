@@ -26,6 +26,7 @@ src/
       styles/        tokens.css, base.css, card-base.css
       device.ts      기기 종류 판정(탐색 메뉴 형태)
       shortcuts.ts   학습 화면 단축키
+      paths.ts       resolve()에 넣을 쿼리·해시 접미사를 만드는 hrefSuffix 헬퍼
   routes/            H 8절 경로 구조
   service-worker/    index.ts, tsconfig.json (M6)
 ```
@@ -51,6 +52,7 @@ H 8절 경로 구조를 그대로 쓴다. 각 레이아웃이 하는 일:
 - 노트 건수 배지는 `note` 표에서 `status`가 `active`/`draft`이고 `deleted_at`이 없는 행을 한 번의 Dexie count 쿼리로 세어 `bus`의 `note` 테이블 메시지에 갱신한다. 0이면 숨김, 99 초과는 `99+`, 링크의 접근 가능한 이름은 "노트 N건"이다. 파생 값이므로 별도 저장하지 않는다.
 - 사이드바 하단 `StatusBar`(variant `sidebar`)는 상태 첫 줄 + `오후 2:32 · 미전송 0건` 둘째 줄을 표시하고 클릭 시 수동 동기화한다. 모바일 헤더의 `StatusBar`(variant `header`)는 상태 칩만 표시한다. 정상 상태 문구는 "동기화 완료"를 쓴다. P07 일반 설정에 테마 선택이 있으므로 사이드바 테마 행은 두지 않는다. `/import`에서는 "설정"을 활성으로 강조한다.
 - `(local)` 페이지는 데이터를 `load`가 아니라 컴포넌트 안의 상태 객체(4절)로 읽는다. `load`는 IndexedDB 열기와 로그인 판단만 한다. 다른 탭의 변경을 받아 다시 읽어야 하는데 `load`를 다시 돌리면 화면 전체가 다시 그려지기 때문이다.
+- 내부 링크와 `goto`는 `$app/paths`의 `resolve()`를 거친 경로만 쓰고, 쿼리·해시는 `ui/paths.ts`의 `hrefSuffix({ query, hash })`로 만들어 `resolve(\`/route${hrefSuffix(...)}\`)` 안에 넣는다. 문자열을 직접 이어 붙이지 않는다.
 
 ## 3. IndexedDB 사본 (Dexie)
 
@@ -352,6 +354,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 - 활성화(`activate`): 현재 `dims-shell-<version>`이 아닌 `dims-shell-*` 캐시를 지운다. `clients.claim()`이나 자동 `skipWaiting()`은 하지 않는다.
 - 갱신: 새 워커가 `waiting`이면 C2를 띄우고, 사용자가 [새로고침]을 누르면 `{ type: 'SKIP_WAITING' }` 메시지 → 워커가 `skipWaiting()` → `controllerchange`에서 한 번 새로고침([먼저 동기화]는 `app.syncNow()`만 호출하고 배너를 유지). 자동으로 `skipWaiting`하지 않는다(학습 중 새로고침 방지).
 - 설치 안내(D09)와 지속 저장 요청(`navigator.storage.persist()`)은 설치 직후와 설정 기기 섹션에서 한다(F 7절).
+- 빌드 버전(`$app/env`의 `version`, `dims-shell-<version>`)은 `vite.config.ts`의 `sveltekit({ version: { name } })` 기본값(빌드 시각)을 쓰되, 테스트에서 두 빌드를 구분해야 할 때는 `DIMS_BUILD_VERSION` 환경변수로만 이름을 고정한다(미설정 시 기본 동작 유지).
 - 웹 매니페스트는 `static/manifest.webmanifest`, 아이콘은 `static/icons/`의 192·512 PNG와 maskable 192·512 PNG 정적 파일이다(생성 스크립트를 두지 않는다). 이름·짧은 이름은 `Dims`, `display: standalone`, `start_url`·`scope`는 `/`, 배경·테마 색은 토큰 값(밝게 `--dims-canvas`/`--dims-paper` 계열)을 쓴다. `app.html`에서 매니페스트를 연결하고 밝게·어둡게 `theme-color` 메타를 둔다.
 
 ## 12. 테스트 배치
@@ -364,6 +367,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 | 화면 시나리오 | E2E(Playwright) 세로 폰 360×800·데스크톱 1280×800 | H 9절 1~17 |
 | 가로 폰·태블릿 레이아웃 | E2E(Playwright) 가로 폰 844×390·태블릿 폭 768px 최소 시나리오(홈·학습·노트 목록 가로 넘침, 노트 상세 패널 전환) | H 2절, H 9절 |
 | 오프라인 | Playwright 네트워크 차단 | H 9절 8, 9 |
+| 서비스 워커 두 빌드 업데이트(오프라인 셸, A→B 감지·`waiting`·C2, `SKIP_WAITING` 활성화, 캐시 교체, 자동 `skipWaiting` 없음, 로컬 사본·아웃박스 보존) | E2E(Playwright) `npm run test:e2e:sw` — 기본 `test:e2e` 제외 | J 11절, G 4절, H C2 |
 | 키보드 학습 | Playwright | H 9절 10 |
 
 실행 명령은 M0에서 `package.json` 스크립트가 생기면 AGENTS.md에 적는다. 화면 변경은 dev 서버를 띄워 360px 폰·768px 태블릿·데스크톱 뷰포트에서 직접 확인하고, `(local)` 화면은 네트워크를 끊은 상태도 확인한다(CLAUDE.md).

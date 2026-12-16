@@ -5,7 +5,7 @@ import {
   formatSyncMeta,
   formatSyncTime,
   isCountedNote,
-  loginHrefWithNext,
+  loginNextSuffix,
   noteCountAriaLabel,
   readSidebarCollapsed,
   syncDisplay,
@@ -184,10 +184,10 @@ describe('C1 shell helpers (H 2절, J 2절)', () => {
   });
 
   it('builds a login link with the current location as an encoded next path', () => {
-    expect(loginHrefWithNext('/login', '/settings?tab=devices')).toBe(
+    expect(`/login${loginNextSuffix('/settings?tab=devices')}`).toBe(
       '/login?next=%2Fsettings%3Ftab%3Ddevices'
     );
-    expect(loginHrefWithNext('/login', '/study/deck-1')).toBe('/login?next=%2Fstudy%2Fdeck-1');
-    expect(loginHrefWithNext('/login', 'https://evil.example')).toBe('/login?next=%2F');
+    expect(`/login${loginNextSuffix('/study/deck-1')}`).toBe('/login?next=%2Fstudy%2Fdeck-1');
+    expect(`/login${loginNextSuffix('https://evil.example')}`).toBe('/login?next=%2F');
   });
 });
