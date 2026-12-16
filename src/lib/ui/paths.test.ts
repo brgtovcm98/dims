@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hrefSuffix } from './paths.js';
+import { hrefSuffix, pathnameForResolve } from './paths.js';
 
 describe('hrefSuffix (ui/paths)', () => {
   it('encodes query keys and values and skips nullish entries', () => {
@@ -26,5 +26,17 @@ describe('hrefSuffix (ui/paths)', () => {
       '?tab=devices#install-guide'
     );
     expect(hrefSuffix({ hash: '#' })).toBe('');
+  });
+});
+
+describe('pathnameForResolve (ui/paths)', () => {
+  it('converts resolved internal hrefs into the pathname form resolve() expects', () => {
+    expect(pathnameForResolve('/')).toBe('');
+    expect(pathnameForResolve('/notes/abc?tab=1#field')).toBe('notes/abc?tab=1#field');
+    expect(pathnameForResolve('/note-types')).toBe('note-types');
+  });
+
+  it('keeps an already relative pathname unchanged', () => {
+    expect(pathnameForResolve('notes/abc')).toBe('notes/abc');
   });
 });
