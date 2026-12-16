@@ -256,7 +256,7 @@ kind별 처리기:
 ### sync — 풀 (`service/sync/pull.ts`)
 1. `protocol` 불일치 `426`. `since ≠ 0`이고 `epoch`가 서버와 다르면 `410`. `since ≠ 0`이고 `since < purged_through_seq`면 `410`이지만, 선택 쿼리 `full_purge_seq`가 현재 `purged_through_seq`와 같으면 `since=0`에서 시작한 전체 풀의 후속 페이지로 허용한다(값이 없거나 다르면 `410`; 퍼지가 풀 도중 진행돼도 값이 달라져 `410`). `since=0`은 `epoch`·`purged_through_seq`를 비교하지 않는다.
 2. 읽기 트랜잭션 하나에서 표별로 `server_seq > since`인 행을 `server_seq` 순으로 합쳐 최대 2,000행을 가져온다(소프트 삭제 포함). 표 순서는 응답 안에서 의미가 없고, 클라이언트가 정의 → 유형 → 노트 → 카드 순으로 반영한다(F 5절).
-3. 응답: `{ epoch, purged_through_seq, last_backup_at, server_time, next_since, has_more, rows: { settings: [], deck: [], … }, counts? }`. `purged_through_seq`는 현재 정리 워터마크로 클라이언트가 전체 풀 후속 페이지의 `full_purge_seq`에 쓴다. `counts=1`이고 마지막 페이지면 같은 트랜잭션에서 활성 행 수(`deck`, `note`, `card`, `note_tag`)를 센다.
+3. 응답: `{ epoch, purged_through_seq, last_backup_at, server_time, next_since, has_more, rows: { settings: [], deck: [], … }, counts? }`. `purged_through_seq`는 현재 정리 워터마크로 클라이언트가 전체 풀 후속 페이지의 `full_purge_seq`에 쓴다. `next_since`는 페이지의 마지막 행 `server_seq`(행이 없으면 요청 `since`)이고, 마지막 페이지(`has_more = false`)에서는 `purged_through_seq`보다 작을 수 없도록 둘 중 큰 값을 쓴다. `counts=1`이고 마지막 페이지면 같은 트랜잭션에서 활성 행 수(`deck`, `note`, `card`, `note_tag`)를 센다.
 4. `device.last_server_seq`를 갱신한다.
 
 - `last_backup_at`은 `readLastBackupAt`이 `/data/backups/srs-YYYYMMDD.db` 일간 백업만 골라 최신 mtime을 돌려준다(`pre-migrate-*.db` 제외).
