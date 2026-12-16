@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Button from '#lib/ui/components/Button.svelte';
   import OnlineRequired from '#lib/ui/components/OnlineRequired.svelte';
@@ -15,6 +16,7 @@
 
   const offline = $derived(!app.online);
   const code = $derived(error?.status ?? 500);
+  const homeHref = resolve('/(local)');
 
   function reloadCurrent(): void {
     window.location.reload();
@@ -35,7 +37,9 @@
         <h1>페이지를 찾을 수 없습니다</h1>
         <p class="body muted">{notFoundBody}</p>
         <div class="actions">
-          <Button variant="primary" onclick={() => (window.location.href = '/')}>홈으로</Button>
+          <Button variant="primary" onclick={() => (window.location.href = homeHref)}>
+            홈으로
+          </Button>
           <Button variant="secondary" onclick={() => history.back()}>이전 페이지</Button>
         </div>
         <hr class="divider" />
@@ -46,7 +50,9 @@
         <p class="body muted">{errorBody}</p>
         <div class="actions">
           <Button variant="primary" onclick={reloadCurrent}>다시 시도</Button>
-          <Button variant="secondary" onclick={() => (window.location.href = '/')}>홈으로</Button>
+          <Button variant="secondary" onclick={() => (window.location.href = homeHref)}>
+            홈으로
+          </Button>
         </div>
         <hr class="divider" />
         <p class="help">{errorHelp}</p>

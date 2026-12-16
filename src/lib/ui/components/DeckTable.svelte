@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import Icon from './Icon.svelte';
   import GroupMenu from './GroupMenu.svelte';
+  import { hrefSuffix } from '../paths.js';
   import type { DeckSummary, GroupSummary } from '../state/home.svelte.js';
 
   let {
@@ -28,14 +29,6 @@
     collapsed = { ...collapsed, [name]: isExpanded(name) };
   }
 
-  function deckHref(deck: DeckSummary): string {
-    return resolve('/(local)/study/[deckId]', { deckId: deck.id });
-  }
-
-  function groupHref(name: string): string {
-    return resolve('/(local)/study/group') + `?name=${encodeURIComponent(name)}`;
-  }
-
   function closeDeckMenu(event: MouseEvent): void {
     const details = (event.currentTarget as HTMLElement | null)?.closest('details');
     if (details) details.open = false;
@@ -45,12 +38,10 @@
 {#snippet deckRow(deck: DeckSummary, nested: boolean)}
   <tr class="deck-row" class:nested data-deck-id={deck.id}>
     <td class="name-cell">
-      <!-- eslint-disable svelte/no-navigation-without-resolve -- href comes from resolve() in deckHref -->
-      <a class="deck-link" href={deckHref(deck)}>
+      <a class="deck-link" href={resolve('/(local)/study/[deckId]', { deckId: deck.id })}>
         <span class="deck-icon" aria-hidden="true"><Icon name="deck" /></span>
         <span class="deck-name">{deck.name}</span>
       </a>
-      <!-- eslint-enable svelte/no-navigation-without-resolve -->
     </td>
     <td class="count-cell count new">{deck.newCount}</td>
     <td class="count-cell count learning">{deck.learningCount}</td>
@@ -131,14 +122,13 @@
         <td class="count-cell count review">{group.reviewCount}</td>
         <td class="actions-cell">
           <div class="row-actions">
-            <!-- eslint-disable svelte/no-navigation-without-resolve -- href comes from resolve() in groupHref -->
-            <a class="group-study" href={groupHref(group.name)}>그룹 학습</a>
-            <!-- eslint-enable svelte/no-navigation-without-resolve -->
-            <GroupMenu
-              groupName={group.name}
-              studyHref={groupHref(group.name)}
-              onrename={() => onrename(group.name)}
-            />
+            <a
+              class="group-study"
+              href={resolve(`/(local)/study/group${hrefSuffix({ query: { name: group.name } })}`)}
+            >
+              그룹 학습
+            </a>
+            <GroupMenu groupName={group.name} onrename={() => onrename(group.name)} />
           </div>
         </td>
       </tr>

@@ -12,7 +12,7 @@
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import Icon from '../components/Icon.svelte';
   import TextField from '../components/TextField.svelte';
-  import { settingsTabHref } from '../states.js';
+  import { hrefSuffix } from '../paths.js';
   import {
     buildNoteTypeListItems,
     builtinTypeDescription,
@@ -46,7 +46,7 @@
 
   let items = $derived(buildNoteTypeListItems({ types, versions, notes }));
   let sections = $derived(splitNoteTypeListItems(items));
-  const settingsHref = $derived(settingsTabHref(resolve('/(local)/settings'), 'types'));
+  const settingsHref = resolve(`/(local)/settings${hrefSuffix({ query: { tab: 'types' } })}`);
 
   let unsubscribe: (() => void) | null = null;
   let skeletonTimer: number | undefined;
@@ -209,11 +209,9 @@
 
 <div class="types-page">
   <header class="mobile-top">
-    <!-- eslint-disable svelte/no-navigation-without-resolve -- query string tab -->
     <a class="mobile-back" href={settingsHref}>
       <Icon name="chevronLeft" size={18} /> 설정
     </a>
-    <!-- eslint-enable svelte/no-navigation-without-resolve -->
     <h1 class="mobile-title">노트 유형</h1>
     <a class="mobile-create" href={resolve('/(local)/note-types/new')}>
       <Icon name="plus" size={15} /> 새 유형
@@ -385,11 +383,9 @@
     {/if}
 
     <div class="bottom-nav">
-      <!-- eslint-disable svelte/no-navigation-without-resolve -- query string tab -->
       <a class="back-settings" href={settingsHref}>
         <Icon name="back" size={16} /> 설정으로
       </a>
-      <!-- eslint-enable svelte/no-navigation-without-resolve -->
     </div>
   {/if}
 </div>

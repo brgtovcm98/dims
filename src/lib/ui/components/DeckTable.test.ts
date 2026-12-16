@@ -6,7 +6,7 @@ import type { DeckSummary, GroupSummary } from '../state/home.svelte.js';
 
 vi.mock('$app/paths', () => ({
   resolve: (path: string, params?: Record<string, string>) =>
-    path === '/(local)/study/[deckId]' ? `/study/${params?.deckId}` : '/study/group'
+    path === '/(local)/study/[deckId]' ? `/study/${params?.deckId}` : path.replace('/(local)', '')
 }));
 
 const instances: ReturnType<typeof mount>[] = [];

@@ -1,6 +1,7 @@
 /**
  * Testable side-effect helpers for P07 (J 8절 settings, F 6절).
  */
+import { resolve } from '$app/paths';
 import { clearPendingDeviceChange } from '#lib/client/index.js';
 
 export interface LogoutDeps {
@@ -22,5 +23,5 @@ export async function finishLogout(deps: LogoutDeps): Promise<void> {
   deps.stop?.();
   clearPendingDeviceChange();
   await deps.db.delete();
-  deps.navigate('/login');
+  deps.navigate(resolve('/login'));
 }

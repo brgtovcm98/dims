@@ -3,9 +3,9 @@ import {
   COMMON_BANNER_LINKS,
   formatSyncAge,
   offlineStripLabel,
-  preservedDataSummary,
-  settingsTabHref
+  preservedDataSummary
 } from './states.js';
+import { hrefSuffix } from './paths.js';
 
 describe('common state copy helpers (C3·C4·C7·C9)', () => {
   it('formats the 426 preserved local data summary with actual counts', () => {
@@ -30,12 +30,14 @@ describe('common state copy helpers (C3·C4·C7·C9)', () => {
     expect(COMMON_BANNER_LINKS.clockSkew).toEqual({ label: '동기화 상태', tab: 'devices' });
     expect(COMMON_BANNER_LINKS.limitWarning).toEqual({ label: '학습 설정', tab: 'general' });
     expect(COMMON_BANNER_LINKS.backup).toEqual({ label: '데이터·백업', tab: 'data' });
-    expect(settingsTabHref('/settings', COMMON_BANNER_LINKS.clockSkew.tab)).toBe(
+    expect(`/settings${hrefSuffix({ query: { tab: COMMON_BANNER_LINKS.clockSkew.tab } })}`).toBe(
       '/settings?tab=devices'
     );
-    expect(settingsTabHref('/settings', COMMON_BANNER_LINKS.limitWarning.tab)).toBe(
+    expect(`/settings${hrefSuffix({ query: { tab: COMMON_BANNER_LINKS.limitWarning.tab } })}`).toBe(
       '/settings?tab=general'
     );
-    expect(settingsTabHref('/settings', COMMON_BANNER_LINKS.backup.tab)).toBe('/settings?tab=data');
+    expect(`/settings${hrefSuffix({ query: { tab: COMMON_BANNER_LINKS.backup.tab } })}`).toBe(
+      '/settings?tab=data'
+    );
   });
 });
