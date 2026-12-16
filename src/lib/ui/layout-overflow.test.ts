@@ -153,6 +153,9 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
       /\.filter-chips :global\(\.chip-select select\)\s*\{[^}]*height:\s*26px;[^}]*padding:\s*4px 8px;[^}]*border-radius:\s*999px;/s
     );
     expect(noteFilters).toMatch(
+      /\.filter-chips button\s*\{[^}]*height:\s*26px;[^}]*min-height:\s*26px;[^}]*padding:\s*4px 8px;[^}]*border:\s*1px solid var\(--dims-line\);[^}]*border-radius:\s*999px;[^}]*background:\s*var\(--dims-soft\);[^}]*font-size:\s*11px;[^}]*font-weight:\s*500;[^}]*line-height:\s*1\.45;/s
+    );
+    expect(noteFilters).toMatch(
       /\.filter-panel \.check\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
     );
     const noteTable = read('notes/NoteTable.svelte');

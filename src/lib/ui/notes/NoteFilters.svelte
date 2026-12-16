@@ -108,32 +108,36 @@
         </Select>
       </label>
 
-      <button
-        type="button"
-        class="leech-chip"
-        class:active={filters.leech}
-        aria-pressed={filters.leech}
-        onclick={() => update('leech', !filters.leech)}
-      >
-        거머리
-      </button>
+      <span class="chip-action">
+        <button
+          type="button"
+          class="leech-chip"
+          class:active={filters.leech}
+          aria-pressed={filters.leech}
+          onclick={() => update('leech', !filters.leech)}
+        >
+          거머리
+        </button>
+      </span>
 
-      <button
-        type="button"
-        class="filter-button"
-        class:active={open || advancedCount > 0}
-        aria-label="필터"
-        aria-expanded={open}
-        aria-controls="note-filter-panel"
-        onclick={() => (open = !open)}
-      >
-        <Icon name="filter" />
-        <span class="filter-label">필터</span>
-        {#if advancedCount > 0}<span class="filter-count" aria-hidden="true">
-            {advancedCount}
-          </span>{/if}
-        <span class="filter-chevron" aria-hidden="true"><Icon name="chevron" /></span>
-      </button>
+      <span class="chip-action">
+        <button
+          type="button"
+          class="filter-button"
+          class:active={open || advancedCount > 0}
+          aria-label="필터"
+          aria-expanded={open}
+          aria-controls="note-filter-panel"
+          onclick={() => (open = !open)}
+        >
+          <Icon name="filter" />
+          <span class="filter-label">필터</span>
+          {#if advancedCount > 0}<span class="filter-count" aria-hidden="true">
+              {advancedCount}
+            </span>{/if}
+          <span class="filter-chevron" aria-hidden="true"><Icon name="chevron" /></span>
+        </button>
+      </span>
     </div>
   </section>
 
@@ -216,6 +220,10 @@
   }
 
   .filter-chips {
+    display: contents;
+  }
+
+  .chip-action {
     display: contents;
   }
 
@@ -430,6 +438,15 @@
       scrollbar-width: thin;
     }
 
+    .chip-action {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      min-width: var(--dims-field-h);
+      min-height: var(--dims-field-h);
+    }
+
     .select-chip,
     .type-filter,
     .tag-filter {
@@ -459,10 +476,16 @@
     }
 
     .filter-chips button {
-      min-height: 30px;
-      padding: 0 7px;
+      height: 26px;
+      min-height: 26px;
+      padding: 4px 8px;
+      border: 1px solid var(--dims-line);
       border-radius: 999px;
-      font-size: var(--dims-text-xs);
+      background: var(--dims-soft);
+      color: var(--dims-body);
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.45;
       position: relative;
     }
 
@@ -503,8 +526,6 @@
 
     .filter-button {
       min-width: var(--dims-field-h);
-      min-height: 30px;
-      padding: 0 7px;
       gap: 4px;
     }
 
