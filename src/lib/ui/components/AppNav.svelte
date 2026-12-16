@@ -1,6 +1,6 @@
 <script lang="ts">
-  /* eslint-disable svelte/no-navigation-without-resolve -- P04/P07 routes are owned by t3g */
   import { onMount } from 'svelte';
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import BrandMark from './BrandMark.svelte';
   import Icon from './Icon.svelte';
@@ -17,14 +17,23 @@
   let noteCount = $state(0);
   let collapsed = $state(readSidebarCollapsed());
 
+  const homeHref = resolve('/(local)');
+  const addHref = resolve('/(local)/notes/new');
+  const notesHref = resolve('/(local)/notes');
+  const settingsHref = resolve('/(local)/settings');
+
   const items = [
-    { id: 'home', href: '/', label: '홈', icon: 'home' as const },
-    { id: 'add', href: '/notes/new', label: '추가', icon: 'plus' as const },
-    { id: 'notes', href: '/notes', label: '노트', icon: 'notes' as const },
-    { id: 'settings', href: '/settings', label: '설정', icon: 'settings' as const }
+    { id: 'home', href: homeHref, label: '홈', icon: 'home' as const },
+    { id: 'add', href: addHref, label: '추가', icon: 'plus' as const },
+    { id: 'notes', href: notesHref, label: '노트', icon: 'notes' as const },
+    { id: 'settings', href: settingsHref, label: '설정', icon: 'settings' as const }
   ];
 
-  const sidebarItems = items.filter((item) => item.id !== 'add');
+  const sidebarItems = [
+    { id: 'home', href: homeHref, label: '홈', icon: 'home' as const },
+    { id: 'notes', href: notesHref, label: '노트', icon: 'notes' as const },
+    { id: 'settings', href: settingsHref, label: '설정', icon: 'settings' as const }
+  ];
   const badgeText = $derived(formatNoteBadge(noteCount));
   const notesLabel = $derived(noteCountAriaLabel(noteCount));
 
@@ -111,7 +120,7 @@
     </div>
     <a
       class="cta"
-      href="/notes/new"
+      href={addHref}
       aria-label="노트 추가"
       title={collapsed ? '노트 추가' : undefined}
     >

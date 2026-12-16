@@ -7,10 +7,6 @@ export const COMMON_BANNER_LINKS = {
   backup: { label: '데이터·백업', tab: 'data' }
 } as const;
 
-export function settingsTabHref(base: string, tab: string): string {
-  return `${base}?tab=${tab}`;
-}
-
 function count(value: number): number {
   if (!Number.isFinite(value) || value <= 0) return 0;
   return Math.floor(value);

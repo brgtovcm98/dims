@@ -1412,15 +1412,15 @@
           <section class="card error-result-card" aria-labelledby="import-error-result-title">
             <div class="section-head">
               <h3 id="import-error-result-title">오류 {result.error_count}행</h3>
-              <!-- eslint-disable svelte/no-navigation-without-resolve -- import API CSV endpoint -->
               <a
                 class="download-link"
-                href={api.errorsCsvUrl(result.id)}
+                href={resolve('/api/v1/imports/[id]/errors.csv', {
+                  id: encodeURIComponent(result.id)
+                })}
                 download={`import-errors-${result.id}.csv`}
               >
                 오류 행 CSV 다운로드
               </a>
-              <!-- eslint-enable svelte/no-navigation-without-resolve -->
             </div>
             {#if errorRows.length > 0}
               <ul class="result-error-list">

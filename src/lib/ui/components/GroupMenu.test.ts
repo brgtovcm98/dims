@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import GroupMenu from './GroupMenu.svelte';
 
+vi.mock('$app/paths', () => ({
+  resolve: (path: string) => path.replace('/(local)', '')
+}));
+
 const instances: ReturnType<typeof mount>[] = [];
 const targets: HTMLElement[] = [];
 
@@ -29,7 +33,6 @@ function mountMenu(onrename = vi.fn()): HTMLElement {
       target,
       props: {
         groupName: '일본어',
-        studyHref: '/study/group?name=%EC%9D%BC%EB%B3%B8%EC%96%B4',
         onrename
       }
     })

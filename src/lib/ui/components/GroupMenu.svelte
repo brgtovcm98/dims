@@ -1,16 +1,10 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { resolve } from '$app/paths';
   import Icon from './Icon.svelte';
+  import { hrefSuffix } from '../paths.js';
 
-  let {
-    groupName,
-    studyHref,
-    onrename
-  }: {
-    groupName: string;
-    studyHref: string;
-    onrename: () => void;
-  } = $props();
+  let { groupName, onrename }: { groupName: string; onrename: () => void } = $props();
 
   let open = $state(false);
   let trigger = $state<HTMLButtonElement>();
@@ -110,12 +104,15 @@
       bind:this={menu}
       onkeydown={onMenuKeydown}
     >
-      <!-- eslint-disable svelte/no-navigation-without-resolve -- href is resolved by the parent -->
-      <a class="menu-item" role="menuitem" href={studyHref} onclick={() => void hideMenu(false)}>
+      <a
+        class="menu-item"
+        role="menuitem"
+        href={resolve(`/(local)/study/group${hrefSuffix({ query: { name: groupName } })}`)}
+        onclick={() => void hideMenu(false)}
+      >
         <Icon name="play" />
         <span>그룹 학습</span>
       </a>
-      <!-- eslint-enable svelte/no-navigation-without-resolve -->
       <button
         type="button"
         class="menu-item"

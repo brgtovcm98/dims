@@ -20,7 +20,8 @@
   import { detectDevice } from '#lib/ui/device.js';
   import { formatInterval } from '#lib/ui/format.js';
   import { backupWarningMessage, updateBannerContent } from '#lib/ui/pwa.js';
-  import { COMMON_BANNER_LINKS, settingsTabHref } from '#lib/ui/states.js';
+  import { COMMON_BANNER_LINKS } from '#lib/ui/states.js';
+  import { hrefSuffix } from '#lib/ui/paths.js';
   import type { Snippet } from 'svelte';
 
   let { children }: { children: Snippet } = $props();
@@ -42,7 +43,15 @@
   const updateContent = $derived(updateBannerContent(app.status.pending, app.status.mediaPending));
   const backupKind = $derived(backupWarning.kind);
   const showBackupWarning = $derived(mounted && !isLogin && app.online && backupKind !== null);
-  const settingsBase = $derived(resolve('/(local)/settings'));
+  const clockSkewHref = resolve(
+    `/(local)/settings${hrefSuffix({ query: { tab: COMMON_BANNER_LINKS.clockSkew.tab } })}`
+  );
+  const limitWarningHref = resolve(
+    `/(local)/settings${hrefSuffix({ query: { tab: COMMON_BANNER_LINKS.limitWarning.tab } })}`
+  );
+  const backupHref = resolve(
+    `/(local)/settings${hrefSuffix({ query: { tab: COMMON_BANNER_LINKS.backup.tab } })}`
+  );
   const showMobileHeader = $derived(showNav && phone && !isNoteTypes);
 
   function updateDevice(): void {
@@ -117,14 +126,9 @@
               · 서버 시각과 {formatInterval(Math.abs(app.status.clockSkewMs))} 차이납니다.
             </span>
             {#snippet action()}
-              <!-- eslint-disable svelte/no-navigation-without-resolve -- query string tab -->
-              <a
-                class="banner-link"
-                href={settingsTabHref(settingsBase, COMMON_BANNER_LINKS.clockSkew.tab)}
-              >
+              <a class="banner-link" href={clockSkewHref}>
                 {COMMON_BANNER_LINKS.clockSkew.label}
               </a>
-              <!-- eslint-enable svelte/no-navigation-without-resolve -->
             {/snippet}
           </AlertBanner>
         {/if}
@@ -136,14 +140,9 @@
             title="복습이 밀려 있습니다. 신규 카드를 잠시 멈추세요"
           >
             {#snippet action()}
-              <!-- eslint-disable svelte/no-navigation-without-resolve -- query string tab -->
-              <a
-                class="banner-link"
-                href={settingsTabHref(settingsBase, COMMON_BANNER_LINKS.limitWarning.tab)}
-              >
+              <a class="banner-link" href={limitWarningHref}>
                 {COMMON_BANNER_LINKS.limitWarning.label}
               </a>
-              <!-- eslint-enable svelte/no-navigation-without-resolve -->
             {/snippet}
           </AlertBanner>
         {/if}
@@ -151,14 +150,9 @@
           <AlertBanner inline tone="warning" icon="alert" title="백업을 확인하세요">
             <span>· {backupWarningMessage(backupKind)}</span>
             {#snippet action()}
-              <!-- eslint-disable svelte/no-navigation-without-resolve -- query string tab -->
-              <a
-                class="banner-link"
-                href={settingsTabHref(settingsBase, COMMON_BANNER_LINKS.backup.tab)}
-              >
+              <a class="banner-link" href={backupHref}>
                 {COMMON_BANNER_LINKS.backup.label}
               </a>
-              <!-- eslint-enable svelte/no-navigation-without-resolve -->
             {/snippet}
           </AlertBanner>
         {/if}

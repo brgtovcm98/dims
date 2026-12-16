@@ -6,8 +6,9 @@
   import { openDeviceChangePrompt } from '../state/device-change.svelte.js';
   import { installGuide } from '../state/pwa.svelte.js';
   import { formatInterval } from '../format.js';
-  import { loginHrefWithNext, syncDisplay } from '../shell.js';
-  import { COMMON_BANNER_LINKS, settingsTabHref } from '../states.js';
+  import { loginNextSuffix, syncDisplay } from '../shell.js';
+  import { COMMON_BANNER_LINKS } from '../states.js';
+  import { hrefSuffix } from '../paths.js';
 
   let {
     compact = false,
@@ -39,8 +40,11 @@
   const showInstallLink = $derived(
     !installGuide.standalone && ((variant === 'sidebar' && !iconOnly) || variant === 'header')
   );
-  const installHref = $derived(
-    `${settingsTabHref(resolve('/(local)/settings'), COMMON_BANNER_LINKS.clockSkew.tab)}#install-guide`
+  const installHref = resolve(
+    `/(local)/settings${hrefSuffix({
+      query: { tab: COMMON_BANNER_LINKS.clockSkew.tab },
+      hash: 'install-guide'
+    })}`
   );
 
   async function activate(): Promise<void> {
@@ -50,8 +54,7 @@
         typeof window === 'undefined'
           ? '/'
           : `${window.location.pathname}${window.location.search}`;
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- query string next
-      await goto(loginHrefWithNext(resolve('/login'), current));
+      await goto(resolve(`/login${loginNextSuffix(current)}`));
       return;
     }
     if (state === 'device_changed') {
@@ -101,7 +104,6 @@
     {/if}
   </button>
   {#if showInstallLink}
-    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- dynamic settings anchor -->
     <a class="install-link" href={installHref}>설치 안내</a>
   {/if}
 </div>
