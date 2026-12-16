@@ -3,6 +3,7 @@ import {
   expectNoHorizontalOverflow,
   goOffline,
   openWithSession,
+  removeServerBackups,
   resetServerSettings,
   unique,
   waitForHome
@@ -77,6 +78,7 @@ test('P07 D05 reset shows the pending-changes warning variant', async ({ context
 test('P07 data tab connects ops status and avoids internal milestone names', async ({
   context
 }) => {
+  removeServerBackups();
   const page = await openWithSession(context, { path: '/settings?tab=data' });
   await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeVisible({
     timeout: 20_000

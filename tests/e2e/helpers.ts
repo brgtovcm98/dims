@@ -5,6 +5,7 @@
  * after the webServer is ready, then either attach a seeded session cookie or
  * walk the real login form. Nothing here touches the production `/data`.
  */
+import { readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
@@ -89,6 +90,25 @@ export async function serverLastSeq(): Promise<number> {
     if (!row) throw new Error('server_sync_state is not initialized');
     return row.lastSeq;
   });
+}
+
+/**
+ * The server's job scheduler writes a first daily backup right after startup
+ * when no backup exists (G 3절). Specs that assert the "no backup recorded"
+ * state call this first so they do not depend on whether that startup backup
+ * already ran. Only daily `srs-YYYYMMDD.db` files are removed.
+ */
+export function removeServerBackups(): void {
+  const dir = join(DATA_DIR, 'backups');
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (/^srs-\d{8}\.db$/.test(name)) rmSync(join(dir, name), { force: true });
+  }
 }
 
 /**

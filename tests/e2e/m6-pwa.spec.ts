@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { goOffline, goOnline, openWithSession, waitForHome } from './helpers';
+import { goOffline, goOnline, openWithSession, removeServerBackups, waitForHome } from './helpers';
 
 async function setLocalLastBackupAt(page: Page, value: number | null): Promise<void> {
   await page.evaluate(async (lastBackupAt) => {
@@ -103,6 +103,7 @@ test('M6 PWA: service worker registers, precaches the shell and opens (local) ro
 test('M6 C8: backup warning shows for missing/old backups online and hides offline', async ({
   context
 }) => {
+  removeServerBackups();
   const page = await openWithSession(context);
   await waitForHome(page);
 
