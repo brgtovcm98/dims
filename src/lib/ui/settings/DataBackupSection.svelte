@@ -183,8 +183,7 @@
 
         <div class="actions">
           <Button variant="secondary" {loading} onclick={() => void load()}>새로고침</Button>
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- download endpoint -->
-          <a class="link-button" href="/api/v1/export" download="dims-export.json">
+          <a class="link-button" href={resolve('/api/v1/export')} download="dims-export.json">
             전체 JSON 내보내기
           </a>
         </div>

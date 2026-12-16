@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { resolve } from '$app/paths';
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
@@ -663,8 +664,7 @@
         <h2>노트 유형</h2>
         <p class="muted">기본·사용자 정의 노트 유형, 필드와 카드 템플릿을 관리합니다.</p>
         <div>
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- P09 owned by t3p -->
-          <a class="link-button" href="/note-types">노트 유형 관리로 이동</a>
+          <a class="link-button" href={resolve('/(local)/note-types')}>노트 유형 관리로 이동</a>
         </div>
       </section>
     {:else if tab === 'devices'}

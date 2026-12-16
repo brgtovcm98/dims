@@ -3,6 +3,7 @@
  * derived note-count badge rules and C1 sync block wording.
  */
 import type { NoteRow } from '../client/db/tables.js';
+import { hrefSuffix, type HrefSuffix } from './paths.js';
 
 export const SIDEBAR_STORAGE_KEY = 'dims.sidebar';
 
@@ -92,9 +93,9 @@ export function formatSyncMeta(
 }
 
 /** P01 redirect keeping the current app location as a safe internal `next`. */
-export function loginHrefWithNext(loginPath: string, current: string): string {
+export function loginNextSuffix(current: string): HrefSuffix {
   const next = current.startsWith('/') ? current : '/';
-  return `${loginPath}?next=${encodeURIComponent(next)}`;
+  return hrefSuffix({ query: { next } });
 }
 
 export function syncDisplay(input: SyncDisplayInput): SyncDisplay {
