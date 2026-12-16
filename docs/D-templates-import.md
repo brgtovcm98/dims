@@ -89,7 +89,7 @@
 1. 기본 유형은 `card_ord`, 사용자 정의는 노트 버전의 `template_id`와 블록 순서에 따라 앞면·뒷면 Markdown 문자열을 조합한다 (`core/render`). HTML 방식은 필드마다 Markdown을 HTML로 바꾼 뒤(2단계) 템플릿 코드의 치환 자리에 넣어 앞면·뒷면 HTML을 만든다. 클로즈 치환과 `[sound:<sha256>]` → `<audio controls src="/media/<sha256>">` 변환을 함께 수행한다.
 2. Markdown을 HTML로 변환한다 (`marked`).
 3. 브라우저에서 `DOMPurify`로 정제한다: `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, `<style>`, `<link>`, `<meta>`, 이벤트 속성(`on*`), `style` 속성, `javascript:` URL을 제거하고, 안전한 태그(서식: 강조·취소선·링크·제목 `h1`~`h6`, 목록, 표, 코드 블록, `<img>`, `<audio>`, `<span class="cloze">`)만 허용한다. HTML 방식은 치환을 마친 면 전체를 한 번에 정제하며, 배치용 태그(`div`, `span`, `section`, `header`, `footer`, `small`, `sup`, `sub`, `mark`, `ruby`, `rt`, `rp`, `details`, `summary`)와 `class`, `lang`, `dir`, `title` 속성을 더 허용한다. `<img>`·`<audio>`의 주소는 `/media/<sha256>`만 남긴다. `<a>`의 외부 `https`·`mailto` 링크는 허용하고 주소 제한은 `<img>`·`<audio>`에만 적용한다.
-4. 미디어 주소 해석(오프라인 대응): 정제된 HTML의 `/media/<sha256>` 참조에 대해, 기기의 `media_cache`에 Blob이 있으면 `URL.createObjectURL(blob)`로 바꿔 오프라인에서도 즉시 표시한다(컴포넌트 언마운트 시 `revokeObjectURL` 호출). 캐시에 없으면 온라인 상태에서 `/media/<sha256>`(세션 쿠키 자동 포함)을 불러와 표시하고 백그라운드로 `media_cache`에 저장한다. 오프라인이고 캐시에도 없으면 "미디어 없음" 자리 표시를 보여 준다.
+4. 미디어 주소 해석(오프라인 대응): 정제 결과 문자열은 바꾸지 않고, 정제 직후 DOM에 넣기 전 단계에서 `<img>`·`<audio>`의 `/media/<sha256>` `src`를 해석용 data 속성으로 옮겨 초기 HTML에는 원본 `/media/...` `src`가 없게 한다(아직 업로드 전인 로컬 첨부를 원본 URL로 먼저 요청해 404가 나는 경쟁을 막는다). 해석 단계에서 기기의 `media_cache`에 Blob이 있으면 `URL.createObjectURL(blob)`을 `src`로 설정해 오프라인에서도 즉시 표시한다(컴포넌트 언마운트 시 `revokeObjectURL` 호출). 캐시에 없으면 온라인 상태에서만 원래 `/media/<sha256>`(세션 쿠키 자동 포함)을 `src`로 되돌려 표시하고 백그라운드로 불러와 `media_cache`에 저장한다. 오프라인이고 캐시에도 없으면 "미디어 없음" 자리 표시를 보여 준다.
 
 5. HTML 방식의 CSS: `core/render`가 아래 규칙으로 정제한 뒤, `CardView`가 카드의 Shadow DOM에 `adoptedStyleSheets`로 붙인다.
    - 제거: `@import`, `@namespace`, `@font-face`, `/media/<sha256>`이 아닌 `url()`(CSS 이스케이프로 감춘 함수 이름 포함), `image-set()`·`image()`·`cross-fade()`·`src()`(접두사 포함, 문자열 주소로 외부를 불러올 수 있어 `/media` 참조도 함께 제거한다. 배경 이미지는 `url(/media/<sha256>)`로 쓴다), `expression(`, `behavior`, `-moz-binding`, `javascript:`가 들어간 규칙.
@@ -104,6 +104,7 @@
 - 오디오: `[sound:<sha256>]`
 - 허용 형식: 이미지 `image/png`, `image/jpeg`, `image/webp`, `image/gif`, 오디오 `audio/mpeg`, `audio/mp4`, `audio/ogg`, `audio/wav`, `audio/webm`. 서버는 요청의 `Content-Type`만 믿지 않고 파일 앞부분 바이트로 형식을 확인한다. SVG는 스크립트를 품을 수 있으므로 받지 않는다. 기기는 첨부할 때 같은 목록으로 먼저 거른다.
 - 노트 편집기에서 파일을 첨부하면 기기가 `sha256`을 계산해 로컬 `media_cache`에 넣고 위 형식의 참조를 커서 위치에 삽입한다. 온라인 복귀 시 서버에 업로드된다(F 문서 4절).
+- `CardView`는 정제 뒤 미디어 해석 전까지 이미지·오디오의 원본 `/media/<sha256>`을 `src`에 두지 않는다(4절 4단계). 로컬 `media_cache`에 있거나 방금 첨부한 미디어, 온라인에서만 서버에 있는 미디어 모두 해석 결과가 정해진 뒤에만 `src`를 설정해 미업로드 파일을 먼저 요청하지 않는다. 미디어 캐시 우선과 서버 전용 미디어의 표시 동작은 그대로다.
 - 다크 모드는 앱의 CSS 변수 테마를 그대로 따르므로 별도 `.night` 클래스 전달이 필요 없다. HTML 방식도 같은 변수를 쓴다(4절 5단계).
 
 ---
