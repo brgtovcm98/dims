@@ -57,13 +57,37 @@ export function unique(prefix: string): string {
   return `${prefix} ${Date.now().toString(36)}-${sequence}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export async function withDb<T>(fn: (db: AppDatabase) => Promise<T> | T): Promise<T> {
-  const opened = openDatabase(join(DATA_DIR, 'srs.db'));
-  try {
-    return await fn(opened.db);
-  } finally {
-    opened.sqlite.close();
+function isSqliteBusy(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === 'string' && (code.startsWith('SQLITE_BUSY') || code === 'SQLITE_LOCKED')) {
+    return true;
   }
+  return /database is locked|database table is locked/i.test(error.message);
+}
+
+/**
+ * Opens the shared E2E SQLite file for a test helper. The app server writes
+ * the same file concurrently; a deferred read→write transaction can fail
+ * immediately with SQLITE_BUSY_SNAPSHOT even with busy_timeout, so retry
+ * transient busy/locked errors on a fresh connection.
+ */
+export async function withDb<T>(fn: (db: AppDatabase) => Promise<T> | T): Promise<T> {
+  const attempts = 6;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const opened = openDatabase(join(DATA_DIR, 'srs.db'));
+    try {
+      return await fn(opened.db);
+    } catch (error) {
+      lastError = error;
+      if (!isSqliteBusy(error) || attempt === attempts - 1) throw error;
+    } finally {
+      opened.sqlite.close();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10 * 2 ** Math.min(attempt, 4)));
+  }
+  throw lastError;
 }
 
 export interface SeedSessionOptions {
@@ -125,38 +149,41 @@ export function removeServerBackups(): void {
  */
 export async function resetServerSettings(): Promise<void> {
   await withDb((db) => {
-    db.transaction((tx) => {
-      const existing = tx
-        .select({ id: settingsTable.id })
-        .from(settingsTable)
-        .where(eq(settingsTable.id, 'singleton'))
-        .get();
-      if (!existing) return;
-      tx.update(settingsTable)
-        .set({
-          updatedAt: Date.now(),
-          serverSeq: nextServerSeq(tx),
-          timezone: SETTINGS_DEFAULTS.timezone,
-          dayStartHour: SETTINGS_DEFAULTS.dayStartHour,
-          theme: SETTINGS_DEFAULTS.theme,
-          mcpNotesAsDraft: true,
-          desiredRetention: SETTINGS_DEFAULTS.desiredRetention,
-          learningSteps: SETTINGS_DEFAULTS.learningSteps,
-          relearningSteps: SETTINGS_DEFAULTS.relearningSteps,
-          maximumInterval: SETTINGS_DEFAULTS.maximumInterval,
-          enableFuzz: true,
-          newPerDay: SETTINGS_DEFAULTS.newPerDay,
-          reviewsPerDay: SETTINGS_DEFAULTS.reviewsPerDay,
-          burySiblings: true,
-          leechThreshold: SETTINGS_DEFAULTS.leechThreshold,
-          leechAction: SETTINGS_DEFAULTS.leechAction,
-          model: SETTINGS_DEFAULTS.model,
-          weights: [],
-          weightsVersion: SETTINGS_DEFAULTS.weightsVersion
-        })
-        .where(eq(settingsTable.id, 'singleton'))
-        .run();
-    });
+    db.transaction(
+      (tx) => {
+        const existing = tx
+          .select({ id: settingsTable.id })
+          .from(settingsTable)
+          .where(eq(settingsTable.id, 'singleton'))
+          .get();
+        if (!existing) return;
+        tx.update(settingsTable)
+          .set({
+            updatedAt: Date.now(),
+            serverSeq: nextServerSeq(tx),
+            timezone: SETTINGS_DEFAULTS.timezone,
+            dayStartHour: SETTINGS_DEFAULTS.dayStartHour,
+            theme: SETTINGS_DEFAULTS.theme,
+            mcpNotesAsDraft: true,
+            desiredRetention: SETTINGS_DEFAULTS.desiredRetention,
+            learningSteps: SETTINGS_DEFAULTS.learningSteps,
+            relearningSteps: SETTINGS_DEFAULTS.relearningSteps,
+            maximumInterval: SETTINGS_DEFAULTS.maximumInterval,
+            enableFuzz: true,
+            newPerDay: SETTINGS_DEFAULTS.newPerDay,
+            reviewsPerDay: SETTINGS_DEFAULTS.reviewsPerDay,
+            burySiblings: true,
+            leechThreshold: SETTINGS_DEFAULTS.leechThreshold,
+            leechAction: SETTINGS_DEFAULTS.leechAction,
+            model: SETTINGS_DEFAULTS.model,
+            weights: [],
+            weightsVersion: SETTINGS_DEFAULTS.weightsVersion
+          })
+          .where(eq(settingsTable.id, 'singleton'))
+          .run();
+      },
+      { behavior: 'immediate' }
+    );
   });
 }
 
@@ -352,21 +379,24 @@ export async function seedDeck(input: {
 }): Promise<string> {
   const id = input.id ?? uuidv7(Date.now());
   await withDb((db) => {
-    db.transaction((tx) => {
-      tx.insert(deck)
-        .values({
-          id,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          deletedAt: null,
-          deviceId: null,
-          serverSeq: nextServerSeq(tx),
-          groupName: input.groupName ?? null,
-          name: input.name,
-          description: ''
-        })
-        .run();
-    });
+    db.transaction(
+      (tx) => {
+        tx.insert(deck)
+          .values({
+            id,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            deletedAt: null,
+            deviceId: null,
+            serverSeq: nextServerSeq(tx),
+            groupName: input.groupName ?? null,
+            name: input.name,
+            description: ''
+          })
+          .run();
+      },
+      { behavior: 'immediate' }
+    );
   });
   return id;
 }
@@ -378,32 +408,35 @@ export async function seedCustomType(input: {
   const typeId = `zz-${uuidv7(Date.now())}`;
   const versionId = uuidv7(Date.now());
   await withDb((db) => {
-    db.transaction((tx) => {
-      tx.insert(noteType)
-        .values({
-          id: typeId,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          deletedAt: null,
-          deviceId: null,
-          serverSeq: nextServerSeq(tx),
-          name: input.name,
-          currentVersionId: versionId,
-          archivedAt: null
-        })
-        .run();
-      tx.insert(noteTypeVersion)
-        .values({
-          id: versionId,
-          typeId,
-          parentId: null,
-          definition: input.definition,
-          createdAt: Date.now(),
-          deviceId: null,
-          serverSeq: nextServerSeq(tx)
-        })
-        .run();
-    });
+    db.transaction(
+      (tx) => {
+        tx.insert(noteType)
+          .values({
+            id: typeId,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            deletedAt: null,
+            deviceId: null,
+            serverSeq: nextServerSeq(tx),
+            name: input.name,
+            currentVersionId: versionId,
+            archivedAt: null
+          })
+          .run();
+        tx.insert(noteTypeVersion)
+          .values({
+            id: versionId,
+            typeId,
+            parentId: null,
+            definition: input.definition,
+            createdAt: Date.now(),
+            deviceId: null,
+            serverSeq: nextServerSeq(tx)
+          })
+          .run();
+      },
+      { behavior: 'immediate' }
+    );
   });
   return { typeId, versionId };
 }
@@ -448,70 +481,73 @@ export async function seedNote(input: SeedNoteInput): Promise<{
   const now = Date.now();
 
   await withDb((db) => {
-    db.transaction((tx) => {
-      tx.insert(note)
-        .values({
-          id: noteId,
-          createdAt: now,
-          updatedAt: now,
-          deletedAt: null,
-          deviceId: null,
-          serverSeq: nextServerSeq(tx),
-          deckId: input.deckId,
-          notetype: input.notetype,
-          versionId,
-          fields: input.fields,
-          sortText,
-          checksum: noteChecksum,
-          status: input.status ?? 'active',
-          source: 'ui',
-          sourceRef: null
-        })
-        .run();
-
-      for (const computed of cards) {
-        tx.insert(card)
+    db.transaction(
+      (tx) => {
+        tx.insert(note)
           .values({
-            id: computed.id,
+            id: noteId,
             createdAt: now,
             updatedAt: now,
             deletedAt: null,
             deviceId: null,
             serverSeq: nextServerSeq(tx),
-            noteId,
-            templateId: computed.templateId,
-            cardOrd: computed.cardOrd,
             deckId: input.deckId,
-            state: input.cardOverrides?.state ?? 0,
-            dueAt: input.cardOverrides?.dueAt ?? now,
-            stability: null,
-            stabilityFast: null,
-            difficulty: null,
-            step: 0,
-            reps: 0,
-            lapses: input.cardOverrides?.lapses ?? 0,
-            lastReviewAt: null,
-            suspended: input.cardOverrides?.suspended ?? false,
-            buriedUntil: null,
-            modelVersion: 'FSRS-7'
+            notetype: input.notetype,
+            versionId,
+            fields: input.fields,
+            sortText,
+            checksum: noteChecksum,
+            status: input.status ?? 'active',
+            source: 'ui',
+            sourceRef: null
           })
           .run();
-      }
 
-      for (const tag of new Set((input.tags ?? []).map(normalizeTag).filter(Boolean))) {
-        tx.insert(noteTag)
-          .values({
-            noteId,
-            tag,
-            createdAt: now,
-            updatedAt: now,
-            deletedAt: null,
-            deviceId: null,
-            serverSeq: nextServerSeq(tx)
-          })
-          .run();
-      }
-    });
+        for (const computed of cards) {
+          tx.insert(card)
+            .values({
+              id: computed.id,
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
+              deviceId: null,
+              serverSeq: nextServerSeq(tx),
+              noteId,
+              templateId: computed.templateId,
+              cardOrd: computed.cardOrd,
+              deckId: input.deckId,
+              state: input.cardOverrides?.state ?? 0,
+              dueAt: input.cardOverrides?.dueAt ?? now,
+              stability: null,
+              stabilityFast: null,
+              difficulty: null,
+              step: 0,
+              reps: 0,
+              lapses: input.cardOverrides?.lapses ?? 0,
+              lastReviewAt: null,
+              suspended: input.cardOverrides?.suspended ?? false,
+              buriedUntil: null,
+              modelVersion: 'FSRS-7'
+            })
+            .run();
+        }
+
+        for (const tag of new Set((input.tags ?? []).map(normalizeTag).filter(Boolean))) {
+          tx.insert(noteTag)
+            .values({
+              noteId,
+              tag,
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
+              deviceId: null,
+              serverSeq: nextServerSeq(tx)
+            })
+            .run();
+        }
+      },
+      { behavior: 'immediate' }
+    );
   });
 
   return { noteId, cardIds: cards.map((item) => item.id) };
@@ -764,7 +800,24 @@ export async function waitForDimsDb(page: Page): Promise<void> {
   await page.waitForFunction(
     async () => {
       const databases = await indexedDB.databases();
-      return databases.some((database) => database.name === 'dims');
+      if (!databases.some((database) => database.name === 'dims')) return false;
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('dims');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        // The name can appear while Dexie is still upgrading the schema; wait
+        // until the stores our seeding transactions touch exist.
+        return (
+          db.objectStoreNames.contains('settings') &&
+          db.objectStoreNames.contains('sync_state') &&
+          db.objectStoreNames.contains('outbox') &&
+          db.objectStoreNames.contains('media_cache')
+        );
+      } finally {
+        db.close();
+      }
     },
     undefined,
     { timeout: 10_000 }
