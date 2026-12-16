@@ -6,7 +6,7 @@
  * back, which is how F 8-16 (tab closed mid-page) is tested.
  */
 import type { DimsDB } from '../db/dexie.js';
-import type { SyncEntity } from '../db/tables.js';
+import type { SchemaInboxRow, SyncEntity } from '../db/tables.js';
 import { getSyncState } from './state.js';
 import type { PullPage } from './protocol.js';
 import { applyOutboxOpLocally } from './reapply.js';
@@ -49,7 +49,6 @@ export async function applyPullPage(
   let inboxed = 0;
   let lastServerSeq = 0;
   const writtenTables = new Set<string>();
-
   await db.transaction(
     'rw',
     [
@@ -70,22 +69,47 @@ export async function applyPullPage(
     ],
     async () => {
       const changed = new Set<string>();
+      const markRow = (entity: SyncEntity, id: string): void => {
+        writtenTables.add(entity);
+        changed.add(`${entity}:${id}`);
+        applied += 1;
+      };
 
       for (const entity of APPLY_ORDER) {
         const rows = page.rows[entity];
-        if (!rows) continue;
+        if (!rows || rows.length === 0) continue;
 
-        for (const raw of rows) {
-          const row = raw as Record<string, unknown>;
-          const id = rowKey(entity, row);
-          if (!id) continue;
-
-          if (entity === 'note') {
+        if (entity === 'note') {
+          const candidates: Array<{
+            row: Record<string, unknown>;
+            id: string;
+            versionId: string;
+          }> = [];
+          const missingVersionIds = new Set<string>();
+          for (const raw of rows) {
+            const row = raw as Record<string, unknown>;
+            const id = rowKey(entity, row);
+            if (!id) continue;
             const versionId = String(row.version_id ?? '');
-            const exists =
-              pageVersionIds.has(versionId) || (await db.note_type_version.get(versionId));
-            if (!exists) {
-              await db.schema_inbox.put({
+            candidates.push({ row, id, versionId });
+            if (!pageVersionIds.has(versionId)) missingVersionIds.add(versionId);
+          }
+
+          // Resolve the version check for the page's notes in one batched read.
+          const storedVersionIds = new Set<string>();
+          if (missingVersionIds.size > 0) {
+            const versionIds = [...missingVersionIds];
+            const found = await db.note_type_version.bulkGet(versionIds);
+            for (let index = 0; index < versionIds.length; index += 1) {
+              if (found[index] !== undefined) storedVersionIds.add(versionIds[index]!);
+            }
+          }
+
+          const ready: Record<string, unknown>[] = [];
+          const deferred: SchemaInboxRow[] = [];
+          for (const { row, id, versionId } of candidates) {
+            if (!pageVersionIds.has(versionId) && !storedVersionIds.has(versionId)) {
+              deferred.push({
                 server_seq: Number(row.server_seq ?? 0),
                 entity,
                 payload: row
@@ -94,37 +118,82 @@ export async function applyPullPage(
               inboxed += 1;
               continue;
             }
+            ready.push(toLocalRow(entity, row));
+            markRow(entity, id);
+            lastServerSeq = Math.max(lastServerSeq, Number(row.server_seq ?? 0));
           }
+          if (ready.length > 0) await bulkPutRows(db, entity, ready);
+          if (deferred.length > 0) await db.schema_inbox.bulkPut(deferred);
+          continue;
+        }
 
-          await putRow(db, entity, row);
-          writtenTables.add(entity);
-          changed.add(`${entity}:${id}`);
-          applied += 1;
+        const localRows: Record<string, unknown>[] = [];
+        for (const raw of rows) {
+          const row = raw as Record<string, unknown>;
+          const id = rowKey(entity, row);
+          if (!id) continue;
+          localRows.push(toLocalRow(entity, row));
+          markRow(entity, id);
           lastServerSeq = Math.max(lastServerSeq, Number(row.server_seq ?? 0));
         }
+        if (localRows.length > 0) await bulkPutRows(db, entity, localRows);
       }
 
       // Definitions that arrived in this page can release inbox rows.
       const inboxRows = await db.schema_inbox.toArray();
-      for (const inbox of inboxRows) {
-        const row = inbox.payload;
-        const versionId = inbox.entity === 'note' ? String(row.version_id ?? '') : '';
-        const resolvable =
-          inbox.entity !== 'note' || (await db.note_type_version.get(versionId)) !== undefined;
-        if (!resolvable) continue;
-        const id = rowKey(inbox.entity, row);
-        await putRow(db, inbox.entity, row);
-        writtenTables.add(inbox.entity);
-        await db.schema_inbox.delete([inbox.server_seq, inbox.entity]);
-        writtenTables.add('schema_inbox');
-        if (id) changed.add(`${inbox.entity}:${id}`);
-        applied += 1;
+      if (inboxRows.length > 0) {
+        const inboxVersionIds = new Set<string>();
+        for (const inbox of inboxRows) {
+          if (inbox.entity === 'note') {
+            inboxVersionIds.add(String(inbox.payload.version_id ?? ''));
+          }
+        }
+        const resolvableVersions = new Set<string>();
+        if (inboxVersionIds.size > 0) {
+          const versionIds = [...inboxVersionIds];
+          const found = await db.note_type_version.bulkGet(versionIds);
+          for (let index = 0; index < versionIds.length; index += 1) {
+            if (found[index] !== undefined) resolvableVersions.add(versionIds[index]!);
+          }
+        }
+
+        const resolvedByEntity = new Map<SyncEntity, Record<string, unknown>[]>();
+        const inboxKeys: Array<[number, SyncEntity]> = [];
+        for (const inbox of inboxRows) {
+          const row = inbox.payload;
+          const versionId = inbox.entity === 'note' ? String(row.version_id ?? '') : '';
+          const resolvable = inbox.entity !== 'note' || resolvableVersions.has(versionId);
+          if (!resolvable) continue;
+          const id = rowKey(inbox.entity, row);
+          let list = resolvedByEntity.get(inbox.entity);
+          if (!list) {
+            list = [];
+            resolvedByEntity.set(inbox.entity, list);
+          }
+          list.push(toLocalRow(inbox.entity, row));
+          writtenTables.add(inbox.entity);
+          writtenTables.add('schema_inbox');
+          inboxKeys.push([inbox.server_seq, inbox.entity]);
+          if (id) changed.add(`${inbox.entity}:${id}`);
+          applied += 1;
+        }
+        for (const [entity, resolvedRows] of resolvedByEntity) {
+          await bulkPutRows(db, entity, resolvedRows);
+        }
+        if (inboxKeys.length > 0) await db.schema_inbox.bulkDelete(inboxKeys);
       }
 
       // Legacy duplicates are merged before outbox re-application so pending
-      // undo ops see the canonical server review id.
-      const merged = await mergeDuplicateLocalReviewData(db);
-      for (const table of merged.changedTables) writtenTables.add(table);
+      // undo ops see the canonical server review id. Skip the merge pass when
+      // no local temporary rows exist; the index count reads no review rows.
+      const [temporaryLogs, temporaryUndos] = await Promise.all([
+        db.review_log.where('server_seq').equals(0).count(),
+        db.review_undo.where('server_seq').equals(0).count()
+      ]);
+      if (temporaryLogs > 0 || temporaryUndos > 0) {
+        const merged = await mergeDuplicateLocalReviewData(db);
+        for (const table of merged.changedTables) writtenTables.add(table);
+      }
 
       const pending = await db.outbox.orderBy('device_seq').toArray();
       for (const op of pending) {
@@ -160,11 +229,15 @@ export async function applyPullPage(
   return { applied, inboxed, lastServerSeq, tables: [...writtenTables] };
 }
 
-async function putRow(db: DimsDB, entity: SyncEntity, row: Record<string, unknown>): Promise<void> {
+async function bulkPutRows(
+  db: DimsDB,
+  entity: SyncEntity,
+  rows: Record<string, unknown>[]
+): Promise<void> {
   const table = db.table(entity) as unknown as {
-    put(value: unknown): Promise<unknown>;
+    bulkPut(values: unknown[]): Promise<unknown>;
   };
-  await table.put(toLocalRow(entity, row));
+  await table.bulkPut(rows);
 }
 
 /**

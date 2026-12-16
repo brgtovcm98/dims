@@ -10,6 +10,7 @@ import { applyPullPage } from './pull.js';
 import { getSyncState } from './state.js';
 import { toStudyCard, toStudySettings } from '../db/mappers.js';
 import type { PullPage } from './protocol.js';
+import type { SyncEntity } from '../db/tables.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -527,4 +528,387 @@ describe('applyPullPage', () => {
     expect(toStudySettings(settings).enableFuzz).toBe(false);
     expect(toStudySettings(settings).burySiblings).toBe(true);
   });
+
+  it('produces the same final local copy as row-by-row application', async () => {
+    const reference = await createTestDb();
+    try {
+      await seedBuiltinData(reference, NOW);
+      const version = (await db.note_type_version.get('basic@1'))!;
+      const settings = (await db.settings.get('singleton'))!;
+      const customVersion = {
+        ...version,
+        id: 'custom@1',
+        type_id: 'custom',
+        parent_id: null,
+        server_seq: 5
+      };
+      const customType = {
+        id: 'custom',
+        name: 'Custom',
+        current_version_id: 'custom@1',
+        archived_at: null,
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: null,
+        device_id: 'device-a',
+        server_seq: 4
+      };
+      const newDeck = {
+        id: 'deck-new',
+        group_name: null,
+        name: 'New Deck',
+        description: '',
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: null,
+        device_id: 'device-a',
+        server_seq: 3
+      };
+      const noteBase = {
+        id: 'custom-note',
+        deck_id: 'deck-new',
+        notetype: 'custom',
+        version_id: 'custom@1',
+        fields: { front: 'A', back: 'B' },
+        sort_text: 'first',
+        checksum: 1,
+        status: 'active',
+        source: 'ui',
+        source_ref: null,
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: null,
+        device_id: 'device-a',
+        server_seq: 10
+      };
+      const duplicateNote = {
+        ...noteBase,
+        sort_text: 'second',
+        updated_at: NOW + 1,
+        server_seq: 11
+      };
+      const deferredNote = {
+        ...noteBase,
+        id: 'deferred-note',
+        version_id: 'missing@1',
+        sort_text: 'deferred',
+        server_seq: 12
+      };
+      const cardBase = {
+        id: 'card-custom-1',
+        note_id: 'custom-note',
+        template_id: 't1',
+        card_ord: 0,
+        deck_id: 'deck-new',
+        state: 0,
+        due_at: NOW,
+        stability: null,
+        stability_fast: null,
+        difficulty: null,
+        step: 0,
+        reps: 0,
+        lapses: 0,
+        last_review_at: null,
+        suspended: 0,
+        buried_until: null,
+        model_version: 'FSRS-7',
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: null,
+        device_id: 'device-a',
+        server_seq: 13
+      };
+      const secondCard = {
+        ...cardBase,
+        id: 'card-custom-2',
+        card_ord: 1,
+        suspended: true,
+        server_seq: 14
+      };
+      const tagBase = {
+        note_id: 'custom-note',
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: null,
+        device_id: 'device-a'
+      };
+      const reviewLog = {
+        id: 'log-custom-1',
+        card_id: 'custom-note',
+        kind: 'review',
+        rating: 3,
+        review_time: NOW,
+        state_before: 0,
+        due_before: NOW,
+        last_review_before: null,
+        stability_before: null,
+        stability_fast_before: null,
+        difficulty_before: null,
+        step_before: 0,
+        reps_before: 0,
+        lapses_before: 0,
+        duration_ms: 500,
+        device_id: 'device-a',
+        device_seq: 1,
+        server_seq: 17,
+        server_received_at: NOW,
+        model_version: 'FSRS-7',
+        weights_version: 1,
+        buried_card_ids: []
+      };
+      const reviewUndo = {
+        id: 'undo-custom-1',
+        review_id: 'log-custom-1',
+        created_at: NOW,
+        device_id: 'device-a',
+        device_seq: 1,
+        server_seq: 18
+      };
+      const media = {
+        sha256: 'a'.repeat(64),
+        original_filename: 'x.png',
+        mime: 'image/png',
+        size: 10,
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: null,
+        device_id: 'device-a',
+        server_seq: 19
+      };
+      const serverSettings = {
+        ...settings,
+        new_per_day: 7,
+        mcp_notes_as_draft: false,
+        enable_fuzz: false,
+        bury_siblings: true,
+        updated_at: NOW + 5,
+        server_seq: 20
+      };
+      const pullPage = page({
+        settings: [serverSettings],
+        deck: [newDeck],
+        note_type_version: [customVersion],
+        note_type: [customType],
+        note: [noteBase, duplicateNote, deferredNote],
+        card: [cardBase, secondCard],
+        note_tag: [
+          { ...tagBase, tag: 'tag-a', server_seq: 15 },
+          { ...tagBase, tag: 'tag-b', server_seq: 16 }
+        ],
+        review_log: [reviewLog],
+        review_undo: [reviewUndo],
+        media: [media]
+      });
+
+      const batched = await applyPullPage(db, pullPage);
+      const sequential = await applyPullPageIndividually(reference, pullPage);
+
+      const tables = [
+        'settings',
+        'deck',
+        'note_type',
+        'note_type_version',
+        'note',
+        'card',
+        'note_tag',
+        'review_log',
+        'review_undo',
+        'media',
+        'schema_inbox',
+        'outbox',
+        'sync_state'
+      ];
+      for (const table of tables) {
+        expect(await db.table(table).toArray()).toEqual(await reference.table(table).toArray());
+      }
+      expect((await db.card.get('card-custom-2'))?.suspended).toBe(1);
+      expect((await db.note.get('custom-note'))?.sort_text).toBe('second');
+      expect(await db.note.get('deferred-note')).toBeUndefined();
+      expect(await db.schema_inbox.count()).toBe(1);
+      expect(batched).toEqual(sequential);
+    } finally {
+      await reference.delete();
+    }
+  });
+
+  it('rolls back earlier table batches when a later table write fails', async () => {
+    await addNote();
+    const card = (await db.card.where('note_id').equals('note-1').first())!;
+    const note = (await db.note.get('note-1'))!;
+    const failingId = 'card-rollback-fail';
+    const serverCard = { ...card, state: 2, server_seq: 42, updated_at: NOW + 1 };
+    const serverNote = { ...note, sort_text: 'ROLLBACK', server_seq: 41 };
+    const serverDeck = {
+      id: 'deck-rollback',
+      group_name: null,
+      name: 'Rollback',
+      description: '',
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      device_id: 'device-a',
+      server_seq: 40
+    };
+    const newCard = { ...card, id: failingId, note_id: 'note-1', server_seq: 43 };
+    const hook = (primaryKey: unknown): void => {
+      if (primaryKey === failingId) throw new Error('batch failed');
+    };
+    db.card.hook('creating', hook);
+    try {
+      await expect(
+        applyPullPage(
+          db,
+          page({ deck: [serverDeck], note: [serverNote], card: [serverCard, newCard] })
+        )
+      ).rejects.toThrow('batch failed');
+    } finally {
+      db.card.hook.creating.unsubscribe(hook);
+    }
+
+    expect(await db.deck.get('deck-rollback')).toBeUndefined();
+    expect((await db.note.get('note-1'))?.sort_text).not.toBe('ROLLBACK');
+    expect(await db.card.get(card.id)).toMatchObject({
+      state: card.state,
+      server_seq: card.server_seq
+    });
+    expect(await db.card.get(failingId)).toBeUndefined();
+    expect((await getSyncState(db)).last_server_seq).toBe(0);
+  });
 });
+
+async function applyPullPageIndividually(
+  target: DimsDB,
+  pullPage: PullPage
+): Promise<{ applied: number; inboxed: number; lastServerSeq: number; tables: string[] }> {
+  const pageVersionIds = new Set(
+    (pullPage.rows.note_type_version ?? []).map((row) => String((row as { id?: unknown }).id))
+  );
+  let applied = 0;
+  let inboxed = 0;
+  let lastServerSeq = 0;
+  const writtenTables = new Set<string>();
+  const applyOrder: readonly SyncEntity[] = [
+    'note_type_version',
+    'note_type',
+    'deck',
+    'note',
+    'card',
+    'note_tag',
+    'review_log',
+    'review_undo',
+    'settings',
+    'media'
+  ];
+  const keyOf = (entity: SyncEntity, row: Record<string, unknown>): string | null => {
+    if (entity === 'settings') return 'singleton';
+    if (entity === 'note_tag') return `${String(row.note_id ?? '')}:${String(row.tag ?? '')}`;
+    if (entity === 'media') return String(row.sha256 ?? '');
+    return row.id === undefined ? null : String(row.id);
+  };
+  const toLocal = (entity: SyncEntity, row: Record<string, unknown>): Record<string, unknown> => {
+    if (entity === 'card' && typeof row.suspended === 'boolean') {
+      return { ...row, suspended: row.suspended ? 1 : 0 };
+    }
+    if (entity === 'settings') {
+      let out = row;
+      for (const key of ['mcp_notes_as_draft', 'enable_fuzz', 'bury_siblings'] as const) {
+        const value = row[key];
+        if (typeof value === 'boolean') {
+          if (out === row) out = { ...row };
+          out[key] = value ? 1 : 0;
+        }
+      }
+      return out;
+    }
+    return row;
+  };
+  const putOne = async (entity: SyncEntity, row: Record<string, unknown>): Promise<void> => {
+    await target.table(entity).put(toLocal(entity, row));
+  };
+
+  await target.transaction(
+    'rw',
+    [
+      target.settings,
+      target.deck,
+      target.note_type,
+      target.note_type_version,
+      target.note,
+      target.card,
+      target.note_tag,
+      target.review_log,
+      target.review_undo,
+      target.media,
+      target.schema_inbox,
+      target.schema_conflict,
+      target.outbox,
+      target.sync_state
+    ],
+    async () => {
+      const changed = new Set<string>();
+      for (const entity of applyOrder) {
+        const rows = pullPage.rows[entity];
+        if (!rows) continue;
+        for (const raw of rows) {
+          const row = raw as Record<string, unknown>;
+          const id = keyOf(entity, row);
+          if (!id) continue;
+          if (entity === 'note') {
+            const versionId = String(row.version_id ?? '');
+            const exists =
+              pageVersionIds.has(versionId) || (await target.note_type_version.get(versionId));
+            if (!exists) {
+              await target.schema_inbox.put({
+                server_seq: Number(row.server_seq ?? 0),
+                entity,
+                payload: row
+              });
+              writtenTables.add('schema_inbox');
+              inboxed += 1;
+              continue;
+            }
+          }
+          await putOne(entity, row);
+          writtenTables.add(entity);
+          changed.add(`${entity}:${id}`);
+          applied += 1;
+          lastServerSeq = Math.max(lastServerSeq, Number(row.server_seq ?? 0));
+        }
+      }
+
+      for (const inbox of await target.schema_inbox.toArray()) {
+        const row = inbox.payload;
+        const versionId = inbox.entity === 'note' ? String(row.version_id ?? '') : '';
+        const resolvable =
+          inbox.entity !== 'note' || (await target.note_type_version.get(versionId)) !== undefined;
+        if (!resolvable) continue;
+        const id = keyOf(inbox.entity, row);
+        await putOne(inbox.entity, row);
+        writtenTables.add(inbox.entity);
+        await target.schema_inbox.delete([inbox.server_seq, inbox.entity]);
+        writtenTables.add('schema_inbox');
+        if (id) changed.add(`${inbox.entity}:${id}`);
+        applied += 1;
+      }
+
+      const previousState = await target.sync_state.get('singleton');
+      const state = previousState ?? (await getSyncState(target));
+      const nextState = {
+        ...state,
+        last_server_seq: Math.max(state.last_server_seq, pullPage.next_since ?? lastServerSeq),
+        server_epoch: pullPage.epoch,
+        last_backup_at: pullPage.last_backup_at
+      };
+      if (
+        nextState.last_server_seq !== state.last_server_seq ||
+        nextState.server_epoch !== state.server_epoch ||
+        nextState.last_backup_at !== state.last_backup_at
+      ) {
+        await target.sync_state.put(nextState);
+        writtenTables.add('sync_state');
+      }
+      void changed;
+    }
+  );
+  return { applied, inboxed, lastServerSeq, tables: [...writtenTables] };
+}

@@ -349,6 +349,76 @@ describe('review_log id merge across devices', () => {
     expect((await db.review_undo.get('local-undo-1'))?.review_id).toBe('legacy-server-review-id');
   });
 
+  it('merges a local temporary review_log with a server row delivered in the same pull page', async () => {
+    await saveNoteLocally(store, {
+      id: 'note-page-merge',
+      deckId: 'deck-1',
+      notetype: 'basic',
+      versionId: 'basic@1',
+      fields: { front: 'Page merge', back: 'Back' },
+      now: NOW
+    });
+    const card = (await db.card.where('note_id').equals('note-page-merge').first())!;
+    const first = await reviewCardLocally(store, {
+      cardId: card.id,
+      rating: Rating.Good,
+      durationMs: 500,
+      now: NOW + 1_000
+    });
+    const localRow = (await db.review_log.get(first.logId))!;
+    expect(localRow.server_seq).toBe(0);
+    await db.outbox.clear();
+    await db.review_undo.put({
+      id: 'local-undo-page',
+      review_id: localRow.id,
+      created_at: NOW + 3_000,
+      device_id: 'device-a',
+      device_seq: 99,
+      server_seq: 0
+    });
+    await db.outbox.put({
+      device_seq: 99,
+      kind: 'undo',
+      entity: 'card',
+      entity_id: localRow.card_id,
+      payload: { id: 'local-undo-page', card_id: localRow.card_id, review_id: localRow.id },
+      client_time: NOW + 3_000
+    });
+
+    // Both server rows arrive in this page: the legacy review row has no
+    // device_seq and a new id, and the server undo points at the old local id.
+    const serverReview = {
+      ...localRow,
+      id: 'server-page-review-id',
+      server_seq: 13,
+      server_received_at: NOW + 5_000,
+      device_seq: undefined as unknown as number
+    };
+    const serverUndo = {
+      id: 'server-page-undo',
+      review_id: localRow.id,
+      created_at: NOW + 3_000,
+      device_id: 'device-a',
+      device_seq: undefined as unknown as number,
+      server_seq: 14
+    };
+    await applyPullPage(db, page({ review_log: [serverReview], review_undo: [serverUndo] }));
+
+    expect(await db.review_log.count()).toBe(1);
+    expect(await db.review_log.get(localRow.id)).toBeUndefined();
+    expect(await db.review_log.get('server-page-review-id')).toMatchObject({
+      device_seq: first.deviceSeq,
+      server_seq: 13
+    });
+    expect(await db.review_undo.count()).toBe(1);
+    expect(await db.review_undo.get('local-undo-page')).toBeUndefined();
+    expect(await db.review_undo.get('server-page-undo')).toMatchObject({
+      review_id: 'server-page-review-id',
+      device_seq: 99
+    });
+    expect((await db.outbox.get(99))?.payload.review_id).toBe('server-page-review-id');
+  });
+
   it('merges legacy review_undo duplicates and counts unique undone reviews for the limit', async () => {
     await saveNoteLocally(store, {
       id: 'note-undo-1',
