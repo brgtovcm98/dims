@@ -31,14 +31,15 @@
     NoteTypeField,
     NoteTypeTemplateHtml
   } from '../../shared/types.js';
+  import { pathnameForResolve } from '../paths.js';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import CardView from '../components/CardView.svelte';
   import Icon from '../components/Icon.svelte';
   import TextField from '../components/TextField.svelte';
   import NoteTypeFieldTable from './NoteTypeFieldTable.svelte';
-  import BlockTemplateEditor from '../note-types/BlockTemplateEditor.svelte';
-  import HtmlCssEditor from '../note-types/HtmlCssEditor.svelte';
-  import type { HtmlCssStarter } from '../note-types/html-css-editor.js';
+  import BlockTemplateEditor from './BlockTemplateEditor.svelte';
+  import HtmlCssEditor from './HtmlCssEditor.svelte';
+  import type { HtmlCssStarter } from './html-css-editor.js';
   import { getRuntime } from '../runtime.js';
   import { app } from '../state/app.svelte.js';
   import {
@@ -695,9 +696,8 @@
       return;
     }
     if (pending.href) {
-      // Dynamic target captured from beforeNavigate/back button.
-      // eslint-disable-next-line svelte/no-navigation-without-resolve
-      void goto(pending.href).catch(() => {
+      // Internal target captured before navigation; resolve() takes it as a pathname.
+      void goto(resolve(pathnameForResolve(pending.href) as '')).catch(() => {
         allowLeave = false;
       });
       return;

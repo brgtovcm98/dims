@@ -22,3 +22,11 @@ export function hrefSuffix(options: HrefSuffixOptions = {}): HrefSuffix {
   if (fragment) return `#${fragment}`;
   return '';
 }
+
+/**
+ * Converts a resolved internal href (including query and hash) into the
+ * pathname form expected by `$app/paths.resolve()`: no leading slash.
+ */
+export function pathnameForResolve(href: string): string {
+  return href.startsWith('/') ? href.slice(1) : href;
+}
