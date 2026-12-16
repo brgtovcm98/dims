@@ -13,6 +13,7 @@ import {
   openDeviceContext,
   openSecondDevice,
   rateCurrent,
+  revealNoteRow,
   saveNote,
   seedDeck,
   seedNote,
@@ -114,9 +115,7 @@ test('two-device sync: note add, edit and review pull to the other device', asyn
         .toBe(addedFront);
       await pageB.goto('/notes');
       await expect(pageB.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
-      await expect(
-        pageB.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: addedFront })
-      ).toBeVisible();
+      await expect(await revealNoteRow(pageB, addedFront)).toBeVisible();
     });
 
     await test.step('device A edits the note and device B pulls the edit', async () => {
@@ -162,9 +161,9 @@ test('two-device sync: note add, edit and review pull to the other device', asyn
 
       await pageB.goto('/notes');
       await expect(pageB.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
-      await expect(
-        pageB.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: editedFront })
-      ).toBeVisible();
+      await expect(await revealNoteRow(pageB, editedFront)).toBeVisible();
+      await pageB.getByRole('searchbox', { name: '검색' }).fill(addedFront);
+      await expect(pageB.locator('.notes-screen p.count')).toHaveText(/^0 \/ \d+개$/);
       await expect(
         pageB.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: addedFront })
       ).toHaveCount(0);
@@ -333,9 +332,9 @@ test('two-device sync: concurrent edits resolve by updated_at LWW and offline re
       expect(serverAfter?.updatedAt).toBe(winnerUpdatedAt);
 
       await pageA.goto('/notes');
-      await expect(
-        pageA.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: lwwBFront })
-      ).toBeVisible();
+      await expect(await revealNoteRow(pageA, lwwBFront)).toBeVisible();
+      await pageA.getByRole('searchbox', { name: '검색' }).fill(lwwAFront);
+      await expect(pageA.locator('.notes-screen p.count')).toHaveText(/^0 \/ \d+개$/);
       await expect(
         pageA.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: lwwAFront })
       ).toHaveCount(0);

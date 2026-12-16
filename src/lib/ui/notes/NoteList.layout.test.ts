@@ -167,6 +167,50 @@ describe('NoteList delayed skeleton loading (H 2절, J 4절)', () => {
     expect(target.textContent).not.toContain('불러오는 중');
   });
 
+  it('select-all selects every filtered note, not only the virtualized rows', async () => {
+    setViewportWidth(1280);
+    const db = getRuntime().db;
+    for (let index = 0; index < 29; index += 1) {
+      await db.note.put({
+        id: `bulk-note-${index}`,
+        deck_id: 'deck-1',
+        notetype: 'basic',
+        version_id: 'basic@1',
+        fields: { front: `Bulk note ${String(index).padStart(2, '0')}`, back: '답' },
+        sort_text: `Bulk note ${String(index).padStart(2, '0')}`,
+        checksum: 100 + index,
+        status: 'active',
+        source: 'ui',
+        source_ref: null,
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: null,
+        device_id: null,
+        server_seq: 100 + index
+      });
+    }
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    instances.push(mount(NoteList, { target }));
+
+    await waitFor(
+      () => target.querySelector('table[aria-label="노트 목록"] [data-note-row]') !== null
+    );
+    await waitFor(() => target.querySelector('p.count')?.textContent === '30 / 30개');
+    const renderedRows = target.querySelectorAll('table[aria-label="노트 목록"] [data-note-row]');
+    expect(renderedRows.length).toBeLessThan(30);
+
+    const selectAll = target.querySelector<HTMLInputElement>('input[aria-label="전체 선택"]')!;
+    selectAll.click();
+    await flush();
+    expect(target.querySelector('.bulk strong')?.textContent).toBe('30개 선택됨');
+
+    selectAll.click();
+    await flush();
+    expect(target.querySelector('.bulk')).toBeNull();
+  });
+
   it('shows a skeleton after 0.3s while data is still loading', async () => {
     setViewportWidth(1280);
     const db = getRuntime().db;

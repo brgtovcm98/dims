@@ -8,7 +8,14 @@
 import { readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page
+} from '@playwright/test';
 import { computeCards, extractSortText } from '../../src/lib/core/cardgen/index.js';
 import { uuidv7 } from '../../src/lib/core/ids/uuidv7.js';
 import { builtinNoteType, type BuiltinNoteTypeId } from '../../src/lib/core/notetype/index.js';
@@ -615,6 +622,60 @@ export async function openSecondDevice(
     isMobile: use.isMobile
   });
   return openDeviceContext(context, options);
+}
+
+/**
+ * Virtual-scroll aware lookup for a P04 note row. Returns the visible row when
+ * it is already mounted and otherwise scrolls the fixed-height list until the
+ * row enters the rendered window (docs/J 8절 "노트 목록").
+ */
+export async function revealNoteRow(page: Page, text: string): Promise<Locator> {
+  const isPhone = await page.evaluate(() => window.matchMedia('(max-width: 767px)').matches);
+  const rowSelector = isPhone
+    ? 'ul.card-list li.note-card[data-note-card]'
+    : 'table[aria-label="노트 목록"] tbody tr[data-note-row]';
+  const scrollerSelector = isPhone ? '.card-scroller' : '.table-wrap';
+  const row = page.locator(rowSelector).filter({ hasText: text });
+  await expect(page.locator('.notes-screen p.count')).toHaveText(/^\d+ \/ \d+개$/, {
+    timeout: 20_000
+  });
+  if ((await row.count()) > 0) return row.first();
+
+  const found = await page.evaluate(
+    async ({ rowSelector, scrollerSelector, text }) => {
+      const scroller = document.querySelector<HTMLElement>(scrollerSelector);
+      if (!scroller) return false;
+      const hasRow = () =>
+        Array.from(document.querySelectorAll<HTMLElement>(rowSelector)).some((element) =>
+          (element.textContent ?? '').includes(text)
+        );
+      const frame = () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        );
+      const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const step = Math.max(120, Math.floor(scroller.clientHeight * 0.9));
+      if (scroller.scrollTop > 0) {
+        scroller.scrollTop = 0;
+        await frame();
+        if (hasRow()) return true;
+      }
+      let position = scroller.scrollTop;
+      while (position < max) {
+        position = Math.min(max, position + step);
+        scroller.scrollTop = position;
+        await frame();
+        if (hasRow()) return true;
+      }
+      return hasRow();
+    },
+    { rowSelector, scrollerSelector, text }
+  );
+  if (found) {
+    await expect(row.first()).toBeVisible();
+    return row.first();
+  }
+  throw new Error(`note row not found in virtual list: ${text}`);
 }
 
 export async function waitForLocalCopy(page: Page): Promise<void> {

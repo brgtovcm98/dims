@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { SvelteSet } from 'svelte/reactivity';
   import { saveNoteLocally } from '../../client/write/actions/note.js';
   import { setCardSuspendedLocally } from '../../client/write/actions/card.js';
   import { resetCardLocally } from '../../client/write/actions/reset.js';
@@ -23,6 +22,9 @@
     EMPTY_FILTERS,
     filterNoteItems,
     NOTE_LIST_PANEL_QUERY,
+    removeFromSelection,
+    toggleAllSelection,
+    toggleSelection,
     NOTE_LIST_PHONE_QUERY,
     type NoteFilters
   } from './model.js';
@@ -51,16 +53,16 @@
   let isPhone = $state(false);
   let panelLayout = $state(false);
 
-  let notes = $state<NoteRow[]>([]);
-  let cards = $state<CardRow[]>([]);
-  let tags = $state<NoteTagRow[]>([]);
-  let decks = $state<DeckRow[]>([]);
-  let types = $state<NoteTypeRow[]>([]);
-  let versions = $state<NoteTypeVersionRow[]>([]);
-  let settings = $state<SettingsRow | null>(null);
+  let notes = $state.raw<NoteRow[]>([]);
+  let cards = $state.raw<CardRow[]>([]);
+  let tags = $state.raw<NoteTagRow[]>([]);
+  let decks = $state.raw<DeckRow[]>([]);
+  let types = $state.raw<NoteTypeRow[]>([]);
+  let versions = $state.raw<NoteTypeVersionRow[]>([]);
+  let settings = $state.raw<SettingsRow | null>(null);
 
   let filters = $state<NoteFilters>({ ...EMPTY_FILTERS });
-  const selected = new SvelteSet<string>();
+  let selected = $state.raw<Set<string>>(new Set<string>());
   let panelNoteId = $state<string | null>(null);
   let panelDirty = $state(false);
   let pendingPanelId = $state<string | null>(null);
@@ -79,6 +81,31 @@
   let reviewBadge = $derived(countReviewBadge(items));
   let allTags = $derived(collectTags(items));
   let deckOptions = $derived(buildDeckFilterOptions(decks));
+  let filterResetKey = $derived(
+    [
+      filters.search,
+      filters.deck,
+      filters.tag,
+      filters.notetype,
+      filters.status,
+      filters.cardState,
+      filters.suspended,
+      filters.leech ? '1' : '0'
+    ].join('\u0000')
+  );
+  let selectState = $derived.by(() => {
+    if (visible.length === 0) return 'none' as const;
+    let any = false;
+    let all = true;
+    for (const row of visible) {
+      if (selected.has(row.id)) any = true;
+      else {
+        all = false;
+        if (any) break;
+      }
+    }
+    return all ? ('all' as const) : any ? ('some' as const) : ('none' as const);
+  });
   let now = $derived(Date.now());
   let deckChoices = $derived(
     decks
@@ -106,6 +133,8 @@
     const updatePanelLayout = () => (panelLayout = panelMedia.matches);
     updatePanelLayout();
     panelMedia.addEventListener('change', updatePanelLayout);
+    const onPageHide = () => cancelActivePhase2();
+    window.addEventListener('pagehide', onPageHide);
     const unsubscribe = getRuntime().bus.subscribe((message) => {
       if (
         message.tables.some((table) =>
@@ -117,43 +146,140 @@
     });
     return () => {
       window.clearTimeout(skeletonTimer);
+      window.removeEventListener('pagehide', onPageHide);
+      loadToken += 1;
+      cancelActivePhase2();
       unsubscribe();
       media.removeEventListener('change', updateDevice);
       panelMedia.removeEventListener('change', updatePanelLayout);
     };
   });
 
+  const PHASE2_CHUNK = 2000;
+  let loadToken = 0;
+  let activePhase2Cancel: (() => void) | null = null;
+
+  function cancelActivePhase2(): void {
+    const cancel = activePhase2Cancel;
+    activePhase2Cancel = null;
+    cancel?.();
+  }
+
+  function yieldToBrowser(): Promise<void> {
+    if (typeof MessageChannel === 'undefined') {
+      return new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    return new Promise((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        channel.port1.close();
+        resolve();
+      };
+      channel.port2.postMessage(0);
+    });
+  }
+
+  async function readChunks<T, K>(
+    page: (after: K | undefined) => Promise<T[]>,
+    lastKey: (rows: T[]) => K,
+    isCurrent: () => boolean
+  ): Promise<T[] | null> {
+    const all: T[] = [];
+    let after: K | undefined;
+    for (;;) {
+      const chunk = await page(after);
+      if (!isCurrent()) return null;
+      if (chunk.length === 0) break;
+      for (const row of chunk) all.push(row);
+      if (chunk.length < PHASE2_CHUNK) break;
+      after = lastKey(chunk);
+      await yieldToBrowser();
+      if (!isCurrent()) return null;
+    }
+    return all;
+  }
+
   async function load(showLoading = true) {
+    cancelActivePhase2();
+    const token = ++loadToken;
+    let cancelled = false;
     if (showLoading) loading = true;
     error = '';
     try {
-      const [noteRows, cardRows, tagRows, deckRows, typeRows, versionRows, settingsRow] =
-        await Promise.all([
-          store.db.note.filter((row) => row.deleted_at === null).toArray(),
-          store.db.card.filter((row) => row.deleted_at === null).toArray(),
-          store.db.note_tag.filter((row) => row.deleted_at === null).toArray(),
-          store.db.deck.filter((row) => row.deleted_at === null).toArray(),
-          store.db.note_type.toArray(),
-          store.db.note_type_version.toArray(),
-          store.db.settings.get('singleton')
-        ]);
-      notes = noteRows;
-      cards = cardRows;
-      tags = tagRows;
-      decks = deckRows;
+      // Small tables are started before the large note read so their results
+      // are not stuck behind the note array clone on the main thread.
+      const deckPromise = store.db.deck.toArray();
+      const typePromise = store.db.note_type.toArray();
+      const versionPromise = store.db.note_type_version.toArray();
+      const settingsPromise = store.db.settings.get('singleton');
+      const notePromise = store.db.note.toArray();
+      const [deckRows, typeRows, versionRows, settingsRow, noteRows] = await Promise.all([
+        deckPromise,
+        typePromise,
+        versionPromise,
+        settingsPromise,
+        notePromise
+      ]);
+      if (token !== loadToken) return;
+      notes = noteRows.filter((row) => row.deleted_at === null);
+      decks = deckRows.filter((row) => row.deleted_at === null);
       types = typeRows;
       versions = versionRows;
       settings = settingsRow ?? null;
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : '노트를 불러오지 못했습니다';
-    } finally {
       loading = false;
+
+      // Cards and tags are needed for status chips, tags and due dates, but
+      // reading them before the first rows delays initial paint by seconds.
+      // Read them in small chunks after the first paint, yielding between
+      // chunks so navigation/scroll input and a fresh visit never wait behind
+      // one long IndexedDB clone.
+      const cancelPhase2 = () => {
+        cancelled = true;
+      };
+      activePhase2Cancel = cancelPhase2;
+      const isCurrent = () => !cancelled && token === loadToken;
+      const cardRows = await readChunks<CardRow, string>(
+        (after) =>
+          store.db.card
+            .where(':id')
+            .above(after ?? '')
+            .limit(PHASE2_CHUNK)
+            .toArray(),
+        (rows) => rows[rows.length - 1]!.id,
+        isCurrent
+      );
+      if (cardRows === null) return;
+      const tagRows = await readChunks<NoteTagRow, [string, string]>(
+        (after) =>
+          store.db.note_tag
+            .where(':id')
+            .above(after ?? ['', ''])
+            .limit(PHASE2_CHUNK)
+            .toArray(),
+        (rows) => {
+          const last = rows[rows.length - 1]!;
+          return [last.note_id, last.tag];
+        },
+        isCurrent
+      );
+      if (tagRows === null) return;
+      if (activePhase2Cancel === cancelPhase2) activePhase2Cancel = null;
+      cards = cardRows.filter((row) => row.deleted_at === null);
+      tags = tagRows.filter((row) => row.deleted_at === null);
+    } catch (cause) {
+      if (token === loadToken && !cancelled) {
+        error = cause instanceof Error ? cause.message : '노트를 불러오지 못했습니다';
+        loading = false;
+      }
     }
   }
 
   function toggle(id: string) {
-    if (selected.has(id)) selected.delete(id);
-    else selected.add(id);
+    selected = toggleSelection(selected, id);
+  }
+
+  function toggleAll() {
+    selected = toggleAllSelection(selected, visible, selectState === 'all');
   }
 
   function openPanel(id: string) {
@@ -210,7 +336,9 @@
     try {
       const idSet = new Set(ids);
       for (const note of notes.filter((row) => idSet.has(row.id))) await work(note);
-      for (const id of ids) selected.delete(id);
+      if (ids.some((id) => selected.has(id))) {
+        selected = removeFromSelection(selected, ids);
+      }
       await load(false);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : '일괄 작업에 실패했습니다';
@@ -274,7 +402,7 @@
           if (current.some((tag) => removeSet.has(tag))) tagRemoved = true;
         }
       }
-      selected.clear();
+      selected = new Set<string>();
       await load(false);
       if (deckMoved && tagsChanged) notice = '덱을 옮기고 태그를 편집했습니다';
       else if (deckMoved) notice = '덱을 옮겼습니다';
@@ -438,7 +566,11 @@
               {selected}
               timezone={settings?.timezone ?? 'UTC'}
               {now}
+              allSelected={selectState === 'all'}
+              someSelected={selectState === 'some'}
+              scrollResetKey={filterResetKey}
               onToggle={toggle}
+              onToggleAll={toggleAll}
               onActivate={openRow}
             />
           {:else}
@@ -447,7 +579,11 @@
               {selected}
               timezone={settings?.timezone ?? 'UTC'}
               {now}
+              allSelected={selectState === 'all'}
+              someSelected={selectState === 'some'}
+              scrollResetKey={filterResetKey}
               onToggle={toggle}
+              onToggleAll={toggleAll}
               onActivate={openRow}
               onEdit={editRow}
               onDelete={(id) => askDelete([id])}
@@ -480,7 +616,7 @@
       selectedCount={selected.size}
       {busy}
       {deleteReady}
-      onClear={() => selected.clear()}
+      onClear={() => (selected = new Set<string>())}
       onMoveDeck={() => openBulkDialog('deck')}
       onEditTags={() => openBulkDialog('tags')}
       onSuspend={() => setSuspended(true)}

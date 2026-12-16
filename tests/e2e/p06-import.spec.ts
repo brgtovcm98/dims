@@ -7,6 +7,7 @@ import {
   goOnline,
   ensureDeck,
   openWithSession,
+  revealNoteRow,
   unique
 } from './helpers';
 
@@ -176,11 +177,11 @@ test('P06 5: CSV/TSV import walks file, settings, preview, run and opens importe
       timeout: 10_000
     })
     .toBe(1);
-  await expect(page.getByRole('link', { name: `${token}-りんご`, exact: true })).toBeVisible({
-    timeout: 20_000
-  });
+  const firstRow = await revealNoteRow(page, `${token}-りんご`);
+  await expect(firstRow.getByRole('link', { name: `${token}-りんご`, exact: true })).toBeVisible();
+  const secondRow = await revealNoteRow(page, `${token}-Question, one?`);
   await expect(
-    page.getByRole('link', { name: `${token}-Question, one?`, exact: true })
+    secondRow.getByRole('link', { name: `${token}-Question, one?`, exact: true })
   ).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });

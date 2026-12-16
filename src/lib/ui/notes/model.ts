@@ -107,6 +107,15 @@ export function deckLabel(deck: Pick<DeckRow, 'group_name' | 'name'> | undefined
   return deck.group_name ? `${deck.group_name} / ${deck.name}` : deck.name;
 }
 
+export function countAdvancedFilters(filters: NoteFilters): number {
+  return [
+    filters.status !== 'all',
+    filters.cardState !== 'all',
+    filters.suspended !== 'all',
+    filters.leech
+  ].filter(Boolean).length;
+}
+
 function noteSubtitle(fields: Record<string, string> | null | undefined, sortText: string): string {
   const normalizedSort = normalizeSortText(sortText);
   for (const value of Object.values(fields ?? {})) {
@@ -119,13 +128,15 @@ function noteSubtitle(fields: Record<string, string> | null | undefined, sortTex
   return '';
 }
 
-export function countAdvancedFilters(filters: NoteFilters): number {
-  return [
-    filters.status !== 'all',
-    filters.cardState !== 'all',
-    filters.suspended !== 'all',
-    filters.leech
-  ].filter(Boolean).length;
+function noteSearchText(
+  fields: Record<string, string> | null | undefined,
+  sortText: string
+): string {
+  return normalizeSortText(
+    `${sortText} ${Object.values(fields ?? {})
+      .map(plainText)
+      .join(' ')}`
+  );
 }
 
 export function buildNoteListItems(input: {
@@ -166,10 +177,13 @@ export function buildNoteListItems(input: {
         .map((card) => card.due_at)
         .filter((value): value is number => Number.isFinite(value));
 
-      return {
+      const fields = row.fields;
+      const sortText = row.sort_text;
+      let cachedSubtitle: string | undefined;
+      let cachedSearchText: string | undefined;
+      const item = {
         id: row.id,
         sortText: row.sort_text,
-        subtitle: noteSubtitle(row.fields, row.sort_text),
         notetype: row.notetype,
         notetypeName: typeNameById.get(row.notetype) ?? row.notetype,
         deckId: row.deck_id,
@@ -181,13 +195,25 @@ export function buildNoteListItems(input: {
         cardStates: [...new Set(cards.map((card) => card.state))].sort(),
         suspended: cards.some((card) => card.suspended === 1),
         leech: tags.includes('leech') || cards.some((card) => card.lapses >= threshold),
-        updatedAt: row.updated_at,
-        searchText: normalizeSortText(
-          `${row.sort_text} ${Object.values(row.fields ?? {})
-            .map(plainText)
-            .join(' ')}`
-        )
-      } satisfies NoteListItem;
+        updatedAt: row.updated_at
+      };
+      Object.defineProperty(item, 'subtitle', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          cachedSubtitle ??= noteSubtitle(fields, sortText);
+          return cachedSubtitle;
+        }
+      });
+      Object.defineProperty(item, 'searchText', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          cachedSearchText ??= noteSearchText(fields, sortText);
+          return cachedSearchText;
+        }
+      });
+      return item as NoteListItem;
     });
 }
 
@@ -231,6 +257,40 @@ export function filterNoteItems(
         ? left.id.localeCompare(right.id)
         : left.sortText.localeCompare(right.sortText)
     );
+}
+
+/** Immutable selection updates for the virtualized note list. */
+export function toggleSelection(selected: ReadonlySet<string>, id: string): Set<string> {
+  const next = new Set(selected);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return next;
+}
+
+export function toggleAllSelection(
+  selected: ReadonlySet<string>,
+  rows: readonly Pick<NoteListItem, 'id'>[],
+  deselect: boolean
+): Set<string> {
+  const next = new Set(selected);
+  if (deselect) {
+    for (const row of rows) next.delete(row.id);
+  } else {
+    for (const row of rows) next.add(row.id);
+  }
+  return next;
+}
+
+export function removeFromSelection(
+  selected: ReadonlySet<string>,
+  ids: readonly string[]
+): Set<string> {
+  const idSet = new Set(ids);
+  const next = new Set<string>();
+  for (const id of selected) {
+    if (!idSet.has(id)) next.add(id);
+  }
+  return next;
 }
 
 export function countReviewBadge(items: readonly NoteListItem[]): number {
