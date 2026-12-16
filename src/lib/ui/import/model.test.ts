@@ -513,8 +513,8 @@ describe('import error messages and local checks', () => {
     expect(options.types.find((type) => type.id === 'local-new')?.synced).toBe(false);
     expect(options.types.find((type) => type.id === 'pending-rename')?.synced).toBe(false);
     expect(options.decks).toEqual([
-      { id: 'deck-local', label: '로컬 덱', synced: false },
-      { id: 'deck-synced', label: '영어 / 단어', synced: false }
+      { id: 'deck-local', label: '로컬 덱', group: null, synced: false },
+      { id: 'deck-synced', label: '영어 / 단어', group: '영어', synced: false }
     ]);
   });
 

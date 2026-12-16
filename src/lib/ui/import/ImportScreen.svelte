@@ -4,6 +4,7 @@
   import { resolve } from '$app/paths';
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
+  import DeckPicker from '../components/DeckPicker.svelte';
   import Icon from '../components/Icon.svelte';
   import Select from '../components/Select.svelte';
   import TextField from '../components/TextField.svelte';
@@ -131,6 +132,15 @@
     selectedType?.versions.find((item) => item.id === selectedVersionId)
   );
   const selectedDeck = $derived(decks.find((item) => item.id === selectedDeckId));
+  const deckPickerOptions = $derived(
+    decks.map((deck) => ({
+      id: deck.id,
+      label: deck.label,
+      group: deck.group,
+      disabled: !deck.synced,
+      suffix: deck.synced ? undefined : ' (동기화 필요)'
+    }))
+  );
   const currentVersionLabel = $derived(
     selectedVersion ? selectedVersion.label.replace(/\s*\(현재\)\s*$/, '') : ''
   );
@@ -1043,21 +1053,14 @@
             <div class="settings-row">
               <label class="field">
                 <span>덱</span>
-                <Select
+                <DeckPicker
                   size="standard"
+                  options={deckPickerOptions}
+                  placeholder={selectedDeckId ? undefined : '덱을 선택하세요'}
                   bind:value={selectedDeckId}
                   disabled={refreshing || uploading || decks.length === 0}
                   onchange={onDeckChange}
-                >
-                  {#if !selectedDeckId}
-                    <option value="">덱을 선택하세요</option>
-                  {/if}
-                  {#each decks as deck (deck.id)}
-                    <option value={deck.id} disabled={!deck.synced}>
-                      {deck.label}{deck.synced ? '' : ' (동기화 필요)'}
-                    </option>
-                  {/each}
-                </Select>
+                />
               </label>
               <div class="field">
                 <div class="field-head">

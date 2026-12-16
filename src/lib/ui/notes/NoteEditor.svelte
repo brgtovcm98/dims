@@ -17,6 +17,8 @@
   import { computeCards, extractSortText } from '../../core/cardgen/index.js';
   import { uuidv7 } from '../../core/ids/uuidv7.js';
   import { isBuiltinNoteTypeId } from '../../core/notetype/builtins.js';
+  import DeckPicker from '../components/DeckPicker.svelte';
+  import Select from '../components/Select.svelte';
   import type { VersionApplyPlan } from '../../core/notetype/index.js';
   import { renderFaces } from '../../core/render/index.js';
   import type { RenderMode } from '../../core/render/types.js';
@@ -149,6 +151,9 @@
   let applyingVersion = $state(false);
 
   let suggestions = $derived(tagSuggestions(allTags, tagInput));
+  let deckPickerOptions = $derived(
+    decks.map((deck) => ({ id: deck.id, label: deckLabel(deck), group: deck.group_name }))
+  );
   let deckLabelValue = $derived(deckLabel(decks.find((deck) => deck.id === deckId)) ?? '');
   let selectedTypeName = $derived(
     types.find((type) => type.id === selectedTypeId)?.name ?? selectedTypeId
@@ -1196,11 +1201,13 @@
                 <span class="label-desktop">덱</span>
                 <span class="label-mobile">대상 덱</span>
               </label>
-              <select id="note-deck" bind:value={deckId} onchange={() => (dirty = true)}>
-                {#each decks as deck (deck.id)}
-                  <option value={deck.id}>{deckLabel(deck)}</option>
-                {/each}
-              </select>
+              <DeckPicker
+                size="standard"
+                id="note-deck"
+                options={deckPickerOptions}
+                bind:value={deckId}
+                onchange={() => (dirty = true)}
+              />
             </div>
 
             <div class="field-select type-field">
@@ -1209,7 +1216,8 @@
                 <a class="type-manage" href={resolve('/(local)/note-types')}>노트 유형 관리</a>
               </div>
               <div class="type-select-wrap">
-                <select
+                <Select
+                  size="standard"
                   id="note-type"
                   value={selectedTypeId}
                   onchange={onTypeChange}
@@ -1218,7 +1226,7 @@
                   {#each types.filter((type) => type.archived_at === null || type.id === selectedTypeId) as type (type.id)}
                     <option value={type.id}>{type.name}</option>
                   {/each}
-                </select>
+                </Select>
                 {#if noteId}
                   <span class="lock-icon" aria-hidden="true"><Icon name="lock" /></span>
                 {/if}
@@ -2129,7 +2137,6 @@
     pointer-events: none;
   }
 
-  select,
   input,
   textarea {
     width: 100%;
@@ -2144,21 +2151,9 @@
     font-size: var(--dims-text-sm);
   }
 
-  select,
   input {
     min-height: var(--dims-field-h);
     padding: 0 12px;
-  }
-
-  select {
-    font-size: var(--dims-text-md);
-  }
-
-  select:disabled {
-    background: var(--dims-soft);
-    color: var(--dims-ink-muted);
-    opacity: 1;
-    padding-right: var(--dims-space-4);
   }
 
   .field-box {
@@ -2987,7 +2982,6 @@
       display: inline;
     }
 
-    select,
     input {
       min-height: var(--dims-field-compact-h);
       padding: 0 var(--dims-space-1);

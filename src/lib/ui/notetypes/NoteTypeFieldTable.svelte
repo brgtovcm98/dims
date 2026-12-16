@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import Select from '../components/Select.svelte';
   import type { FieldKind, NoteTypeField } from '../../shared/types.js';
   import { FIELD_KIND_OPTIONS, fieldKindLabel } from './model.js';
 
@@ -118,8 +119,9 @@
           </td>
           <td>
             {#if !readOnly}
-              <select
+              <Select
                 class="kind-select"
+                size="compact"
                 aria-label={`${field.name || '필드'} 형식`}
                 value={field.kind}
                 disabled={isSort}
@@ -129,7 +131,7 @@
                 {#each FIELD_KIND_OPTIONS as option (option.value)}
                   <option value={option.value}>{option.label}</option>
                 {/each}
-              </select>
+              </Select>
             {:else}
               <span class="readonly-kind">{fieldKindLabel(field.kind)}</span>
             {/if}
@@ -313,17 +315,6 @@
     color: var(--dims-ink);
   }
 
-  .kind-select {
-    width: 100%;
-    min-width: 0;
-    min-height: var(--dims-field-compact-h);
-    padding: 0 var(--dims-space-1);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-  }
-
   .readonly-kind {
     color: var(--dims-ink);
   }
@@ -465,12 +456,6 @@
     .field-name {
       font-size: var(--dims-text-sm);
       overflow-wrap: anywhere;
-    }
-
-    .kind-select {
-      min-height: 32px;
-      padding: 0 4px;
-      font-size: var(--dims-text-xs);
     }
 
     .check-cell input[type='checkbox'],

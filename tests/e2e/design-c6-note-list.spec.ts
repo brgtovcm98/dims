@@ -300,14 +300,18 @@ test('C6 touch targets expose a 44px hit area on phone and desktop row menus', a
     const filterHit = await inspectHitArea(filterButton);
     expect(filterHit.hit, `filter button hit area ${JSON.stringify(filterHit)}`).toBe(true);
 
-    const deckSelect = page.locator('.filter-chips .deck-filter select');
+    const deckChip = page.locator('.filter-chips .deck-filter');
+    const deckSelect = deckChip.locator('select');
     await deckSelect.scrollIntoViewIfNeeded();
     const selectRect = await deckSelect.evaluate((el) => {
       const rect = el.getBoundingClientRect();
       return { width: rect.width, height: rect.height };
     });
-    expect(selectRect.height).toBeGreaterThanOrEqual(44);
+    expect(selectRect.height).toBe(26);
     expect(selectRect.width).toBeGreaterThanOrEqual(44);
+    const chipHit = await inspectHitArea(deckChip);
+    expect(chipHit.hit, `deck chip hit area ${JSON.stringify(chipHit)}`).toBe(true);
+    expect(chipHit.height).toBeGreaterThanOrEqual(44);
 
     await revealNoteRow(page, front);
     await page.getByRole('checkbox', { name: `${front} 선택` }).check();

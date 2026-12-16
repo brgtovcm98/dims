@@ -234,7 +234,7 @@ Figma · 카드 템플릿: [블록 방식](https://www.figma.com/design/bUNVFiow
 | `NoteEditor` | P04 상세, P05, D06 | 유형 버전별 동적 필드, 태그, 클로즈·미디어 도구, 실시간 미리보기 |
 | `TagInput` | `NoteEditor`, D08, P06 | 자동 완성, `::` 계층 |
 | `Select` | 네이티브 선택 요소 전 화면, `DeckPicker` | 소형 34·표준 44(폰에서도 44) 네이티브 `<select>` + 공용 chevron(16px) |
-| `DeckPicker` | `NoteEditor`, D08, P06 | 공용 `Select`의 변형(그룹별 `optgroup`, 옵션 문구 `그룹 / 덱`) |
+| `DeckPicker` | `NoteEditor`, D08, P06 | 공용 `Select`의 변형(그룹별 `optgroup`, 옵션 문구 `그룹 / 덱`; `group_name`이 없는 덱은 `optgroup` 없이 옵션 문구를 덱 이름만 표시하고 트리거도 같은 문구를 쓴다) |
 | `ConfirmDialog` | D02, D04, D05, D12, P09(템플릿 방식 전환, 새 버전 저장) | 대상 수와 결과를 보여 주는 확인창 |
 | `Toast` | C5 | 거머리 카드 보류 시 편집 동작 포함 |
 | `StatusBar` | C1~C3 | 동기화 상태·시계 오차 표시 |
