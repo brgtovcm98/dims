@@ -293,7 +293,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 | 요소 | 구현 |
 |---|---|
 | C1 `StatusBar` | 동기화 엔진 상태, 아웃박스 건수, `media_cache`의 `uploaded=false` 수, 마지막 동기화 시각. `device_changed`는 경고 톤, `upgrade_required`는 위험 톤으로 표시한다. 클릭하면 `manual` 동기화 요청, `auth_required`·`device_revoked`면 `/login?next=현재 주소`, `device_changed`면 닫힌 D12 재열기, `upgrade_required`면 C4 업데이트 안내 모달 표시. 홈 화면 앱으로 실행 중이 아니면 설정 기기·동기화의 설치 안내(D09)로 가는 `설치 안내` 링크를 함께 표시한다 |
-| C2 업데이트 배너 | 서비스 워커 `waiting` 상태 감지(11절, M6). 레이아웃 상단 배너 묶음에 `AlertBanner inline`(중립 톤)으로 제목 "새 버전이 있습니다", 버튼 "새로고침하여 업데이트"를 표시한다. 아웃박스·미디어 미전송이 있으면 "미전송 변경이 있습니다. 먼저 동기화하세요." 문구를 함께 표시하되 적용 버튼은 막지 않는다 |
+| C2 업데이트 배너 | 서비스 워커 `waiting` 상태 감지(11절, M6). 레이아웃 상단 배너 묶음에 `AlertBanner inline`(중립 톤)으로 문구 "새 버전이 준비되었습니다. 새로고침하여 업데이트하세요."와 버튼 [새로고침]을 표시한다. 아웃박스·미디어 미전송이 있으면 문구 뒤에 " (미전송 N건 · 먼저 동기화 권장)"(미디어가 있으면 `미디어 M개`도 함께)을 붙이고 [먼저 동기화] 버튼(`app.syncNow()`, 배너 유지)을 추가하되 [새로고침]은 막지 않는다. 폰 360px에서 버튼이 줄바꿈되어도 44px 터치 영역을 유지한다 |
 | C3 시계 오차 | `sync_state.clock_offset_ms` 절댓값 > 5분. 레이아웃 상단 `AlertBanner inline`(경고 톤, 시계 아이콘)으로 표시하고 우측 `동기화 상태` 링크는 `/settings?tab=devices`로 보낸다 |
 | C4 업데이트 필요 | 엔진 `upgrade_required`일 때 레이아웃이 `UpgradeRequiredModal`을 띄운다. 보존 데이터 요약의 미전송 변경·미디어 수는 엔진이 `refreshPending()`에서 읽은 `app.status.pending`·`mediaPending`(아웃박스·`media_cache uploaded=0`의 실제 값)을 쓴다. 버튼은 `window.location.reload()`만 호출하며 로컬 사본·아웃박스를 지우지 않는다(F 4절) |
 | C5 `Toast` | 큐 하나, 4초: 현재 표시 1개와 대기열로 처리하고, 같은 문구가 반복되면 중복으로 쌓지 않고 현재 토스트를 갱신한다. 거머리 토스트는 "편집" 동작 버튼 포함 |
@@ -350,7 +350,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
   - `/media/<sha256>` → 건드리지 않는다. 미디어 캐시는 IndexedDB `media_cache` 하나로 관리한다(F 2절). 두 곳에 두면 상한 정리가 어긋난다.
   - 그 밖의 정적 자산 요청은 캐시 우선, 없으면 네트워크로 받고 성공한 GET 응답만 같은 캐시에 저장한다.
 - 활성화(`activate`): 현재 `dims-shell-<version>`이 아닌 `dims-shell-*` 캐시를 지운다. `clients.claim()`이나 자동 `skipWaiting()`은 하지 않는다.
-- 갱신: 새 워커가 `waiting`이면 C2를 띄우고, 사용자가 누르면 `{ type: 'SKIP_WAITING' }` 메시지 → 워커가 `skipWaiting()` → `controllerchange`에서 한 번 새로고침. 자동으로 `skipWaiting`하지 않는다(학습 중 새로고침 방지).
+- 갱신: 새 워커가 `waiting`이면 C2를 띄우고, 사용자가 [새로고침]을 누르면 `{ type: 'SKIP_WAITING' }` 메시지 → 워커가 `skipWaiting()` → `controllerchange`에서 한 번 새로고침([먼저 동기화]는 `app.syncNow()`만 호출하고 배너를 유지). 자동으로 `skipWaiting`하지 않는다(학습 중 새로고침 방지).
 - 설치 안내(D09)와 지속 저장 요청(`navigator.storage.persist()`)은 설치 직후와 설정 기기 섹션에서 한다(F 7절).
 - 웹 매니페스트는 `static/manifest.webmanifest`, 아이콘은 `static/icons/`의 192·512 PNG와 maskable 192·512 PNG 정적 파일이다(생성 스크립트를 두지 않는다). 이름·짧은 이름은 `Dims`, `display: standalone`, `start_url`·`scope`는 `/`, 배경·테마 색은 토큰 값(밝게 `--dims-canvas`/`--dims-paper` 계열)을 쓴다. `app.html`에서 매니페스트를 연결하고 밝게·어둡게 `theme-color` 메타를 둔다.
 

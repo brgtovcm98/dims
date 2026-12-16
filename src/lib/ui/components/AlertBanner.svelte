@@ -99,6 +99,7 @@
     min-height: 38px;
     padding: var(--dims-space-1) 12px;
     gap: var(--dims-space-1);
+    flex-wrap: wrap;
   }
 
   .inline-icon {
@@ -112,7 +113,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    flex: 1;
+    flex: 1 1 200px;
     min-width: 0;
     font-size: var(--dims-text-sm);
     line-height: 1.45;
@@ -145,6 +146,7 @@
   }
 
   .inline .action {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
   }
 </style>

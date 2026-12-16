@@ -16,9 +16,9 @@ export const BACKUP_BANNER = {
 } as const;
 
 export const UPDATE_BANNER = {
-  title: '새 버전이 있습니다',
-  actionLabel: '새로고침하여 업데이트',
-  pendingMessage: '미전송 변경이 있습니다. 먼저 동기화하세요.'
+  message: '새 버전이 준비되었습니다. 새로고침하여 업데이트하세요.',
+  syncLabel: '먼저 동기화',
+  refreshLabel: '새로고침'
 } as const;
 
 /** `null` means no backup was recorded; exactly 36h is not stale. */
@@ -47,22 +47,32 @@ export function shouldShowBackupWarning(
 }
 
 export interface UpdateBannerContent {
-  title: string;
-  actionLabel: string;
-  pendingMessage: string | null;
+  message: string;
+  syncLabel: string;
+  refreshLabel: string;
+  hasPending: boolean;
 }
 
 export function updateBannerContent(
   pendingChanges: number,
   pendingMedia: number
 ): UpdateBannerContent {
-  const pending =
-    (Number.isFinite(pendingChanges) && pendingChanges > 0) ||
-    (Number.isFinite(pendingMedia) && pendingMedia > 0);
+  const changes =
+    Number.isFinite(pendingChanges) && pendingChanges > 0 ? Math.trunc(pendingChanges) : 0;
+  const media = Number.isFinite(pendingMedia) && pendingMedia > 0 ? Math.trunc(pendingMedia) : 0;
+  const hasPending = changes > 0 || media > 0;
+  const message = hasPending
+    ? `${UPDATE_BANNER.message} (${[
+        `미전송 ${changes}건`,
+        ...(media > 0 ? [`미디어 ${media}개`] : []),
+        '먼저 동기화 권장'
+      ].join(' · ')})`
+    : UPDATE_BANNER.message;
   return {
-    title: UPDATE_BANNER.title,
-    actionLabel: UPDATE_BANNER.actionLabel,
-    pendingMessage: pending ? UPDATE_BANNER.pendingMessage : null
+    message,
+    syncLabel: UPDATE_BANNER.syncLabel,
+    refreshLabel: UPDATE_BANNER.refreshLabel,
+    hasPending
   };
 }
 

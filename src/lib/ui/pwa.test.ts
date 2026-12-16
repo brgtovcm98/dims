@@ -41,15 +41,31 @@ describe('C8 backup warning boundary (36h, explicit now)', () => {
 describe('C2 update banner content', () => {
   it('adds the sync-first warning only when pending work exists', () => {
     expect(updateBannerContent(0, 0)).toEqual({
-      title: '새 버전이 있습니다',
-      actionLabel: '새로고침하여 업데이트',
-      pendingMessage: null
+      message: '새 버전이 준비되었습니다. 새로고침하여 업데이트하세요.',
+      syncLabel: '먼저 동기화',
+      refreshLabel: '새로고침',
+      hasPending: false
     });
-    expect(updateBannerContent(2, 0)).toMatchObject({
-      pendingMessage: '미전송 변경이 있습니다. 먼저 동기화하세요.'
+    expect(updateBannerContent(2, 0)).toEqual({
+      message:
+        '새 버전이 준비되었습니다. 새로고침하여 업데이트하세요. (미전송 2건 · 먼저 동기화 권장)',
+      syncLabel: '먼저 동기화',
+      refreshLabel: '새로고침',
+      hasPending: true
     });
-    expect(updateBannerContent(0, 1)).toMatchObject({
-      pendingMessage: '미전송 변경이 있습니다. 먼저 동기화하세요.'
+    expect(updateBannerContent(0, 1)).toEqual({
+      message:
+        '새 버전이 준비되었습니다. 새로고침하여 업데이트하세요. (미전송 0건 · 미디어 1개 · 먼저 동기화 권장)',
+      syncLabel: '먼저 동기화',
+      refreshLabel: '새로고침',
+      hasPending: true
+    });
+    expect(updateBannerContent(3, 2)).toEqual({
+      message:
+        '새 버전이 준비되었습니다. 새로고침하여 업데이트하세요. (미전송 3건 · 미디어 2개 · 먼저 동기화 권장)',
+      syncLabel: '먼저 동기화',
+      refreshLabel: '새로고침',
+      hasPending: true
     });
   });
 });
