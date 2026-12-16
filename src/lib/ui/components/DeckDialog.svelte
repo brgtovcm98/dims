@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import TextField from './TextField.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { upsertDeckLocally } from '#lib/client/write/actions/entities.js';
@@ -75,14 +76,25 @@
   oncancel={onclose}
 >
   <TextField label="덱 이름" requiredMark bind:value={name} maxlength={80} />
-  <TextField
-    label="그룹"
-    labelSuffix="선택"
-    bind:value={group}
-    list="deck-groups"
-    hint="기존 그룹을 선택하거나 새 이름을 입력하세요. 비우면 홈에 바로 표시됩니다."
-    maxlength={80}
-  />
+  <div class="field">
+    <label for="deck-dialog-group-input">그룹 <span class="label-suffix">선택</span></label>
+    <div class="group-control" id="deck-dialog-group-control">
+      <input
+        id="deck-dialog-group-input"
+        type="text"
+        bind:value={group}
+        list="deck-groups"
+        maxlength={80}
+        aria-describedby="deck-dialog-group-hint"
+      />
+      <span class="group-chevron" aria-hidden="true">
+        <Icon name="chevron" size={16} />
+      </span>
+    </div>
+    <p class="note" id="deck-dialog-group-hint">
+      기존 그룹을 선택하거나 새 이름을 입력하세요. 비우면 홈에 바로 표시됩니다.
+    </p>
+  </div>
   <datalist id="deck-groups">
     {#each groups as groupName (groupName)}
       <option value={groupName}></option>
@@ -103,6 +115,80 @@
 </ConfirmDialog>
 
 <style>
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  label {
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    color: var(--dims-ink-muted);
+  }
+
+  .label-suffix {
+    margin-left: 4px;
+    font-weight: 400;
+    color: var(--dims-ink-muted);
+  }
+
+  .group-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: var(--dims-select-standard-h);
+    padding: 0 var(--dims-select-standard-pad-x);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-select-radius);
+    background: var(--dims-paper);
+  }
+
+  .group-control:focus-within {
+    outline: var(--dims-focus-ring) solid var(--dims-focus);
+    outline-offset: var(--dims-focus-offset);
+  }
+
+  .group-control input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 var(--dims-select-chevron-size) 0 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--dims-ink);
+    font-family: inherit;
+    font-size: var(--dims-select-standard-font-size);
+    font-weight: var(--dims-select-font-weight);
+    line-height: var(--dims-select-line-height);
+  }
+
+  .group-chevron {
+    position: absolute;
+    top: 50%;
+    right: var(--dims-select-standard-pad-x);
+    display: grid;
+    place-items: center;
+    width: var(--dims-select-chevron-size);
+    height: var(--dims-select-chevron-size);
+    color: var(--dims-ink-muted);
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+
+  .group-chevron :global(svg) {
+    display: block;
+    width: var(--dims-select-chevron-size);
+    height: var(--dims-select-chevron-size);
+  }
+
+  .note {
+    margin: 0;
+    font-size: var(--dims-text-xs);
+    color: var(--dims-ink-muted);
+  }
+
   .error {
     margin: 0;
     color: var(--dims-danger);
