@@ -304,14 +304,35 @@ export async function collectTodayQueueMediaShas(
   return [...shas];
 }
 
+interface ActiveCountTable {
+  count(): Promise<number>;
+  where(index: string): {
+    between(
+      lower: number,
+      upper: number,
+      includeLower: boolean,
+      includeUpper: boolean
+    ): { count(): Promise<number> };
+  };
+}
+
+async function countActive(table: ActiveCountTable): Promise<number> {
+  // Active rows have deleted_at === null, which IndexedDB does not index.
+  const [total, deleted] = await Promise.all([
+    table.count(),
+    table.where('deleted_at').between(0, Number.MAX_SAFE_INTEGER, true, true).count()
+  ]);
+  return total - deleted;
+}
+
 export async function countActiveRows(
   db: DimsDB
 ): Promise<{ deck: number; note: number; card: number; note_tag: number }> {
   const [deck, note, card, noteTag] = await Promise.all([
-    db.deck.filter((row) => row.deleted_at === null).count(),
-    db.note.filter((row) => row.deleted_at === null).count(),
-    db.card.filter((row) => row.deleted_at === null).count(),
-    db.note_tag.filter((row) => row.deleted_at === null).count()
+    countActive(db.deck),
+    countActive(db.note),
+    countActive(db.card),
+    countActive(db.note_tag)
   ]);
   return { deck, note, card, note_tag: noteTag };
 }

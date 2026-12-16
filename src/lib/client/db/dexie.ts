@@ -59,6 +59,26 @@ export class DimsDB extends Dexie {
       schema_conflict: 'device_seq, note_id',
       sync_state: 'id'
     });
+    // v2 adds deleted_at indexes so countActiveRows (F 4절 "건수 확인") can
+    // count tombstones without reading rows. IndexedDB omits null index keys,
+    // so active rows (deleted_at === null) are not indexed while tombstones are.
+    this.version(2).stores({
+      settings: 'id',
+      deck: 'id, group_name, server_seq, deleted_at',
+      note_type: 'id, server_seq',
+      note_type_version: 'id, type_id, server_seq',
+      note: 'id, deck_id, status, [notetype+checksum], updated_at, server_seq, deleted_at',
+      card: 'id, note_id, [deck_id+suspended+state+due_at], buried_until, server_seq, deleted_at',
+      note_tag: '[note_id+tag], tag, note_id, server_seq, deleted_at',
+      review_log: 'id, card_id, review_time, [card_id+review_time], server_seq',
+      review_undo: 'id, review_id, server_seq',
+      media: 'sha256, server_seq',
+      outbox: 'device_seq, entity_id',
+      media_cache: 'sha256, uploaded, last_used_at',
+      schema_inbox: '[server_seq+entity], entity',
+      schema_conflict: 'device_seq, note_id',
+      sync_state: 'id'
+    });
   }
 }
 
