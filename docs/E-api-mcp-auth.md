@@ -33,6 +33,7 @@
 - JSON 요청·응답. 응답은 `Response.json()`으로 만든다(SvelteKit 3에서 `json()` 헬퍼는 폐기 예정). 시각은 UTC 밀리초 정수, 일반 ID는 UUID 문자열이며 기본 유형·기본 버전·미디어 등은 B 문서의 예약 키를 허용한다.
 - 입력은 `zod` 스키마로 검증하고, 같은 스키마를 MCP 도구 입력과 동기화 op 검증에도 쓴다.
 - 오류 형식: `{ "error": { "code": "not_found", "message": "…", "details": {…} } }`.
+- 오류 응답은 공통 헬퍼(`fail`·`toErrorResponse`)에서 `Cache-Control: no-store`를 붙인다. 특히 `410 gone` 같은 오류를 브라우저가 캐시해 서버 수정 뒤에도 같은 오류가 반복되지 않게 한다.
 - 재전송 중복은 엔드포인트별로 막는다: 동기화는 `(device_id, device_seq)`, 미디어는 `sha256`, 임포트는 작업 상태(완료된 작업은 다시 실행하지 않음). 별도의 멱등성 키 표는 두지 않는다.
 
 ### 임포트 API (P06, `docs/D` 5절)

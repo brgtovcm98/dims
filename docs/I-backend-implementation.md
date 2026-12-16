@@ -98,7 +98,7 @@ CSP는 SvelteKit `csp` 설정(`mode: 'hash'`)으로 페이지 응답에 넣고(G
 모든 응답(HTML 페이지, JSON API, `/mcp`, `/healthz`, 정적 자산, 서비스 워커)에 보안 헤더를 붙인다. `handle`은 SvelteKit 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: same-origin`을 붙이고, 페이지 응답의 SvelteKit CSP 헤더는 유지하며 CSP 헤더가 없는 응답(JSON API·`/mcp`·`/healthz` 등)에 기본 정책 CSP를 붙인다. adapter-node의 정적 자산 서빙은 `hooks.server.ts`를 거치지 않으므로 `vite.config.ts`의 adapter 래퍼가 생성하는 `build/index.js` Node 진입점에서 같은 보안 헤더를 응답 전에 먼저 붙이고, Vite 개발 서버는 미들웨어로 같은 헤더를 붙인다. `app.html` 인라인 테마 스크립트의 해시는 앱 템플릿과 일치하는지 테스트로 확인한다. 위반 보고(`report-uri`)는 두지 않는다.
 
 ### 오류 응답
-`http/respond.ts`의 `fail(code, message, details?)`가 E 2절 형식 `{ error: { code, message, details } }`와 상태 코드를 함께 만든다. 서비스는 `DomainError(code, details)`를 던지고 진입점이 변환한다. `DomainError` 정의는 `service/errors.ts` 하나뿐이고 코드→상태 맵(`DOMAIN_ERROR_STATUS`)과 `status` 필드를 함께 가진다.
+`http/errors.ts`의 `fail(code, message, details?)`가 E 2절 형식 `{ error: { code, message, details } }`와 상태 코드를 함께 만들고, `toErrorResponse`도 같은 헬퍼로 변환해 오류 응답에 `Cache-Control: no-store`를 붙인다. 서비스는 `DomainError(code, details)`를 던지고 진입점이 변환한다. `DomainError` 정의는 `service/errors.ts` 하나뿐이고 코드→상태 맵(`DOMAIN_ERROR_STATUS`)과 `status` 필드를 함께 가진다.
 
 | 코드 | 상태 | 쓰는 곳 |
 |---|---|---|
@@ -254,9 +254,9 @@ kind별 처리기:
 - 시계 오차: `client_time`과 `ctx.now` 차이가 5분을 넘는 op는 결과에 `clock_skew: true`를 붙인다(F 5절).
 
 ### sync — 풀 (`service/sync/pull.ts`)
-1. `protocol` 불일치 `426`. `since ≠ 0`이고 `epoch`가 서버와 다르면 `410`. `since ≠ 0`이고 `since < purged_through_seq`면 `410`.
+1. `protocol` 불일치 `426`. `since ≠ 0`이고 `epoch`가 서버와 다르면 `410`. `since ≠ 0`이고 `since < purged_through_seq`면 `410`이지만, 선택 쿼리 `full_purge_seq`가 현재 `purged_through_seq`와 같으면 `since=0`에서 시작한 전체 풀의 후속 페이지로 허용한다(값이 없거나 다르면 `410`; 퍼지가 풀 도중 진행돼도 값이 달라져 `410`). `since=0`은 `epoch`·`purged_through_seq`를 비교하지 않는다.
 2. 읽기 트랜잭션 하나에서 표별로 `server_seq > since`인 행을 `server_seq` 순으로 합쳐 최대 2,000행을 가져온다(소프트 삭제 포함). 표 순서는 응답 안에서 의미가 없고, 클라이언트가 정의 → 유형 → 노트 → 카드 순으로 반영한다(F 5절).
-3. 응답: `{ epoch, last_backup_at, server_time, next_since, has_more, rows: { settings: [], deck: [], … }, counts? }`. `counts=1`이고 마지막 페이지면 같은 트랜잭션에서 활성 행 수(`deck`, `note`, `card`, `note_tag`)를 센다.
+3. 응답: `{ epoch, purged_through_seq, last_backup_at, server_time, next_since, has_more, rows: { settings: [], deck: [], … }, counts? }`. `purged_through_seq`는 현재 정리 워터마크로 클라이언트가 전체 풀 후속 페이지의 `full_purge_seq`에 쓴다. `counts=1`이고 마지막 페이지면 같은 트랜잭션에서 활성 행 수(`deck`, `note`, `card`, `note_tag`)를 센다.
 4. `device.last_server_seq`를 갱신한다.
 
 - `last_backup_at`은 `readLastBackupAt`이 `/data/backups/srs-YYYYMMDD.db` 일간 백업만 골라 최신 mtime을 돌려준다(`pre-migrate-*.db` 제외).
