@@ -13,12 +13,15 @@ import {
   mergeSettingsForm,
   normalizeSteps,
   parseSettingsTab,
+  pendingSnapshotSignature,
   persistedStorageLabel,
   retentionFromFrequency,
   settingsFormFromRow,
   settingsFormsEqual,
+  settingsTabIndexForKey,
   shortSha,
   storageUsageLabel,
+  syncResultMessage,
   validateSettingsForm
 } from './model.js';
 
@@ -287,5 +290,28 @@ describe('device labels and formatting', () => {
     expect(formatClockOffset(-120_000)).toContain('-2.0분');
     expect(formatClockOffset(500)).toBe('+500ms (기기 시계가 빠름)');
     expect(shortSha('a'.repeat(64))).toBe('aaaaaaaaaa…');
+  });
+});
+
+describe('settings interaction helpers', () => {
+  it('maps tablist keys to wrapped tab indexes and ignores other keys', () => {
+    expect(settingsTabIndexForKey('ArrowRight', 4)).toBe(0);
+    expect(settingsTabIndexForKey('ArrowLeft', 0)).toBe(4);
+    expect(settingsTabIndexForKey('Home', 3)).toBe(0);
+    expect(settingsTabIndexForKey('End', 1)).toBe(4);
+    expect(settingsTabIndexForKey('Enter', 2)).toBeNull();
+  });
+
+  it('formats pending snapshots and sync result messages', () => {
+    expect(pendingSnapshotSignature({ changes: 2, media: 1 })).toBe('2:1');
+    expect(syncResultMessage('idle', false)).toBe('동기화했습니다.');
+    expect(syncResultMessage('offline', true)).toBe('오프라인 상태입니다.');
+    expect(syncResultMessage('idle', false)).not.toBe('오프라인 상태입니다.');
+    expect(syncResultMessage('syncing', false)).toBe('오프라인 상태입니다.');
+    expect(syncResultMessage('auth_required', true)).toBe('다시 로그인이 필요합니다.');
+    expect(syncResultMessage('device_revoked', true)).toBe('이 기기는 폐기되었습니다.');
+    expect(syncResultMessage('upgrade_required', true)).toBe('앱 업데이트가 필요합니다.');
+    expect(syncResultMessage('device_changed', true)).toBe('기기 변경 확인이 필요합니다.');
+    expect(syncResultMessage('error', true)).toBe('동기화하지 못했습니다.');
   });
 });
