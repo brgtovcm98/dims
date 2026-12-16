@@ -35,6 +35,8 @@
   import BulkActionBar from './BulkActionBar.svelte';
   import BulkActionDialog from './BulkActionDialog.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import MenuItem from '../components/MenuItem.svelte';
+  import MenuPanel from '../components/MenuPanel.svelte';
   import NoteCardList from './NoteCardList.svelte';
   import NoteEditor from './NoteEditor.svelte';
   import NoteFilterBar from './NoteFilters.svelte';
@@ -494,7 +496,9 @@
           <Icon name="more" />
         </summary>
         <div class="more-pop">
-          <a href={resolve('/(online)/import')}>임포트</a>
+          <MenuPanel>
+            <MenuItem href={resolve('/(online)/import')}>임포트</MenuItem>
+          </MenuPanel>
         </div>
       </details>
     </div>
@@ -714,28 +718,6 @@
     top: 44px;
     z-index: 20;
     min-width: 140px;
-    padding: 6px;
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
-    box-shadow: var(--dims-shadow-popover);
-    display: flex;
-    flex-direction: column;
-  }
-
-  .more-pop a {
-    display: flex;
-    align-items: center;
-    min-height: 40px;
-    padding: 0 10px;
-    border-radius: var(--dims-radius);
-    color: var(--dims-body);
-    font-size: 14px;
-    text-decoration: none;
-  }
-
-  .more-pop a:hover {
-    background: var(--dims-soft);
   }
 
   h1 {

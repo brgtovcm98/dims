@@ -11,6 +11,8 @@
   import { getRuntime } from '../runtime.js';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import Icon from '../components/Icon.svelte';
+  import MenuItem from '../components/MenuItem.svelte';
+  import MenuPanel from '../components/MenuPanel.svelte';
   import TextField from '../components/TextField.svelte';
   import { hrefSuffix } from '../paths.js';
   import {
@@ -287,26 +289,27 @@
                   <summary aria-label={`${item.name} 유형 메뉴`}>
                     <Icon name="more" size={20} />
                   </summary>
-                  <div class="menu-pop" role="menu">
-                    {#each userTypeMenuItems(item, busy) as menu (menu.action)}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        class:danger={menu.action === 'delete'}
-                        disabled={menu.disabled}
-                        title={menu.title}
-                        onclick={() => handleMenuAction(item, menu)}
-                      >
-                        {#if menu.action === 'rename'}
-                          <Icon name="pencil" size={15} />
-                        {:else if menu.action === 'duplicate'}
-                          <Icon name="copy" size={15} />
-                        {:else}
-                          <Icon name="trash" size={15} />
-                        {/if}
-                        {menu.label}
-                      </button>
-                    {/each}
+                  <div class="menu-pop">
+                    <MenuPanel role="menu">
+                      {#each userTypeMenuItems(item, busy) as menu (menu.action)}
+                        <MenuItem
+                          role="menuitem"
+                          danger={menu.action === 'delete'}
+                          disabled={menu.disabled}
+                          title={menu.title}
+                          onclick={() => handleMenuAction(item, menu)}
+                        >
+                          {#if menu.action === 'rename'}
+                            <Icon name="pencil" size={15} />
+                          {:else if menu.action === 'duplicate'}
+                            <Icon name="copy" size={15} />
+                          {:else}
+                            <Icon name="trash" size={15} />
+                          {/if}
+                          {menu.label}
+                        </MenuItem>
+                      {/each}
+                    </MenuPanel>
                   </div>
                 </details>
               </div>
@@ -676,41 +679,6 @@
     top: calc(100% + 4px);
     z-index: 30;
     min-width: 160px;
-    padding: 6px;
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: 0.75rem;
-    box-shadow: var(--dims-shadow-popover);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .menu-pop button {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0.625rem;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
-    text-align: left;
-    white-space: nowrap;
-  }
-
-  .menu-pop button:hover:not(:disabled) {
-    background: var(--dims-soft);
-  }
-
-  .menu-pop button.danger {
-    color: var(--dims-danger);
-  }
-
-  .menu-pop button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
   }
 
   .builtin-list {

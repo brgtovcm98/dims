@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte';
+  import MenuItem from '../components/MenuItem.svelte';
+  import MenuPanel from '../components/MenuPanel.svelte';
 
   let {
     selectedCount,
@@ -77,17 +79,16 @@
         </button>
         {#if menuOpen}
           <div class="more-pop" aria-label="더 많은 일괄 작업">
-            <button type="button" onclick={() => run(onUnsuspend)} disabled={busy}>
-              보류 해제
-            </button>
-            <button
-              type="button"
-              onclick={() => run(onEdit)}
-              disabled={busy || selectedCount !== 1}
-              title={selectedCount === 1 ? undefined : '노트 1개를 선택하세요'}
-            >
-              편집
-            </button>
+            <MenuPanel>
+              <MenuItem onclick={() => run(onUnsuspend)} disabled={busy}>보류 해제</MenuItem>
+              <MenuItem
+                onclick={() => run(onEdit)}
+                disabled={busy || selectedCount !== 1}
+                title={selectedCount === 1 ? undefined : '노트 1개를 선택하세요'}
+              >
+                편집
+              </MenuItem>
+            </MenuPanel>
           </div>
         {/if}
       </div>
@@ -138,7 +139,7 @@
     min-width: 0;
   }
 
-  .bulk button {
+  .bulk button:not(.menu-item) {
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -156,11 +157,11 @@
     cursor: pointer;
   }
 
-  .bulk button:hover:not(:disabled) {
+  .bulk button:not(.menu-item):hover:not(:disabled) {
     background: color-mix(in srgb, var(--dims-on-primary) 20%, transparent);
   }
 
-  .bulk button:disabled {
+  .bulk button:not(.menu-item):disabled {
     opacity: 0.45;
     cursor: not-allowed;
   }
@@ -204,29 +205,7 @@
     right: 0;
     bottom: calc(100% + 8px);
     z-index: 46;
-    display: flex;
-    flex-direction: column;
     min-width: 120px;
-    padding: 6px;
-    border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    box-shadow: var(--dims-shadow-popover);
-  }
-
-  .bulk .more-pop button {
-    justify-content: flex-start;
-    min-height: 34px;
-    border-color: transparent;
-    background: transparent;
-    color: var(--dims-body);
-    font-size: var(--dims-text-sm);
-    font-weight: 500;
-  }
-
-  .bulk .more-pop button:hover:not(:disabled) {
-    background: var(--dims-soft);
-    color: var(--dims-ink);
   }
 
   @media (max-width: 767px) {
@@ -254,7 +233,7 @@
       column-gap: var(--dims-space-1);
     }
 
-    .bulk button {
+    .bulk button:not(.menu-item) {
       min-height: 32px;
       padding: 0 7px;
       font-size: 11px;
@@ -270,10 +249,6 @@
       width: max(100%, var(--dims-field-h));
       height: max(100%, var(--dims-field-h));
       transform: translate(-50%, -50%);
-    }
-
-    .bulk .more-pop button {
-      min-height: var(--dims-field-h);
     }
 
     .bulk .more-button {
