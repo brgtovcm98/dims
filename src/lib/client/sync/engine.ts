@@ -14,6 +14,7 @@ import { discardPendingForNewDevice, restoreLocalCopy, snapshotLocalCopy } from 
 import type { SyncCounts } from '../../shared/schema/sync.js';
 import { CLOCK_SKEW_MS } from '../../shared/limits.js';
 import { SYNC_PROTOCOL } from './protocol.js';
+import { dayKey } from '../../core/time/day.js';
 import { getSyncState } from './state.js';
 import { countActiveRows, collectTodayQueueMediaShas } from '../repo/index.js';
 import { prefetchMedia } from '../media/cache.js';
@@ -69,6 +70,26 @@ export interface SyncEngineOptions {
   prefetch?: boolean;
   /** Test seam for applying a fetched reset page; defaults to applyPullPage. */
   applyPage?: (db: DimsDB, page: PullPage) => Promise<{ applied: number; tables: string[] }>;
+}
+
+const PREFETCH_SIGNATURE_KEY = 'dims.prefetch-signature';
+
+function readPrefetchSignature(): string {
+  try {
+    if (typeof localStorage === 'undefined') return '';
+    return localStorage.getItem(PREFETCH_SIGNATURE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writePrefetchSignature(signature: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(PREFETCH_SIGNATURE_KEY, signature);
+  } catch {
+    // Storage can be unavailable; the next sync simply prefetches again.
+  }
 }
 
 type Listener = (status: SyncStatus) => void;
@@ -479,16 +500,42 @@ export class SyncEngine {
         if (!body.has_more) break;
       }
 
+      const prefetchChanged =
+        pulled > 0 ||
+        (push?.sent ?? 0) > 0 ||
+        (upload?.uploaded ?? 0) > 0 ||
+        (upload?.failed ?? 0) > 0;
       if (this.prefetchEnabled && this.transport.fetchMedia) {
         try {
-          const shas = await this.collectQueueMediaShas(this.now());
-          const prefetched = await prefetchMedia(
-            this.db,
-            shas,
-            (sha) => this.transport.fetchMedia!(sha),
-            this.now()
-          );
-          if (prefetched.fetched > 0) changedTables.add('media_cache');
+          const now = this.now();
+          const [state, settingsRow] = await Promise.all([
+            getSyncState(this.db),
+            this.db.settings.get('singleton')
+          ]);
+          const day = settingsRow
+            ? dayKey(now, settingsRow.timezone, settingsRow.day_start_hour)
+            : '';
+          const bucket = Math.floor(now / (10 * 60_000));
+          const signature = [
+            state.device_id,
+            day,
+            bucket,
+            state.last_server_seq,
+            state.next_device_seq,
+            state.ack_seq
+          ].join('|');
+          const prefetchNeeded = prefetchChanged || readPrefetchSignature() !== signature;
+          if (prefetchNeeded) {
+            const shas = await this.collectQueueMediaShas(now);
+            const prefetched = await prefetchMedia(
+              this.db,
+              shas,
+              (sha) => this.transport.fetchMedia!(sha),
+              now
+            );
+            if (prefetched.fetched > 0) changedTables.add('media_cache');
+            writePrefetchSignature(signature);
+          }
         } catch {
           // Prefetch is best effort; learning can proceed without media.
         }

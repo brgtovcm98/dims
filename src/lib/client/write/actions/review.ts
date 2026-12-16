@@ -5,7 +5,7 @@ import { planReview } from '../../../core/study/review.js';
 import type { ReviewLogSeed } from '../../../core/study/types.js';
 import { nextDayStart } from '../../../core/time/day.js';
 import { toStudyCard, toStudySettings } from '../../db/mappers.js';
-import type { ReviewLogRow } from '../../db/tables.js';
+import type { CardRow, ReviewLogRow } from '../../db/tables.js';
 import type { ClientStore } from '../context.js';
 
 export interface LocalReviewInput {
@@ -21,6 +21,12 @@ export interface LocalReviewResult {
   deviceSeq: number;
   buriedCardIds: string[];
   leech: boolean;
+  /** Updated reviewed card row (includes leech suspension). */
+  card: CardRow;
+  /** Sibling rows updated by bury_siblings in the same transaction. */
+  buriedCards: CardRow[];
+  /** The appended review_log row, used for incremental session state. */
+  log: ReviewLogRow;
 }
 
 export async function reviewCardLocally(
@@ -53,37 +59,41 @@ export async function reviewCardLocally(
   const logId = uuidv7(now);
   const deviceId = state?.device_id || 'local-device';
   let deviceSeq = 0;
+  let updatedCardRow: CardRow | null = null;
+  const buriedRows: CardRow[] = [];
+  let logRow: ReviewLogRow | null = null;
 
   await store.write(['card', 'note_tag', 'review_log'], async (write) => {
     deviceSeq = await write.allocateSeq();
-    await write.put('card', {
+    updatedCardRow = {
       ...cardRow,
-      ...{
-        state: plan.card.state,
-        due_at: plan.card.dueAt,
-        stability: plan.card.stability,
-        stability_fast: plan.card.stabilityFast,
-        difficulty: plan.card.difficulty,
-        step: plan.card.step,
-        reps: plan.card.reps,
-        lapses: plan.card.lapses,
-        last_review_at: plan.card.lastReviewAt,
-        suspended: plan.card.suspended ? 1 : 0,
-        buried_until: plan.card.buriedUntil,
-        model_version: plan.card.modelVersion,
-        updated_at: now
-      }
-    });
+      state: plan.card.state,
+      due_at: plan.card.dueAt,
+      stability: plan.card.stability,
+      stability_fast: plan.card.stabilityFast,
+      difficulty: plan.card.difficulty,
+      step: plan.card.step,
+      reps: plan.card.reps,
+      lapses: plan.card.lapses,
+      last_review_at: plan.card.lastReviewAt,
+      suspended: plan.card.suspended ? 1 : 0,
+      buried_until: plan.card.buriedUntil,
+      model_version: plan.card.modelVersion,
+      updated_at: now
+    };
+    await write.put('card', updatedCardRow);
 
     const siblingById = new Map(siblingRows.map((row) => [row.id, row]));
     for (const buried of plan.buriedCards) {
       const row = siblingById.get(buried.id);
       if (!row) continue;
-      await write.put('card', {
+      const buriedRow: CardRow = {
         ...row,
         buried_until: buried.buriedUntil,
         updated_at: now
-      });
+      };
+      await write.put('card', buriedRow);
+      buriedRows.push(buriedRow);
     }
 
     // Planned ops (sibling bury, leech tag/suspend) carry only the changed
@@ -129,7 +139,8 @@ export async function reviewCardLocally(
       }
     }
 
-    await write.put('review_log', reviewLogRow(logId, plan.log, deviceId, deviceSeq, now));
+    logRow = reviewLogRow(logId, plan.log, deviceId, deviceSeq, now);
+    await write.put('review_log', logRow);
 
     const reviewPayload: Record<string, unknown> = {
       id: logId,
@@ -153,12 +164,16 @@ export async function reviewCardLocally(
     await write.outbox('review', 'card', plan.log.cardId, reviewPayload, deviceSeq);
   });
 
+  if (!updatedCardRow || !logRow) throw new Error('review write did not complete');
   return {
     cardId: plan.log.cardId,
     logId,
     deviceSeq,
     buriedCardIds: plan.log.buriedCardIds,
-    leech: plan.leech.leech
+    leech: plan.leech.leech,
+    card: updatedCardRow,
+    buriedCards: buriedRows,
+    log: logRow
   };
 }
 

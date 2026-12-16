@@ -1,5 +1,10 @@
 /** Client public surface (M2 local copy, writes, sync, media). */
-export { createLocalBus, type LocalBus, type LocalDbMessage } from './bus.js';
+export {
+  createLocalBus,
+  type LocalBus,
+  type LocalDbMessage,
+  type LocalDbMessageMeta
+} from './bus.js';
 export { DimsDB, createDimsDB, getDimsDB } from './db/dexie.js';
 export {
   INITIAL_SYNC_STATE,
@@ -19,7 +24,11 @@ export {
   type LocalWriteContext,
   type LocalWriteOptions
 } from './write/local-write.js';
-export { reviewCardLocally, type LocalReviewInput } from './write/actions/review.js';
+export {
+  reviewCardLocally,
+  type LocalReviewInput,
+  type LocalReviewResult
+} from './write/actions/review.js';
 export { undoLastReviewLocally } from './write/actions/undo.js';
 export { resetCardLocally } from './write/actions/reset.js';
 export { buryCardsLocally, setCardSuspendedLocally } from './write/actions/card.js';
@@ -43,8 +52,19 @@ export {
   buildQueuesForTargets,
   collectTodayQueueMediaShas,
   countActiveRows,
-  getSettings
+  getSettings,
+  summarizeQueuesForTargets,
+  type QueueSummary
 } from './repo/index.js';
+export {
+  applyReviewToSnapshot,
+  buildStudySessionQueue,
+  loadStudySessionSnapshot,
+  summarizeSnapshotFutureDue,
+  summarizeSnapshotToday,
+  type ReviewSessionUpdate,
+  type StudySessionSnapshot
+} from './repo/study-session.js';
 export {
   MEDIA_CACHE_LIMIT_BYTES,
   cacheMediaFromNetwork,

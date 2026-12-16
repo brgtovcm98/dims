@@ -10,11 +10,23 @@ import {
   type QueueResult,
   type QueueTarget
 } from '../../core/queue/build.js';
-import { dayStart } from '../../core/time/day.js';
-import type { StudyCard, StudyNote } from '../../core/study/types.js';
+import { dayEnd, dayStart } from '../../core/time/day.js';
+import type {
+  QueueCardInput,
+  QueueNoteInput,
+  StudyCard,
+  StudyNote
+} from '../../core/study/types.js';
 import type { DimsDB } from '../db/dexie.js';
 import { toStudyCard, toStudyDeck, toStudyNote, toStudySettings } from '../db/mappers.js';
-import type { DeckRow, ReviewLogRow, ReviewUndoRow, SettingsRow } from '../db/tables.js';
+import type {
+  CardRow,
+  DeckRow,
+  NoteRow,
+  ReviewLogRow,
+  ReviewUndoRow,
+  SettingsRow
+} from '../db/tables.js';
 
 export async function getSettings(db: DimsDB): Promise<SettingsRow | null> {
   return (await db.settings.get('singleton')) ?? null;
@@ -161,7 +173,7 @@ async function loadDeckPartitions(
   return new Map(entries);
 }
 
-function toQueueLogs(
+export function toQueueLogs(
   logRows: ReviewLogRow[],
   undoRows: ReviewUndoRow[],
   start: number
@@ -267,6 +279,232 @@ export async function buildQueueForTarget(
   return queue;
 }
 
+export interface QueueSummary {
+  counts: QueueResult['counts'];
+  dueReviews: number;
+  remaining: QueueResult['remaining'];
+  limitReached: QueueResult['limitReached'];
+  /** Number of cards left in the queue (equivalent to `cardIds.length`). */
+  total: number;
+}
+
+const INDEX_MIN = -Number.MAX_SAFE_INTEGER;
+const INDEX_MAX = Number.MAX_SAFE_INTEGER;
+const COMPOUND_CARD_INDEX = '[deck_id+suspended+state+due_at]';
+
+interface IndexedPartition {
+  cards: QueueCardInput[];
+  notes: QueueNoteInput[];
+}
+
+/**
+ * Rows the queue excludes regardless of state: soft-deleted cards, cards
+ * buried into the future, and cards whose note is deleted or not active.
+ * Active notes come from the `status` index keys plus the tombstone key set,
+ * so no note rows or per-note card lookups are needed.
+ */
+async function loadIndexedExclusions(
+  db: DimsDB,
+  now: number
+): Promise<{ excludedCards: Map<string, CardRow>; activeNoteIds: Set<string> }> {
+  const deletedCardsP = db.card.where('deleted_at').aboveOrEqual(0).toArray();
+  const futureBuriedP = db.card.where('buried_until').above(now).toArray();
+  const activeNoteKeysP = db.note.where('status').equals('active').primaryKeys();
+  const deletedNoteKeysP = db.note.where('deleted_at').aboveOrEqual(0).primaryKeys();
+  const [deletedCards, futureBuried, activeNoteKeys, deletedNoteKeys] = await Promise.all([
+    deletedCardsP,
+    futureBuriedP,
+    activeNoteKeysP,
+    deletedNoteKeysP
+  ]);
+  const deletedNoteIds = new Set(deletedNoteKeys.map((key) => String(key)));
+  const activeNoteIds = new Set<string>();
+  for (const key of activeNoteKeys) {
+    const id = String(key);
+    if (!deletedNoteIds.has(id)) activeNoteIds.add(id);
+  }
+  const excludedCards = new Map<string, CardRow>();
+  for (const row of deletedCards) excludedCards.set(row.id, row);
+  for (const row of futureBuried) excludedCards.set(row.id, row);
+  return { excludedCards, activeNoteIds };
+}
+
+function compareIndexedCards(left: QueueCardInput, right: QueueCardInput): number {
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+function minimalCardFromRow(row: CardRow, noteId: string): QueueCardInput {
+  return {
+    id: row.id,
+    noteId,
+    deckId: row.deck_id,
+    cardOrd: row.card_ord,
+    state: row.state as QueueCardInput['state'],
+    dueAt: row.due_at,
+    step: row.step,
+    suspended: false,
+    buriedUntil: row.buried_until,
+    deletedAt: null
+  };
+}
+
+/**
+ * Builds queue inputs for many targets without reading every card and note
+ * row (J 3절). Only New, Learning/Relearning and Review cards due before the
+ * end of today are read from the compound index, and deletions/burials come
+ * from their indexes; notes are reduced to active ID keys instead of rows.
+ */
+async function buildIndexedQueuesForTargets(
+  db: DimsDB,
+  options: QueueTargetsOptions
+): Promise<QueueResult[]> {
+  const preloaded = options.preloaded;
+  const settingsRow = preloaded?.settingsRow ?? (await getSettings(db));
+  if (!settingsRow) throw new Error('settings row is missing');
+  const settings = toStudySettings(settingsRow);
+  const start = dayStart(options.now, settings.timezone, settings.dayStartHour);
+  const end = dayEnd(options.now, settings.timezone, settings.dayStartHour);
+
+  const [deckRows, logRows, undoRows] = await Promise.all([
+    preloaded?.deckRows ?? db.deck.toArray(),
+    preloaded?.logRows ?? db.review_log.where('review_time').aboveOrEqual(start).toArray(),
+    preloaded?.undoRows ?? db.review_undo.toArray()
+  ]);
+  const activeDecks = deckRows.filter((deck) => deck.deleted_at === null);
+  const neededDeckIds = new Set<string>();
+  for (const target of options.targets) {
+    for (const deck of activeDecks) {
+      if ('deckId' in target ? deck.id === target.deckId : deck.group_name === target.groupName) {
+        neededDeckIds.add(deck.id);
+      }
+    }
+  }
+  const { excludedCards, activeNoteIds } =
+    neededDeckIds.size > 0
+      ? await loadIndexedExclusions(db, options.now)
+      : { excludedCards: new Map<string, CardRow>(), activeNoteIds: new Set<string>() };
+
+  const neededDecks = activeDecks.filter((deck) => neededDeckIds.has(deck.id));
+  const deckEntries = await Promise.all(
+    neededDecks.map(async (deck) => {
+      const dummyNoteId = `__active_note__:${deck.id}`;
+      const [newRows, learningRows, relearningRows, reviewRows] = await Promise.all([
+        db.card
+          .where(COMPOUND_CARD_INDEX)
+          .between([deck.id, 0, 0, INDEX_MIN], [deck.id, 0, 0, INDEX_MAX])
+          .toArray(),
+        db.card
+          .where(COMPOUND_CARD_INDEX)
+          .between([deck.id, 0, 1, INDEX_MIN], [deck.id, 0, 1, INDEX_MAX])
+          .toArray(),
+        db.card
+          .where(COMPOUND_CARD_INDEX)
+          .between([deck.id, 0, 3, INDEX_MIN], [deck.id, 0, 3, INDEX_MAX])
+          .toArray(),
+        db.card
+          .where(COMPOUND_CARD_INDEX)
+          .between([deck.id, 0, 2, INDEX_MIN], [deck.id, 0, 2, end], true, false)
+          .toArray()
+      ]);
+
+      const cards: QueueCardInput[] = [];
+      const noteIdsForNew = new Set<string>();
+      for (const row of newRows) {
+        if (
+          row.deleted_at !== null ||
+          excludedCards.has(row.id) ||
+          !activeNoteIds.has(row.note_id)
+        ) {
+          continue;
+        }
+        noteIdsForNew.add(row.note_id);
+        cards.push(minimalCardFromRow(row, row.note_id));
+      }
+      for (const row of [...learningRows, ...relearningRows]) {
+        if (
+          row.deleted_at !== null ||
+          excludedCards.has(row.id) ||
+          !activeNoteIds.has(row.note_id)
+        ) {
+          continue;
+        }
+        cards.push(minimalCardFromRow(row, dummyNoteId));
+      }
+      for (const row of reviewRows) {
+        if (
+          row.deleted_at !== null ||
+          excludedCards.has(row.id) ||
+          !activeNoteIds.has(row.note_id)
+        ) {
+          continue;
+        }
+        cards.push(minimalCardFromRow(row, dummyNoteId));
+      }
+      cards.sort(compareIndexedCards);
+      const notes: QueueNoteInput[] = [
+        { id: dummyNoteId, deckId: deck.id, status: 'active', deletedAt: null }
+      ];
+      for (const noteId of noteIdsForNew) {
+        notes.push({ id: noteId, deckId: deck.id, status: 'active', deletedAt: null });
+      }
+      return [deck.id, { cards, notes }] as const;
+    })
+  );
+  const partitions = new Map<string, IndexedPartition>(deckEntries);
+  const logsToday = toQueueLogs(logRows, undoRows, start);
+  const batchTargets = options.targets.map((target) => {
+    const targetDecks = activeDecks.filter((deck) =>
+      'deckId' in target ? deck.id === target.deckId : deck.group_name === target.groupName
+    );
+    if (targetDecks.length === 1) {
+      const partition = partitions.get(targetDecks[0].id);
+      return {
+        cards: partition?.cards ?? [],
+        notes: partition?.notes ?? [],
+        decks: targetDecks.map(toStudyDeck),
+        target
+      };
+    }
+    const cards: QueueCardInput[] = [];
+    const notes: QueueNoteInput[] = [];
+    for (const deck of targetDecks) {
+      const partition = partitions.get(deck.id);
+      if (!partition) continue;
+      cards.push(...partition.cards);
+      notes.push(...partition.notes);
+    }
+    cards.sort(compareIndexedCards);
+    return { cards, notes, decks: targetDecks.map(toStudyDeck), target };
+  });
+
+  return buildQueues({
+    settings,
+    logsToday,
+    now: options.now,
+    seed: options.seed,
+    targets: batchTargets
+  });
+}
+
+/**
+ * Home deck/group summary from index-based queue inputs. The returned counts,
+ * limits and dueReviews match `buildQueuesForTargets`; `total` replaces the
+ * full cardIds list for the home screen.
+ */
+export async function summarizeQueuesForTargets(
+  db: DimsDB,
+  options: QueueTargetsOptions
+): Promise<QueueSummary[]> {
+  const queues = await buildIndexedQueuesForTargets(db, options);
+  return queues.map((queue) => ({
+    counts: queue.counts,
+    dueReviews: queue.dueReviews,
+    remaining: queue.remaining,
+    limitReached: queue.limitReached,
+    total: queue.cardIds.length
+  }));
+}
+
 /** Media referenced by today's queue cards, used for offline prefetch (F 2절). */
 export async function collectTodayQueueMediaShas(
   db: DimsDB,
@@ -274,7 +512,8 @@ export async function collectTodayQueueMediaShas(
   seed = 1
 ): Promise<string[]> {
   const decks = (await db.deck.toArray()).filter((deck) => deck.deleted_at === null);
-  const queues = await buildQueuesForTargets(db, {
+  if (decks.length === 0) return [];
+  const queues = await buildIndexedQueuesForTargets(db, {
     targets: decks.map((deck) => ({ deckId: deck.id })),
     now,
     seed,
@@ -284,9 +523,18 @@ export async function collectTodayQueueMediaShas(
   for (const queue of queues) {
     for (const id of queue.cardIds) cardIds.add(id);
   }
+  if (cardIds.size === 0) return [];
 
-  const notes = new Map((await db.note.toArray()).map((note) => [note.id, note]));
   const cards = await db.card.bulkGet([...cardIds]);
+  const noteIds = new Set<string>();
+  for (const card of cards) {
+    if (card) noteIds.add(card.note_id);
+  }
+  const noteRows = await db.note.bulkGet([...noteIds]);
+  const notes = new Map<string, NoteRow>();
+  for (const note of noteRows) {
+    if (note) notes.set(note.id, note);
+  }
   const shas = new Set<string>();
   for (const card of cards) {
     if (!card) continue;

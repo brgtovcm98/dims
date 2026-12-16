@@ -3,7 +3,7 @@
  * `core/queue` code the study screen uses, so group/deck numbers match.
  */
 import {
-  buildQueuesForTargets,
+  summarizeQueuesForTargets,
   summarizeReviewLogs,
   type TodaySummary
 } from '#lib/client/repo/index.js';
@@ -50,10 +50,13 @@ class HomeState {
   private unsubscribe: (() => void) | null = null;
   private reloading = false;
   private dirty = false;
+  private generation = 0;
+  private retentionTimer: ReturnType<typeof setTimeout> | null = null;
+  private retentionWaitResolve: (() => void) | null = null;
+  private startTimer: ReturnType<typeof setTimeout> | null = null;
 
   start(): void {
     if (this.unsubscribe) return;
-    void this.reload();
     this.unsubscribe = getRuntime().bus.subscribe((message) => {
       if (
         message.tables.some((table) =>
@@ -63,20 +66,58 @@ class HomeState {
         void this.reload();
       }
     });
+    if (this.loadedAt > 0) {
+      // Re-entering home shows the previous data immediately; defer the heavy
+      // refresh briefly so a quick move to another screen cancels it cleanly.
+      this.startTimer = setTimeout(() => {
+        this.startTimer = null;
+        void this.reload();
+      }, 100);
+    } else {
+      void this.reload();
+    }
   }
 
   stop(): void {
+    this.generation += 1;
+    if (this.startTimer !== null) {
+      clearTimeout(this.startTimer);
+      this.startTimer = null;
+    }
+    if (this.retentionTimer !== null) {
+      clearTimeout(this.retentionTimer);
+      this.retentionTimer = null;
+    }
+    const resolve = this.retentionWaitResolve;
+    this.retentionWaitResolve = null;
+    resolve?.();
     this.unsubscribe?.();
     this.unsubscribe = null;
   }
 
+  private waitBeforeRetention(): Promise<void> {
+    return new Promise((resolve) => {
+      this.retentionWaitResolve = resolve;
+      this.retentionTimer = setTimeout(() => {
+        this.retentionTimer = null;
+        this.retentionWaitResolve = null;
+        resolve();
+      }, 250);
+    });
+  }
+
   async reload(): Promise<void> {
+    if (this.startTimer !== null) {
+      clearTimeout(this.startTimer);
+      this.startTimer = null;
+    }
     if (this.reloading) {
       this.dirty = true;
       return;
     }
     this.reloading = true;
     this.dirty = false;
+    const generation = this.generation;
     try {
       const { db } = getRuntime();
       const now = Date.now();
@@ -88,14 +129,12 @@ class HomeState {
       }
       const settings = toStudySettings(settingsRow);
       const start = dayStart(now, settings.timezone, settings.dayStartHour);
-      const [deckRows, logs, undoRows] = await Promise.all([
+      const [deckRows, todayLogs, undoRows] = await Promise.all([
         db.deck.toArray(),
-        db.review_log
-          .where('review_time')
-          .aboveOrEqual(start - 30 * 86_400_000)
-          .toArray(),
+        db.review_log.where('review_time').aboveOrEqual(start).toArray(),
         db.review_undo.toArray()
       ]);
+      if (generation !== this.generation) return;
       const activeDecks = deckRows.filter((deck) => deck.deleted_at === null);
       const groupNames = [
         ...new Set(
@@ -106,12 +145,13 @@ class HomeState {
         ...activeDecks.map((deck) => ({ deckId: deck.id })),
         ...groupNames.map((groupName) => ({ groupName }))
       ];
-      const queues = await buildQueuesForTargets(db, {
+      const queues = await summarizeQueuesForTargets(db, {
         targets,
         now,
         seed: 1,
-        preloaded: { settingsRow, deckRows, logRows: logs, undoRows }
+        preloaded: { settingsRow, deckRows, logRows: todayLogs, undoRows }
       });
+      if (generation !== this.generation) return;
       const deckQueues = new Map(
         activeDecks.map((deck, index) => [deck.id, queues[index]] as const)
       );
@@ -137,7 +177,7 @@ class HomeState {
           learningCount: learning,
           reviewCount: review,
           total,
-          done: queue.cardIds.length === 0
+          done: queue.total === 0
         });
       }
 
@@ -172,12 +212,24 @@ class HomeState {
 
       this.ungrouped = summaries.filter((deck) => deck.groupName === null);
 
-      this.today = summarizeReviewLogs(logs, undoRows, start);
+      // Paint deck rows and today's counts first; 30-day retention logs only
+      // affect the retention cell and are read after the first paint (J 8절).
+      this.today = { ...summarizeReviewLogs(todayLogs, undoRows, start), retention: null };
       this.todayDateLabel = formatStudyDate(start, settings.timezone);
       this.todayDateLabelCompact = formatStudyDate(start, settings.timezone, true);
       this.limitWarning = dueReviews > settings.newPerDay * 10;
       this.error = '';
       this.loadedAt = now;
+      this.loading = false;
+      await this.waitBeforeRetention();
+      if (generation !== this.generation) return;
+
+      const retentionLogs = await db.review_log
+        .where('review_time')
+        .aboveOrEqual(start - 30 * 86_400_000)
+        .toArray();
+      if (generation !== this.generation) return;
+      this.today = summarizeReviewLogs(retentionLogs, undoRows, start);
     } catch (error) {
       this.error = error instanceof Error ? error.message : '홈 데이터를 불러오지 못했습니다.';
     } finally {
