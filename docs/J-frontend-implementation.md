@@ -161,7 +161,9 @@ F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라�
 1. `since = sync_state.last_server_seq`로 요청하고, 저장된 `epoch = sync_state.server_epoch`가 있을 때만 `epoch` 쿼리를 함께 보낸다(첫 풀은 생략).
 2. 응답 한 페이지를 Dexie 트랜잭션 하나로 적용한다(F 4절):
    - 행 적용 순서: `note_type_version` → `note_type` → `deck` → `note` → `card` → `note_tag` → `review_log`·`review_undo` → `settings`·`media`.
+   - 페이지의 행은 표별로 모아 `bulkPut` 한 번으로 쓴다. 같은 표 안의 행 순서는 서버 응답 순서를 유지한다(F 4절).
    - 참조하는 정의가 아직 없는 행은 `schema_inbox`에 넣고, 정의가 도착한 페이지에서 꺼내 적용한다(F 5절).
+   - 로컬 임시 `review_log`·`review_undo`(`server_seq = 0`)가 있을 때만 중복을 병합하고, 없으면 인덱스 개수 확인으로 건너뛴다(F 4절).
    - 아웃박스에 남은 op가 있는 행은 덮어쓴 뒤 그 op들을 `device_seq` 순으로 로컬에서 다시 적용한다.
    - `last_server_seq`, `server_epoch`, `last_backup_at` 저장.
 3. `has_more`면 반복한다. 페이지를 받을 때마다 `SyncStatus.pullProgress`에 받은 `note`·`media` 행 수를 누적한다. 마지막 페이지에 `counts`가 있고 아웃박스가 비어 있으면 로컬 활성 행 수와 비교해 다르면 설정 기기 섹션에 경고를 남긴다.
