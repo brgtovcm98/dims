@@ -513,7 +513,7 @@
     text-overflow: ellipsis;
   }
 
-  .deck {
+  td.deck {
     color: var(--dims-body);
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -521,7 +521,7 @@
     -webkit-box-orient: vertical;
   }
 
-  .tags {
+  td.tags {
     color: var(--dims-body);
   }
 
@@ -562,7 +562,7 @@
     color: var(--dims-danger);
   }
 
-  .due {
+  td.due {
     color: var(--dims-ink);
     white-space: nowrap;
   }
