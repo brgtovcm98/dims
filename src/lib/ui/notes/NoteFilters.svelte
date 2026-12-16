@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte';
+  import Select from '../components/Select.svelte';
   import { countAdvancedFilters, type DeckFilterOption, type NoteFilters } from './model.js';
   import type { NoteTypeRow } from '../../client/db/tables.js';
 
@@ -64,7 +65,9 @@
     <div class="filter-chips">
       <label class="select-chip deck-filter">
         <span class="sr-only">그룹·덱</span>
-        <select
+        <Select
+          class="chip-select"
+          size="standard"
           value={filters.deck}
           onchange={(event) => update('deck', event.currentTarget.value)}
         >
@@ -72,12 +75,14 @@
           {#each deckOptions as option (option.value)}
             <option value={option.value}>{option.label}</option>
           {/each}
-        </select>
+        </Select>
       </label>
 
       <label class="select-chip type-filter">
         <span class="sr-only">노트 유형</span>
-        <select
+        <Select
+          class="chip-select"
+          size="standard"
           value={filters.notetype}
           onchange={(event) => update('notetype', event.currentTarget.value)}
         >
@@ -85,17 +90,22 @@
           {#each types as type (type.id)}
             <option value={type.id}>{type.name}</option>
           {/each}
-        </select>
+        </Select>
       </label>
 
       <label class="select-chip tag-filter">
         <span class="sr-only">태그</span>
-        <select value={filters.tag} onchange={(event) => update('tag', event.currentTarget.value)}>
+        <Select
+          class="chip-select"
+          size="standard"
+          value={filters.tag}
+          onchange={(event) => update('tag', event.currentTarget.value)}
+        >
           <option value="all">태그</option>
           {#each allTags as tag (tag)}
             <option value={tag}>{tag}</option>
           {/each}
-        </select>
+        </Select>
       </label>
 
       <button
@@ -136,7 +146,8 @@
 
       <label class="panel-field">
         <span>노트 상태</span>
-        <select
+        <Select
+          size="standard"
           value={filters.status}
           onchange={(event) => update('status', event.currentTarget.value as NoteFilters['status'])}
         >
@@ -144,12 +155,13 @@
           <option value="active">활성</option>
           <option value="draft">초안</option>
           <option value="pending_delete">삭제 대기</option>
-        </select>
+        </Select>
       </label>
 
       <label class="panel-field">
         <span>카드 상태</span>
-        <select
+        <Select
+          size="standard"
           value={filters.cardState}
           onchange={(event) =>
             update('cardState', event.currentTarget.value as NoteFilters['cardState'])}
@@ -159,12 +171,13 @@
           <option value="learning">학습 중</option>
           <option value="review">복습</option>
           <option value="relearning">재학습</option>
-        </select>
+        </Select>
       </label>
 
       <label class="panel-field">
         <span>보류</span>
-        <select
+        <Select
+          size="standard"
           value={filters.suspended}
           onchange={(event) =>
             update('suspended', event.currentTarget.value as NoteFilters['suspended'])}
@@ -172,7 +185,7 @@
           <option value="all">전체</option>
           <option value="yes">보류만</option>
           <option value="no">보류 제외</option>
-        </select>
+        </Select>
       </label>
 
       <label class="check">
@@ -206,8 +219,7 @@
     display: contents;
   }
 
-  input,
-  select {
+  input {
     width: 100%;
     min-width: 0;
     max-width: 100%;
@@ -248,6 +260,10 @@
     flex: 0 1 155px;
     width: 155px;
     min-width: 0;
+  }
+
+  .select-chip :global(.select-field) {
+    display: grid;
   }
 
   .type-filter {
@@ -361,10 +377,6 @@
     color: var(--dims-ink-muted);
   }
 
-  .panel-field select {
-    min-height: var(--dims-button-h);
-  }
-
   .check {
     display: flex;
     align-items: center;
@@ -425,21 +437,32 @@
       width: auto;
     }
 
-    .filter-chips select,
+    /* Visual 26px chips keep a 44px touch target through the label wrapper. */
+    .select-chip {
+      padding: 9px 0;
+    }
+
+    .filter-chips :global(.chip-select select) {
+      height: 26px;
+      min-height: 26px;
+      padding: 4px 8px;
+      border-color: var(--dims-line);
+      border-radius: 999px;
+      background: var(--dims-soft);
+      color: var(--dims-body);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .filter-chips :global(.chip-select .select-chevron) {
+      right: 8px;
+    }
+
     .filter-chips button {
       min-height: 30px;
       padding: 0 7px;
       border-radius: 999px;
       font-size: var(--dims-text-xs);
-    }
-
-    .filter-chips select {
-      min-height: var(--dims-field-h);
-      width: auto;
-      padding-right: 18px;
-    }
-
-    .filter-chips button {
       position: relative;
     }
 
@@ -457,20 +480,19 @@
       min-height: var(--dims-field-h);
     }
 
-    .filter-panel .panel-field select,
     .filter-panel .check {
       min-height: var(--dims-field-h);
     }
 
-    .deck-filter select {
+    .deck-filter :global(.select-field) {
       max-width: 92px;
     }
 
-    .type-filter select {
+    .type-filter :global(.select-field) {
       max-width: 86px;
     }
 
-    .tag-filter select {
+    .tag-filter :global(.select-field) {
       max-width: 64px;
     }
 
