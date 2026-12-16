@@ -3,6 +3,8 @@
   import Button from '../components/Button.svelte';
   import CardView from '../components/CardView.svelte';
   import Icon from '../components/Icon.svelte';
+  import MenuItem from '../components/MenuItem.svelte';
+  import MenuPanel from '../components/MenuPanel.svelte';
   import Select from '../components/Select.svelte';
   import { app } from '../state/app.svelte.js';
   import type { BlockStyle, NoteTypeDefinition, NoteTypeTemplateHtml } from '#lib/shared/types.js';
@@ -283,62 +285,60 @@
         <summary aria-label="템플릿 메뉴" class:disabled={readonly}>
           <Icon name="more" size={18} />
         </summary>
-        <div class="menu-pop template-pop" role="menu">
-          <label class="menu-name-field">
-            <span>방향 이름</span>
-            <input
-              type="text"
-              value={activeTemplate.name}
+        <div class="menu-pop template-pop">
+          <MenuPanel role="menu">
+            <label class="menu-name-field">
+              <span>방향 이름</span>
+              <input
+                type="text"
+                value={activeTemplate.name}
+                disabled={readonly}
+                aria-label="방향 이름"
+                oninput={handleRenameTemplate}
+              />
+            </label>
+            <MenuItem
+              role="menuitem"
               disabled={readonly}
-              aria-label="방향 이름"
-              oninput={handleRenameTemplate}
-            />
-          </label>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={readonly}
-            onclick={(event) => {
-              closeMenu(event);
-              handleDuplicateTemplate();
-            }}
-          >
-            <Icon name="copy" size={15} /> 복제
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={readonly || selectedIndex === 0}
-            onclick={(event) => {
-              closeMenu(event);
-              handleMoveTemplate(activeTemplate.id, -1);
-            }}
-          >
-            ↑ 위로 이동
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={readonly || selectedIndex === definition.templates.length - 1}
-            onclick={(event) => {
-              closeMenu(event);
-              handleMoveTemplate(activeTemplate.id, 1);
-            }}
-          >
-            ↓ 아래로 이동
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            class="danger"
-            disabled={readonly || definition.templates.length <= 1}
-            onclick={(event) => {
-              closeMenu(event);
-              handleDeleteTemplate();
-            }}
-          >
-            <Icon name="trash" size={15} /> 삭제
-          </button>
+              onclick={(event) => {
+                closeMenu(event);
+                handleDuplicateTemplate();
+              }}
+            >
+              <Icon name="copy" size={15} /> 복제
+            </MenuItem>
+            <MenuItem
+              role="menuitem"
+              disabled={readonly || selectedIndex === 0}
+              onclick={(event) => {
+                closeMenu(event);
+                handleMoveTemplate(activeTemplate.id, -1);
+              }}
+            >
+              ↑ 위로 이동
+            </MenuItem>
+            <MenuItem
+              role="menuitem"
+              disabled={readonly || selectedIndex === definition.templates.length - 1}
+              onclick={(event) => {
+                closeMenu(event);
+                handleMoveTemplate(activeTemplate.id, 1);
+              }}
+            >
+              ↓ 아래로 이동
+            </MenuItem>
+            <MenuItem
+              role="menuitem"
+              danger
+              disabled={readonly || definition.templates.length <= 1}
+              onclick={(event) => {
+                closeMenu(event);
+                handleDeleteTemplate();
+              }}
+            >
+              <Icon name="trash" size={15} /> 삭제
+            </MenuItem>
+          </MenuPanel>
         </div>
       </details>
     {/if}
@@ -497,94 +497,89 @@
                         >
                           <Icon name="more" size={16} />
                         </summary>
-                        <div class="menu-pop block-pop" role="menu">
-                          {#if openStyleKey === key}
-                            <p class="menu-heading">글자 스타일 변경</p>
-                            {#each BLOCK_STYLES as option (option.id)}
-                              <button
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={block.style === option.id}
+                        <div class="menu-pop block-pop">
+                          <MenuPanel role="menu">
+                            {#if openStyleKey === key}
+                              <p class="menu-heading">글자 스타일 변경</p>
+                              {#each BLOCK_STYLES as option (option.id)}
+                                <MenuItem
+                                  role="menuitemradio"
+                                  aria-checked={block.style === option.id}
+                                  disabled={readonly}
+                                  onclick={(event) => {
+                                    closeMenu(event);
+                                    changeStyle(face, block.field_id, option.id);
+                                  }}
+                                >
+                                  <span class="style-check" aria-hidden="true">
+                                    {block.style === option.id ? '✓' : ''}
+                                  </span>
+                                  {option.label}
+                                </MenuItem>
+                              {/each}
+                              <MenuItem
+                                role="menuitem"
+                                disabled={readonly}
+                                onclick={(event) => {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  openStyleKey = null;
+                                }}
+                              >
+                                ← 뒤로
+                              </MenuItem>
+                            {:else}
+                              <MenuItem
+                                role="menuitem"
+                                disabled={readonly || index === 0}
+                                onclick={(event) => {
+                                  closeMenu(event);
+                                  void moveBlockRow(face, block.field_id, -1);
+                                }}
+                              >
+                                ↑ 위로 이동
+                              </MenuItem>
+                              <MenuItem
+                                role="menuitem"
+                                disabled={readonly || index === faceBlocks.length - 1}
+                                onclick={(event) => {
+                                  closeMenu(event);
+                                  void moveBlockRow(face, block.field_id, 1);
+                                }}
+                              >
+                                ↓ 아래로 이동
+                              </MenuItem>
+                              <MenuItem
+                                role="menuitem"
+                                disabled={readonly || placedOn(otherFace, block.field_id)}
+                                onclick={(event) => {
+                                  closeMenu(event);
+                                  void moveBlockToOtherFace(face, block.field_id);
+                                }}
+                              >
+                                ↥ {otherFaceLabel}으로 옮기기
+                              </MenuItem>
+                              <MenuItem
+                                role="menuitem"
+                                aria-haspopup="menu"
+                                disabled={readonly}
+                                onclick={(event) => openStyleChooser(event, key)}
+                              >
+                                T 글자 스타일 변경
+                              </MenuItem>
+                              <MenuItem
+                                role="menuitem"
+                                danger
                                 disabled={readonly}
                                 onclick={(event) => {
                                   closeMenu(event);
-                                  changeStyle(face, block.field_id, option.id);
+                                  removeField(face, block.field_id);
                                 }}
                               >
-                                <span class="style-check" aria-hidden="true">
-                                  {block.style === option.id ? '✓' : ''}
-                                </span>
-                                {option.label}
-                              </button>
-                            {/each}
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={readonly}
-                              onclick={(event) => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                openStyleKey = null;
-                              }}
-                            >
-                              ← 뒤로
-                            </button>
-                          {:else}
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={readonly || index === 0}
-                              onclick={(event) => {
-                                closeMenu(event);
-                                void moveBlockRow(face, block.field_id, -1);
-                              }}
-                            >
-                              ↑ 위로 이동
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={readonly || index === faceBlocks.length - 1}
-                              onclick={(event) => {
-                                closeMenu(event);
-                                void moveBlockRow(face, block.field_id, 1);
-                              }}
-                            >
-                              ↓ 아래로 이동
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={readonly || placedOn(otherFace, block.field_id)}
-                              onclick={(event) => {
-                                closeMenu(event);
-                                void moveBlockToOtherFace(face, block.field_id);
-                              }}
-                            >
-                              ↥ {otherFaceLabel}으로 옮기기
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              aria-haspopup="menu"
-                              disabled={readonly}
-                              onclick={(event) => openStyleChooser(event, key)}
-                            >
-                              T 글자 스타일 변경
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              class="danger"
-                              disabled={readonly}
-                              onclick={(event) => {
-                                closeMenu(event);
-                                removeField(face, block.field_id);
-                              }}
-                            >
-                              <Icon name="close" size={14} /> 블록 제거
-                            </button>
-                          {/if}
+                                <Icon name="close" size={14} /> 블록 제거
+                              </MenuItem>
+                            {/if}
+                          </MenuPanel>
                         </div>
                       </details>
                     </li>
@@ -809,50 +804,12 @@
     right: 0;
     z-index: 20;
     min-width: 194px;
-    padding: 6px;
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    box-shadow: var(--dims-shadow-popover);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
   }
 
   .template-pop {
     left: 0;
     right: auto;
     min-width: 220px;
-  }
-
-  .menu-pop button {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    width: 100%;
-    min-height: 38px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
-    text-align: left;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .menu-pop button:hover:not(:disabled) {
-    background: var(--dims-soft);
-  }
-
-  .menu-pop button:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .menu-pop button.danger {
-    color: var(--dims-danger);
   }
 
   .menu-heading {

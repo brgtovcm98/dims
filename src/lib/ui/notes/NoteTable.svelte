@@ -13,6 +13,8 @@
     scrollTopForRow
   } from './virtual.js';
   import Icon from '../components/Icon.svelte';
+  import MenuItem from '../components/MenuItem.svelte';
+  import MenuPanel from '../components/MenuPanel.svelte';
 
   let {
     rows,
@@ -281,25 +283,25 @@
                     <Icon name="more" />
                   </summary>
                   <div class="row-menu-pop">
-                    <button
-                      type="button"
-                      onclick={(event) => {
-                        closeMenu(event);
-                        onEdit?.(row.id);
-                      }}
-                    >
-                      편집
-                    </button>
-                    <button
-                      type="button"
-                      class="danger"
-                      onclick={(event) => {
-                        closeMenu(event);
-                        onDelete?.(row.id);
-                      }}
-                    >
-                      삭제
-                    </button>
+                    <MenuPanel>
+                      <MenuItem
+                        onclick={(event) => {
+                          closeMenu(event);
+                          onEdit?.(row.id);
+                        }}
+                      >
+                        편집
+                      </MenuItem>
+                      <MenuItem
+                        danger
+                        onclick={(event) => {
+                          closeMenu(event);
+                          onDelete?.(row.id);
+                        }}
+                      >
+                        삭제
+                      </MenuItem>
+                    </MenuPanel>
                   </div>
                 </details>
               </td>
@@ -615,42 +617,12 @@
     right: 0;
     top: 34px;
     z-index: 15;
-    display: flex;
-    flex-direction: column;
     min-width: 112px;
-    padding: 6px;
-    border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    box-shadow: var(--dims-shadow-popover);
   }
 
   .row-menu.up .row-menu-pop {
     top: auto;
     bottom: 34px;
-  }
-
-  .row-menu-pop button {
-    min-height: 34px;
-    padding: 0 var(--dims-space-1);
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-body);
-    font: inherit;
-    font-size: var(--dims-text-sm);
-    text-align: left;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .row-menu-pop button:hover {
-    background: var(--dims-soft);
-    color: var(--dims-ink);
-  }
-
-  .row-menu-pop button.danger {
-    color: var(--dims-danger);
   }
 
   .muted {

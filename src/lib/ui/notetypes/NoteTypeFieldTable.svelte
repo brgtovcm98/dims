@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import MenuItem from '../components/MenuItem.svelte';
+  import MenuPanel from '../components/MenuPanel.svelte';
   import Select from '../components/Select.svelte';
   import type { FieldKind, NoteTypeField } from '../../shared/types.js';
   import { FIELD_KIND_OPTIONS, fieldKindLabel } from './model.js';
@@ -164,43 +166,42 @@
                 <summary aria-label={`${field.name || '필드'} 필드 메뉴`}>
                   <Icon name="more" size={18} />
                 </summary>
-                <div class="menu-pop" role="menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="danger"
-                    aria-label={`${field.name || '필드'} 삭제`}
-                    onclick={(event) => {
-                      closeMenu(event);
-                      onRemoveField(field);
-                    }}
-                  >
-                    <Icon name="trash" size={15} /> 삭제
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-label={`${field.name || '필드'} 위로 이동`}
-                    disabled={index === 0}
-                    onclick={(event) => {
-                      closeMenu(event);
-                      onMoveField(index, -1);
-                    }}
-                  >
-                    ↑ 위로
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-label={`${field.name || '필드'} 아래로 이동`}
-                    disabled={index === fields.length - 1}
-                    onclick={(event) => {
-                      closeMenu(event);
-                      onMoveField(index, 1);
-                    }}
-                  >
-                    ↓ 아래로
-                  </button>
+                <div class="menu-pop">
+                  <MenuPanel role="menu">
+                    <MenuItem
+                      role="menuitem"
+                      danger
+                      aria-label={`${field.name || '필드'} 삭제`}
+                      onclick={(event) => {
+                        closeMenu(event);
+                        onRemoveField(field);
+                      }}
+                    >
+                      <Icon name="trash" size={15} /> 삭제
+                    </MenuItem>
+                    <MenuItem
+                      role="menuitem"
+                      aria-label={`${field.name || '필드'} 위로 이동`}
+                      disabled={index === 0}
+                      onclick={(event) => {
+                        closeMenu(event);
+                        onMoveField(index, -1);
+                      }}
+                    >
+                      ↑ 위로
+                    </MenuItem>
+                    <MenuItem
+                      role="menuitem"
+                      aria-label={`${field.name || '필드'} 아래로 이동`}
+                      disabled={index === fields.length - 1}
+                      onclick={(event) => {
+                        closeMenu(event);
+                        onMoveField(index, 1);
+                      }}
+                    >
+                      ↓ 아래로
+                    </MenuItem>
+                  </MenuPanel>
                 </div>
               </details>
             </td>
@@ -375,41 +376,6 @@
     top: calc(100% + 4px);
     z-index: 30;
     min-width: 140px;
-    padding: 6px;
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: 0.75rem;
-    box-shadow: var(--dims-shadow-popover);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .menu-pop button {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0.625rem;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
-    text-align: left;
-    white-space: nowrap;
-  }
-
-  .menu-pop button:hover:not(:disabled) {
-    background: var(--dims-soft);
-  }
-
-  .menu-pop button.danger {
-    color: var(--dims-danger);
-  }
-
-  .menu-pop button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
   }
 
   .small {
