@@ -11,6 +11,7 @@ import { status as opsStatus } from '../service/ops/index.js';
 import {
   backupFileName,
   pruneDailyBackups,
+  PurgeJobError,
   runBackupJob,
   selectRetainedDailyBackupNames
 } from './backup.js';
@@ -217,6 +218,24 @@ describe('daily backup job (G 3절, I 8절)', () => {
     expect(status.last_backup_error_at).toBe(now);
     expect(status.last_purge_at).toBeNull();
     expect(status.last_purge_error_at).toBeNull();
+  });
+
+  it('keeps backup success and records only the purge failure when purge fails after a fresh backup', async () => {
+    const { dataDir, opened } = await setup();
+    setSchedule(opened, 'UTC', 5);
+    const now = Date.parse('2026-02-03T05:30:00.000Z');
+    opened.sqlite.exec('DROP TABLE server_sync_state');
+
+    await expect(runBackupJob({ db: opened, dataDir, now })).rejects.toBeInstanceOf(PurgeJobError);
+    const backupPath = join(dataDir, 'backups', 'srs-20260203.db');
+    expect(statSync(backupPath).size).toBeGreaterThan(0);
+
+    const status = opsStatus({ dataDir });
+    expect(status.last_backup_at).toBe(statSync(backupPath).mtimeMs);
+    expect(status.last_backup_attempt_at).toBe(now);
+    expect(status.last_backup_error_at).toBeNull();
+    expect(status.last_purge_at).toBeNull();
+    expect(status.last_purge_error_at).toBe(now);
   });
 
   it('prunes only daily files outside the retention set', () => {

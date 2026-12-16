@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { hostname as currentHostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const FORCE_STALE_LOCK_FLAG = '--force-stale-lock';
 
 function pidAlive(pid) {
   try {
@@ -15,22 +17,42 @@ function pidAlive(pid) {
   }
 }
 
-function checkAppStopped(dataDir) {
+function checkAppStopped(dataDir, { forceStaleLock = false } = {}) {
   const lockPath = join(dataDir, 'app.lock');
   if (!existsSync(lockPath)) return;
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(lockPath, 'utf8'));
   } catch {
-    throw new Error('app.lock is unreadable; stop the app and remove the stale lock');
+    throw new Error('app.lock is unreadable; stop the app and remove the stale lock (app.lock)');
   }
   if (typeof parsed?.pid !== 'number' || !Number.isSafeInteger(parsed.pid) || parsed.pid <= 0) {
-    throw new Error('app.lock is invalid; stop the app and remove the stale lock');
+    throw new Error('app.lock is invalid; stop the app and remove the stale lock (app.lock)');
   }
-  if (pidAlive(parsed.pid)) {
-    throw new Error(`app appears to be running (pid ${parsed.pid}); stop it before restoring`);
+
+  const lockHostname =
+    typeof parsed.hostname === 'string' && parsed.hostname.length > 0 ? parsed.hostname : null;
+  const host = currentHostname();
+
+  if (lockHostname === host) {
+    if (pidAlive(parsed.pid)) {
+      throw new Error(`app appears to be running (pid ${parsed.pid}); stop it before restoring`);
+    }
+    // Same host and dead process: stale lock, safe to continue.
+    return;
   }
-  // Stale lock from a dead process: safe to continue.
+
+  // A lock from another host/container (or a legacy lock without a hostname)
+  // cannot be verified with this process table: pid 1 is always this
+  // container's own init process.
+  if (forceStaleLock) return;
+
+  const origin = lockHostname === null ? 'unknown hostname' : `hostname ${lockHostname}`;
+  throw new Error(
+    `app.lock was created on another host/container (${origin}; this host is ${host}); ` +
+      'confirm the app is stopped, then rerun with --force-stale-lock or remove app.lock ' +
+      `(${lockPath}) and try again`
+  );
 }
 
 function validateBackup(backupPath, migrationsDir) {
@@ -112,7 +134,8 @@ function moveOldDatabase(target) {
 export function restoreBackup({
   backupPath,
   dataDir = process.env.DATA_DIR || '/data',
-  migrationsDir = process.env.MIGRATIONS_DIR || resolve(SCRIPT_DIR, '..', 'drizzle')
+  migrationsDir = process.env.MIGRATIONS_DIR || resolve(SCRIPT_DIR, '..', 'drizzle'),
+  forceStaleLock = false
 }) {
   const resolvedBackup = resolve(backupPath);
   const resolvedDataDir = resolve(dataDir);
@@ -121,7 +144,7 @@ export function restoreBackup({
     throw new Error('backup file must not be the live database');
   }
 
-  checkAppStopped(resolvedDataDir);
+  checkAppStopped(resolvedDataDir, { forceStaleLock });
   const { oldEpoch } = validateBackup(resolvedBackup, migrationsDir);
   mkdirSync(resolvedDataDir, { recursive: true });
 
@@ -167,13 +190,31 @@ const isDirect =
   resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirect) {
-  const backupPath = process.argv[2];
-  if (!backupPath) {
-    console.error('usage: node scripts/restore-backup.mjs <backup-file>');
+  const args = process.argv.slice(2);
+  let forceStaleLock = false;
+  const positional = [];
+  let unknownOption = null;
+  for (const arg of args) {
+    if (arg === FORCE_STALE_LOCK_FLAG) {
+      forceStaleLock = true;
+    } else if (arg.startsWith('--')) {
+      unknownOption = arg;
+    } else {
+      positional.push(arg);
+    }
+  }
+  const backupPath = positional[0];
+  if (unknownOption !== null) {
+    console.error(`unknown option: ${unknownOption}`);
+    console.error('usage: node scripts/restore-backup.mjs <backup-file> [--force-stale-lock]');
+    process.exit(1);
+  }
+  if (!backupPath || positional.length > 1) {
+    console.error('usage: node scripts/restore-backup.mjs <backup-file> [--force-stale-lock]');
     process.exit(1);
   }
   try {
-    const result = restoreBackup({ backupPath });
+    const result = restoreBackup({ backupPath, forceStaleLock });
     console.log(JSON.stringify(result));
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'restore failed');

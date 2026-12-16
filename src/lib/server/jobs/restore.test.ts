@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { count, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -55,8 +55,8 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-function runRestore(dataDir: string, backupPath: string) {
-  return spawnSync(process.execPath, [SCRIPT, backupPath], {
+function runRestore(dataDir: string, backupPath: string, extraArgs: string[] = []) {
+  return spawnSync(process.execPath, [SCRIPT, backupPath, ...extraArgs], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -117,15 +117,18 @@ function readEpoch(path: string): string {
 }
 
 describe('restore script (G 3절, I 8절)', () => {
-  it('refuses to restore while the app lock PID is alive', async () => {
+  it('refuses to restore while the same-host app lock PID is alive, even with --force-stale-lock', async () => {
     const fixture = await setup();
     writeFileSync(
       join(fixture.dataDir, 'app.lock'),
-      JSON.stringify({ pid: process.pid, started_at: BASE_NOW })
+      JSON.stringify({ pid: process.pid, started_at: BASE_NOW, hostname: hostname() })
     );
     const result = runRestore(fixture.dataDir, fixture.backupPath);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('running');
+    const forced = runRestore(fixture.dataDir, fixture.backupPath, ['--force-stale-lock']);
+    expect(forced.status).not.toBe(0);
+    expect(forced.stderr).toContain('running');
     expect(existsSync(join(fixture.dataDir, 'srs.db.bak'))).toBe(false);
     const live = new Database(join(fixture.dataDir, 'srs.db'), { readonly: true });
     try {
@@ -133,6 +136,62 @@ describe('restore script (G 3절, I 8절)', () => {
     } finally {
       live.close();
     }
+  });
+
+  it('refuses a different-hostname lock by default and restores with --force-stale-lock', async () => {
+    const fixture = await setup();
+    const lockPath = join(fixture.dataDir, 'app.lock');
+    writeFileSync(
+      lockPath,
+      JSON.stringify({
+        pid: process.pid,
+        started_at: BASE_NOW,
+        hostname: `${hostname()}-other-container`
+      })
+    );
+    const refused = runRestore(fixture.dataDir, fixture.backupPath);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain('another host/container');
+    expect(refused.stderr).toContain('--force-stale-lock');
+    expect(refused.stderr).toContain('app.lock');
+    expect(refused.stderr).not.toContain('app appears to be running');
+    expect(existsSync(join(fixture.dataDir, 'srs.db.bak'))).toBe(false);
+
+    const forced = runRestore(fixture.dataDir, fixture.backupPath, ['--force-stale-lock']);
+    expect(forced.status, forced.stderr).toBe(0);
+    expect(JSON.parse(forced.stdout)).toEqual({ restored: true, epoch_changed: true });
+    expect(existsSync(join(fixture.dataDir, 'srs.db.bak'))).toBe(true);
+  });
+
+  it('treats a legacy lock without hostname as unverifiable: refuses by default, restores with --force-stale-lock', async () => {
+    const fixture = await setup();
+    writeFileSync(
+      join(fixture.dataDir, 'app.lock'),
+      JSON.stringify({ pid: process.pid, started_at: BASE_NOW })
+    );
+    const refused = runRestore(fixture.dataDir, fixture.backupPath);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain('another host/container');
+    expect(refused.stderr).toContain('--force-stale-lock');
+    expect(refused.stderr).toContain('app.lock');
+    expect(existsSync(join(fixture.dataDir, 'srs.db.bak'))).toBe(false);
+
+    const forced = runRestore(fixture.dataDir, fixture.backupPath, ['--force-stale-lock']);
+    expect(forced.status, forced.stderr).toBe(0);
+    expect(JSON.parse(forced.stdout)).toEqual({ restored: true, epoch_changed: true });
+  });
+
+  it('restores when a same-host lock has a dead PID', async () => {
+    const fixture = await setup();
+    // A PID that is guaranteed not to exist: spawnSync child exited already.
+    const deadPid = spawnSync(process.execPath, ['-e', 'process.exit(0)']).pid!;
+    writeFileSync(
+      join(fixture.dataDir, 'app.lock'),
+      JSON.stringify({ pid: deadPid, started_at: BASE_NOW, hostname: hostname() })
+    );
+    const result = runRestore(fixture.dataDir, fixture.backupPath);
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ restored: true, epoch_changed: true });
   });
 
   it('moves the live database to .bak, replaces it and rotates epoch so old-epoch pulls get 410', async () => {

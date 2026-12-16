@@ -349,4 +349,103 @@ describe('tombstone purge job (B 1·4절, G 3절, I 8절)', () => {
     const sessions = db.sqlite.prepare('SELECT id FROM session').all() as Array<{ id: string }>;
     expect(sessions.map((row) => row.id)).toEqual(['live']);
   });
+
+  it('keeps an old note while recent card/note_tag children remain, then purges it once they age', () => {
+    const db = setup();
+    const dataDir = db.dir;
+    insertDeck(db, 'deck-active', null, 10);
+    insertNote(db, 'note-old', 'deck-active', 'deleted', OLD, 41);
+    insertCard(db, 'card-recent', 'note-old', 'deck-active', RECENT, 106);
+    insertTag(db, 'note-old', 'recent', RECENT, 107);
+    db.db.run(sql`INSERT INTO note_fts (note_id, body) VALUES (${'note-old'}, ${'old body'})`);
+    db.db
+      .update(serverSyncState)
+      .set({ purgedThroughSeq: 30 })
+      .where(eq(serverSyncState.id, 'singleton'))
+      .run();
+
+    const first = runPurgeJob({ db, dataDir, now: NOW });
+    expect(first.purged).toEqual({ note_tag: 0, card: 0, note: 0, deck: 0 });
+    expect(first.max_purged_seq).toBe(0);
+    expect(first.purged_through_seq).toBe(30);
+    expect(db.db.select().from(note).where(eq(note.id, 'note-old')).get()).toBeDefined();
+    expect(db.db.select().from(card).where(eq(card.id, 'card-recent')).get()).toBeDefined();
+    expect(db.db.select().from(noteTag).where(eq(noteTag.noteId, 'note-old')).all()).toHaveLength(
+      1
+    );
+    expect(
+      db.db.select().from(serverSyncState).where(eq(serverSyncState.id, 'singleton')).get()
+        ?.purgedThroughSeq
+    ).toBe(30);
+    expect(
+      db.sqlite.prepare('SELECT note_id FROM note_fts WHERE note_id = ?').all('note-old')
+    ).toHaveLength(1);
+
+    const second = runPurgeJob({ db, dataDir, now: NOW + 10_000 });
+    expect(second.purged).toEqual({ note_tag: 1, card: 1, note: 1, deck: 0 });
+    expect(second.max_purged_seq).toBe(107);
+    expect(second.purged_through_seq).toBe(107);
+    expect(db.db.select().from(note).where(eq(note.id, 'note-old')).get()).toBeUndefined();
+    expect(db.db.select().from(card).where(eq(card.id, 'card-recent')).get()).toBeUndefined();
+    expect(db.db.select().from(noteTag).where(eq(noteTag.noteId, 'note-old')).all()).toHaveLength(
+      0
+    );
+    expect(db.db.select().from(deck).where(eq(deck.id, 'deck-active')).get()).toBeDefined();
+    expect(db.sqlite.prepare('SELECT note_id FROM note_fts').all()).toEqual([]);
+    expect(
+      db.db.select().from(serverSyncState).where(eq(serverSyncState.id, 'singleton')).get()
+        ?.purgedThroughSeq
+    ).toBe(107);
+  });
+
+  it('keeps an old deck while an active note references it, then purges both once the note is an old tombstone', () => {
+    const db = setup();
+    const dataDir = db.dir;
+    insertDeck(db, 'deck-old', OLD, 40);
+    insertNote(db, 'note-active', 'deck-old', 'active', null, 41);
+    insertDeck(db, 'deck-other', null, 10);
+
+    const first = runPurgeJob({ db, dataDir, now: NOW });
+    expect(first.purged).toEqual({ note_tag: 0, card: 0, note: 0, deck: 0 });
+    expect(first.max_purged_seq).toBe(0);
+    expect(db.db.select().from(deck).where(eq(deck.id, 'deck-old')).get()).toBeDefined();
+    expect(db.db.select().from(note).where(eq(note.id, 'note-active')).get()).toBeDefined();
+
+    db.db.update(note).set({ deletedAt: OLD }).where(eq(note.id, 'note-active')).run();
+    const second = runPurgeJob({ db, dataDir, now: NOW });
+    expect(second.purged).toEqual({ note_tag: 0, card: 0, note: 1, deck: 1 });
+    expect(second.max_purged_seq).toBe(41);
+    expect(second.purged_through_seq).toBe(41);
+    expect(db.db.select().from(note).where(eq(note.id, 'note-active')).get()).toBeUndefined();
+    expect(db.db.select().from(deck).where(eq(deck.id, 'deck-old')).get()).toBeUndefined();
+    expect(db.db.select().from(deck).where(eq(deck.id, 'deck-other')).get()).toBeDefined();
+  });
+
+  it('keeps an old note while an active card references it, then purges both once the card is an old tombstone', () => {
+    const db = setup();
+    const dataDir = db.dir;
+    insertDeck(db, 'deck-active', null, 10);
+    insertNote(db, 'note-old', 'deck-active', 'deleted', OLD, 41);
+    insertCard(db, 'card-active', 'note-old', 'deck-active', null, 42);
+    db.db.run(sql`INSERT INTO note_fts (note_id, body) VALUES (${'note-old'}, ${'old body'})`);
+
+    const first = runPurgeJob({ db, dataDir, now: NOW });
+    expect(first.purged).toEqual({ note_tag: 0, card: 0, note: 0, deck: 0 });
+    expect(first.max_purged_seq).toBe(0);
+    expect(db.db.select().from(note).where(eq(note.id, 'note-old')).get()).toBeDefined();
+    expect(db.db.select().from(card).where(eq(card.id, 'card-active')).get()).toBeDefined();
+    expect(
+      db.sqlite.prepare('SELECT note_id FROM note_fts WHERE note_id = ?').all('note-old')
+    ).toHaveLength(1);
+
+    db.db.update(card).set({ deletedAt: OLD }).where(eq(card.id, 'card-active')).run();
+    const second = runPurgeJob({ db, dataDir, now: NOW });
+    expect(second.purged).toEqual({ note_tag: 0, card: 1, note: 1, deck: 0 });
+    expect(second.max_purged_seq).toBe(42);
+    expect(second.purged_through_seq).toBe(42);
+    expect(db.db.select().from(card).where(eq(card.id, 'card-active')).get()).toBeUndefined();
+    expect(db.db.select().from(note).where(eq(note.id, 'note-old')).get()).toBeUndefined();
+    expect(db.db.select().from(deck).where(eq(deck.id, 'deck-active')).get()).toBeDefined();
+    expect(db.sqlite.prepare('SELECT note_id FROM note_fts').all()).toEqual([]);
+  });
 });

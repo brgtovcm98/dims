@@ -25,6 +25,11 @@ export interface PurgeJobResult {
  * scope only (G 3절, I 8절). Runs only after a fresh daily backup succeeds.
  * `review_log`, `review_undo` and `audit_log` are append-only and never
  * touched; media files/rows are never purged.
+ *
+ * Child rows are deleted first, but a parent tombstone (`note`, `deck`) is
+ * deleted only when no remaining child row references it. A parent with
+ * surviving children stays for a later purge. `purged_through_seq` is
+ * computed from the rows actually deleted by this run.
  */
 export function runPurgeJob(input: {
   db: OpenedDatabase;
@@ -36,49 +41,48 @@ export function runPurgeJob(input: {
 
   try {
     const result = db.db.transaction((tx) => {
-      const noteTagSeqs = tx
-        .select({ serverSeq: noteTag.serverSeq })
-        .from(noteTag)
+      const deletedNoteTags = tx
+        .delete(noteTag)
         .where(and(isNotNull(noteTag.deletedAt), lte(noteTag.deletedAt, cutoff)))
+        .returning({ serverSeq: noteTag.serverSeq })
         .all();
-      const cardSeqs = tx
-        .select({ serverSeq: card.serverSeq })
-        .from(card)
+      const deletedCards = tx
+        .delete(card)
         .where(and(isNotNull(card.deletedAt), lte(card.deletedAt, cutoff)))
+        .returning({ serverSeq: card.serverSeq })
         .all();
-      const noteRows = tx
-        .select({ id: note.id, serverSeq: note.serverSeq })
-        .from(note)
-        .where(and(isNotNull(note.deletedAt), lte(note.deletedAt, cutoff)))
+      const deletedNotes = tx
+        .delete(note)
+        .where(
+          and(
+            isNotNull(note.deletedAt),
+            lte(note.deletedAt, cutoff),
+            sql`NOT EXISTS (SELECT 1 FROM "card" WHERE "card"."note_id" = "note"."id")`,
+            sql`NOT EXISTS (SELECT 1 FROM "note_tag" WHERE "note_tag"."note_id" = "note"."id")`
+          )
+        )
+        .returning({ id: note.id, serverSeq: note.serverSeq })
         .all();
-      const deckSeqs = tx
-        .select({ serverSeq: deck.serverSeq })
-        .from(deck)
-        .where(and(isNotNull(deck.deletedAt), lte(deck.deletedAt, cutoff)))
+      for (const row of deletedNotes) {
+        tx.run(sql`DELETE FROM note_fts WHERE note_id = ${row.id}`);
+      }
+      const deletedDecks = tx
+        .delete(deck)
+        .where(
+          and(
+            isNotNull(deck.deletedAt),
+            lte(deck.deletedAt, cutoff),
+            sql`NOT EXISTS (SELECT 1 FROM "note" WHERE "note"."deck_id" = "deck"."id")`,
+            sql`NOT EXISTS (SELECT 1 FROM "card" WHERE "card"."deck_id" = "deck"."id")`
+          )
+        )
+        .returning({ serverSeq: deck.serverSeq })
         .all();
 
-      const maxSeq = [...noteTagSeqs, ...cardSeqs, ...noteRows, ...deckSeqs].reduce(
+      const maxSeq = [...deletedNoteTags, ...deletedCards, ...deletedNotes, ...deletedDecks].reduce(
         (max, row) => Math.max(max, row.serverSeq),
         0
       );
-
-      // Child rows before parents because the schema declares foreign keys
-      // without ON DELETE CASCADE (AGENTS.md, B 4절).
-      tx.delete(noteTag)
-        .where(and(isNotNull(noteTag.deletedAt), lte(noteTag.deletedAt, cutoff)))
-        .run();
-      tx.delete(card)
-        .where(and(isNotNull(card.deletedAt), lte(card.deletedAt, cutoff)))
-        .run();
-      for (const row of noteRows) {
-        tx.run(sql`DELETE FROM note_fts WHERE note_id = ${row.id}`);
-      }
-      tx.delete(note)
-        .where(and(isNotNull(note.deletedAt), lte(note.deletedAt, cutoff)))
-        .run();
-      tx.delete(deck)
-        .where(and(isNotNull(deck.deletedAt), lte(deck.deletedAt, cutoff)))
-        .run();
 
       const state = tx
         .select({ purgedThroughSeq: serverSyncState.purgedThroughSeq })
@@ -98,10 +102,10 @@ export function runPurgeJob(input: {
 
       return {
         purged: {
-          note_tag: noteTagSeqs.length,
-          card: cardSeqs.length,
-          note: noteRows.length,
-          deck: deckSeqs.length
+          note_tag: deletedNoteTags.length,
+          card: deletedCards.length,
+          note: deletedNotes.length,
+          deck: deletedDecks.length
         },
         max_purged_seq: maxSeq,
         purged_through_seq: purgedThroughSeq

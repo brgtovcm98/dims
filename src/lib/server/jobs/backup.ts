@@ -29,6 +29,14 @@ export interface BackupJobResult {
   purged: PurgeJobResult | null;
 }
 
+/** Backup succeeded but the tombstone purge that follows it failed. */
+export class PurgeJobError extends Error {
+  constructor(cause: unknown) {
+    super('purge job failed', { cause });
+    this.name = 'PurgeJobError';
+  }
+}
+
 export function backupFileName(now: number, timezone: string, dayStartHour: number): string {
   return `srs-${dayKey(now, timezone, dayStartHour).replace(/-/g, '')}.db`;
 }
@@ -153,7 +161,14 @@ export async function runBackupJob(input: {
   }
 
   // G 3절: tombstones are purged only immediately after a fresh backup success.
-  const purged = runPurgeJob({ db, dataDir, now });
+  // Purge failure keeps the backup success and is reported as a separate
+  // purge failure, never as backup_failed (G 3절, I 8절).
+  let purged: PurgeJobResult;
+  try {
+    purged = runPurgeJob({ db, dataDir, now });
+  } catch (error) {
+    throw new PurgeJobError(error);
+  }
 
   return {
     status: 'created',
