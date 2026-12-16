@@ -2,16 +2,16 @@ import { nextLocalTime } from '../../core/time/day.js';
 import type { OpenedDatabase } from '../db/client.js';
 import { settings } from '../db/schema.js';
 import { readLastBackupAt } from '../service/sync/last-backup.js';
-import { runBackupJob } from './backup.js';
+import { PurgeJobError, runBackupJob } from './backup.js';
 import { cleanupExpiredSessions } from './purge.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const RETRY_DELAY_MS = 60 * 60 * 1000;
+const MAX_CONSECUTIVE_BACKUP_FAILURES = 3;
 
-export type JobErrorLogger = (input: {
-  job: 'backup' | 'session_cleanup';
-  now: number;
-  error: unknown;
-}) => void;
+export type JobErrorJob = 'backup' | 'purge' | 'session_cleanup';
+
+export type JobErrorLogger = (input: { job: JobErrorJob; now: number; error: unknown }) => void;
 
 export interface JobSchedulerOptions {
   db: OpenedDatabase;
@@ -28,18 +28,29 @@ export interface JobScheduler {
   stop(): void;
 }
 
-function defaultLogError(input: {
-  job: 'backup' | 'session_cleanup';
-  now: number;
-  error: unknown;
-}): void {
-  // I 8절, G 5절: no error message, card content or tokens in logs.
+function codeForJob(job: JobErrorJob): string {
+  if (job === 'backup') return 'backup_failed';
+  if (job === 'purge') return 'purge_failed';
+  return 'session_cleanup_failed';
+}
+
+function stackFramesOnly(error: unknown): string | undefined {
+  if (!(error instanceof Error) || typeof error.stack !== 'string') return undefined;
+  const lines = error.stack.split('\n');
+  const firstFrame = lines.findIndex((line) => /^\s*at /.test(line));
+  if (firstFrame < 0) return undefined;
+  return lines.slice(firstFrame).join('\n');
+}
+
+function defaultLogError(input: { job: JobErrorJob; now: number; error: unknown }): void {
+  // I 8절, G 5절: no error message, card content or tokens in logs. V8 stack
+  // strings start with the message line, so only keep the frame lines.
   const line = {
     t: input.now,
     level: 'error',
     job: input.job,
-    code: input.job === 'backup' ? 'backup_failed' : 'session_cleanup_failed',
-    stack: input.error instanceof Error ? input.error.stack : undefined
+    code: codeForJob(input.job),
+    stack: stackFramesOnly(input.error)
   };
   console.error(JSON.stringify(line));
 }
@@ -53,11 +64,20 @@ export function createJobScheduler(options: JobSchedulerOptions): JobScheduler {
   let active = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cyclePromise: Promise<void> | undefined;
+  let consecutiveBackupFailures = 0;
 
   function nextRunAt(now: number): number {
     const row = options.db.db.select().from(settings).get();
     if (!row) throw new Error('settings row is missing');
     return nextLocalTime(now, row.timezone, row.dayStartHour, 30);
+  }
+
+  function scheduleBackupCycle(delay: number): void {
+    if (!active) return;
+    timer = setTimeoutFn(() => {
+      timer = undefined;
+      return runCycle(clock());
+    }, delay);
   }
 
   function scheduleNext(now: number): void {
@@ -68,20 +88,17 @@ export function createJobScheduler(options: JobSchedulerOptions): JobScheduler {
     } catch (error) {
       logError({ job: 'backup', now, error });
       // Retry scheduling after an hour instead of killing the timer loop.
-      timer = setTimeoutFn(
-        () => {
-          timer = undefined;
-          scheduleNext(clock());
-        },
-        60 * 60 * 1000
-      );
+      timer = setTimeoutFn(() => {
+        timer = undefined;
+        scheduleNext(clock());
+      }, RETRY_DELAY_MS);
       return;
     }
-    const delay = Math.max(0, next - now);
-    timer = setTimeoutFn(() => {
-      timer = undefined;
-      return runCycle(clock());
-    }, delay);
+    scheduleBackupCycle(Math.max(0, next - now));
+  }
+
+  function scheduleRetry(): void {
+    scheduleBackupCycle(RETRY_DELAY_MS);
   }
 
   async function runCycle(now: number): Promise<void> {
@@ -91,11 +108,33 @@ export function createJobScheduler(options: JobSchedulerOptions): JobScheduler {
     } catch (error) {
       logError({ job: 'session_cleanup', now, error });
     }
+    let backupFailed = false;
     try {
       await runBackupJob({ db: options.db, dataDir: options.dataDir, now });
+      consecutiveBackupFailures = 0;
     } catch (error) {
-      logError({ job: 'backup', now, error });
-    } finally {
+      if (error instanceof PurgeJobError) {
+        logError({
+          job: 'purge',
+          now,
+          error: error.cause instanceof Error ? error.cause : error
+        });
+        consecutiveBackupFailures = 0;
+      } else {
+        logError({ job: 'backup', now, error });
+        consecutiveBackupFailures += 1;
+        backupFailed = true;
+      }
+    }
+    if (!active) return;
+    if (backupFailed) {
+      if (consecutiveBackupFailures < MAX_CONSECUTIVE_BACKUP_FAILURES) {
+        scheduleRetry();
+      } else {
+        consecutiveBackupFailures = 0;
+        scheduleNext(clock());
+      }
+    } else {
       scheduleNext(clock());
     }
   }
@@ -106,7 +145,7 @@ export function createJobScheduler(options: JobSchedulerOptions): JobScheduler {
       active = true;
       const now = clock();
       const lastBackupAt = readLastBackupAt(options.dataDir);
-      if (lastBackupAt !== null && now - lastBackupAt > DAY_MS) {
+      if (lastBackupAt === null || now - lastBackupAt > DAY_MS) {
         cyclePromise = runCycle(now);
       } else {
         scheduleNext(now);
