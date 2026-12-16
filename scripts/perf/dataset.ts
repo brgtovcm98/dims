@@ -194,7 +194,10 @@ export function seedDataset(options: { dataDir: string; anchor?: number }): Seed
       for (let index = 0; index < DATASET.media; index += 1) {
         const sha = mediaSha(index);
         mediaShas.push(sha);
-        writeFileSync(join(mediaDir, sha), mediaBytes);
+        // The server stores media at media/<first 2 hex>/<sha256> (service/media).
+        const shardDir = join(mediaDir, sha.slice(0, 2));
+        mkdirSync(shardDir, { recursive: true });
+        writeFileSync(join(shardDir, sha), mediaBytes);
         insertMedia.run(
           sha,
           anchor - 40 * DAY_MS,
