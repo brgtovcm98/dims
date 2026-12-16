@@ -60,6 +60,9 @@ export interface SyncRunResult {
   skipped: boolean;
 }
 
+/** Schedules background work when the main thread is idle (F 2절). */
+export type PrefetchScheduler = (task: () => Promise<void>) => () => void;
+
 export interface SyncEngineOptions {
   db: DimsDB;
   transport: SyncTransport;
@@ -68,6 +71,10 @@ export interface SyncEngineOptions {
   now?: () => number;
   collectQueueMediaShas?: (now: number) => Promise<string[]>;
   prefetch?: boolean;
+  /** Overrides the default idle scheduler for background media prefetch. */
+  schedulePrefetch?: PrefetchScheduler;
+  /** Overrides the yield used between background prefetch read chunks. */
+  yieldToMain?: () => Promise<void>;
   /** Test seam for applying a fetched reset page; defaults to applyPullPage. */
   applyPage?: (db: DimsDB, page: PullPage) => Promise<{ applied: number; tables: string[] }>;
 }
@@ -92,6 +99,40 @@ function writePrefetchSignature(signature: string): void {
   }
 }
 
+function defaultSchedulePrefetch(task: () => Promise<void>): () => void {
+  const runtime = globalThis as typeof globalThis & {
+    requestIdleCallback?: (callback: () => void, options?: { timeout?: number }) => number;
+    cancelIdleCallback?: (handle: number) => void;
+  };
+  if (typeof runtime.requestIdleCallback === 'function') {
+    const handle = runtime.requestIdleCallback(
+      () => {
+        void task();
+      },
+      { timeout: 2000 }
+    );
+    return () => runtime.cancelIdleCallback?.(handle);
+  }
+  const handle = setTimeout(() => {
+    void task();
+  }, 0);
+  return () => clearTimeout(handle);
+}
+
+function defaultYieldToMain(): Promise<void> {
+  if (typeof MessageChannel === 'undefined') {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(0);
+  });
+}
+
 type Listener = (status: SyncStatus) => void;
 
 export class SyncEngine {
@@ -100,7 +141,9 @@ export class SyncEngine {
   private readonly lock: SyncLock;
   private readonly bus: LocalBus | undefined;
   private readonly now: () => number;
-  private readonly collectQueueMediaShas: (now: number) => Promise<string[]>;
+  private readonly collectQueueMediaShas: ((now: number) => Promise<string[]>) | undefined;
+  private readonly schedulePrefetch: PrefetchScheduler;
+  private readonly yieldToMain: () => Promise<void>;
   private readonly prefetchEnabled: boolean;
   private readonly applyPage: SyncEngineOptions['applyPage'] &
     ((db: DimsDB, page: PullPage) => Promise<{ applied: number; tables: string[] }>);
@@ -109,6 +152,9 @@ export class SyncEngine {
   private queuedCounts = false;
   private inFlight: Promise<SyncRunResult> | null = null;
   private resetting = false;
+  private prefetchGeneration = 0;
+  private cancelScheduledPrefetch: (() => void) | null = null;
+  private prefetchAbort: AbortController | null = null;
   private pausedState: SyncEngineState | null = null;
   private status: SyncStatus = {
     state: 'idle',
@@ -128,8 +174,9 @@ export class SyncEngine {
     this.lock = options.lock ?? navigatorLock();
     this.bus = options.bus;
     this.now = options.now ?? Date.now;
-    this.collectQueueMediaShas =
-      options.collectQueueMediaShas ?? ((now) => collectTodayQueueMediaShas(this.db, now));
+    this.collectQueueMediaShas = options.collectQueueMediaShas;
+    this.schedulePrefetch = options.schedulePrefetch ?? defaultSchedulePrefetch;
+    this.yieldToMain = options.yieldToMain ?? defaultYieldToMain;
     this.prefetchEnabled = options.prefetch ?? true;
     this.applyPage = options.applyPage ?? ((db, page) => applyPullPage(db, page));
   }
@@ -145,6 +192,7 @@ export class SyncEngine {
 
   /** Stops automatic sync until the user resolves D12 (F 6절). */
   pauseForDeviceChange(): void {
+    this.cancelPrefetch();
     this.pausedState = 'device_changed';
     this.update({ state: 'device_changed' });
   }
@@ -190,6 +238,7 @@ export class SyncEngine {
    */
   async resetLocalCopy(): Promise<SyncRunResult> {
     this.resetting = true;
+    this.cancelPrefetch();
     try {
       return await this.lock.request('sync', () => this.resetLocalCopyLocked());
     } finally {
@@ -198,6 +247,7 @@ export class SyncEngine {
   }
 
   private async resetLocalCopyLocked(): Promise<SyncRunResult> {
+    this.cancelPrefetch();
     const previousPaused = this.pausedState;
     const errors: string[] = [];
     this.update({ state: 'syncing', errors: [] });
@@ -272,21 +322,6 @@ export class SyncEngine {
         }
       }
 
-      if (this.prefetchEnabled && this.transport.fetchMedia) {
-        try {
-          const shas = await this.collectQueueMediaShas(this.now());
-          const prefetched = await prefetchMedia(
-            this.db,
-            shas,
-            (sha) => this.transport.fetchMedia!(sha),
-            this.now()
-          );
-          if (prefetched.fetched > 0) changedTables.add('media_cache');
-        } catch {
-          // Prefetch is best effort; reset already completed locally.
-        }
-      }
-
       this.pausedState = null;
       this.update({ state: 'idle', errors: [], countMismatch, lastSyncedAt: this.now() });
       await this.refreshPending();
@@ -304,6 +339,7 @@ export class SyncEngine {
         ],
         'sync'
       );
+      this.scheduleBackgroundPrefetch();
       return { state: 'idle', pulled, countMismatch, errors: [], skipped: false };
     } catch (error) {
       errors.push(error instanceof Error ? error.message : 'reset apply failed');
@@ -362,6 +398,7 @@ export class SyncEngine {
     recovered = false,
     changedTables: Set<string> = new Set()
   ): Promise<SyncRunResult> {
+    this.cancelPrefetch();
     const errors: string[] = [];
     let push: PushOutcome | undefined;
     let upload: MediaUploadOutcome | undefined;
@@ -500,55 +537,103 @@ export class SyncEngine {
         if (!body.has_more) break;
       }
 
-      const prefetchChanged =
-        pulled > 0 ||
-        (push?.sent ?? 0) > 0 ||
-        (upload?.uploaded ?? 0) > 0 ||
-        (upload?.failed ?? 0) > 0;
-      if (this.prefetchEnabled && this.transport.fetchMedia) {
-        try {
-          const now = this.now();
-          const [state, settingsRow] = await Promise.all([
-            getSyncState(this.db),
-            this.db.settings.get('singleton')
-          ]);
-          const day = settingsRow
-            ? dayKey(now, settingsRow.timezone, settingsRow.day_start_hour)
-            : '';
-          const bucket = Math.floor(now / (10 * 60_000));
-          const signature = [
-            state.device_id,
-            day,
-            bucket,
-            state.last_server_seq,
-            state.next_device_seq,
-            state.ack_seq
-          ].join('|');
-          const prefetchNeeded = prefetchChanged || readPrefetchSignature() !== signature;
-          if (prefetchNeeded) {
-            const shas = await this.collectQueueMediaShas(now);
-            const prefetched = await prefetchMedia(
-              this.db,
-              shas,
-              (sha) => this.transport.fetchMedia!(sha),
-              now
-            );
-            if (prefetched.fetched > 0) changedTables.add('media_cache');
-            writePrefetchSignature(signature);
-          }
-        } catch {
-          // Prefetch is best effort; learning can proceed without media.
-        }
-      }
-
-      return this.finish('idle', errors, push, upload, pulled, countMismatch, this.now(), [
-        ...changedTables
-      ]);
+      const finished = await this.finish(
+        'idle',
+        errors,
+        push,
+        upload,
+        pulled,
+        countMismatch,
+        this.now(),
+        [...changedTables]
+      );
+      if (finished.state === 'idle') this.scheduleBackgroundPrefetch();
+      return finished;
     } catch (error) {
       errors.push(error instanceof Error ? error.message : 'sync failed');
       return this.finish('offline', errors, push, upload, pulled, countMismatch, undefined, [
         ...changedTables
       ]);
+    }
+  }
+
+  /** Cancels pending/running background prefetch (new sync, reset, pause). */
+  private cancelPrefetch(): void {
+    this.prefetchGeneration += 1;
+    const cancel = this.cancelScheduledPrefetch;
+    this.cancelScheduledPrefetch = null;
+    cancel?.();
+    const abort = this.prefetchAbort;
+    this.prefetchAbort = null;
+    abort?.abort();
+  }
+
+  private scheduleBackgroundPrefetch(): void {
+    const fetchMedia = this.transport.fetchMedia;
+    if (!this.prefetchEnabled || !fetchMedia) return;
+    this.cancelPrefetch();
+    const generation = this.prefetchGeneration;
+    let cancelled = false;
+    const cancel = this.schedulePrefetch(async () => {
+      if (cancelled) return;
+      this.cancelScheduledPrefetch = null;
+      await this.runBackgroundPrefetch(generation, fetchMedia);
+    });
+    this.cancelScheduledPrefetch = () => {
+      cancelled = true;
+      cancel();
+    };
+  }
+
+  private async runBackgroundPrefetch(
+    generation: number,
+    fetchMedia: (sha256: string) => Promise<{ blob: Blob; mime: string } | null>
+  ): Promise<void> {
+    const abort = new AbortController();
+    this.prefetchAbort = abort;
+    try {
+      const now = this.now();
+      const [state, settingsRow] = await Promise.all([
+        getSyncState(this.db),
+        this.db.settings.get('singleton')
+      ]);
+      if (abort.signal.aborted || generation !== this.prefetchGeneration) return;
+      const day = settingsRow ? dayKey(now, settingsRow.timezone, settingsRow.day_start_hour) : '';
+      const bucket = Math.floor(now / (10 * 60_000));
+      const signature = [
+        state.device_id,
+        day,
+        bucket,
+        state.last_server_seq,
+        state.next_device_seq,
+        state.ack_seq
+      ].join('|');
+      if (readPrefetchSignature() === signature) return;
+
+      const shas = this.collectQueueMediaShas
+        ? await this.collectQueueMediaShas(now)
+        : await collectTodayQueueMediaShas(this.db, now, 1, {
+            signal: abort.signal,
+            yieldTo: this.yieldToMain
+          });
+      if (abort.signal.aborted || generation !== this.prefetchGeneration) return;
+      const prefetched = await prefetchMedia(
+        this.db,
+        shas,
+        (sha) => fetchMedia(sha),
+        now,
+        undefined,
+        { signal: abort.signal, yieldTo: this.yieldToMain }
+      );
+      if (abort.signal.aborted || generation !== this.prefetchGeneration) return;
+      if (prefetched.fetched > 0) this.bus?.emit(['media_cache'], 'sync');
+      // Failed files are retried on the next successful sync (F 2절), so the
+      // signature only remembers a clean attempt.
+      if (prefetched.failed === 0) writePrefetchSignature(signature);
+    } catch {
+      // Prefetch is best effort; learning can proceed without media.
+    } finally {
+      if (this.prefetchAbort === abort) this.prefetchAbort = null;
     }
   }
 

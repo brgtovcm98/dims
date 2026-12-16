@@ -13,7 +13,7 @@ import {
   type QueueTarget
 } from '../../core/queue/build.js';
 import type { StudyCard, StudyDeck, StudyNote, StudySettings } from '../../core/study/types.js';
-import { dayStart } from '../../core/time/day.js';
+import { dayEnd, dayStart } from '../../core/time/day.js';
 import type { DimsDB } from '../db/dexie.js';
 import { toStudyCard, toStudyDeck, toStudyNote, toStudySettings } from '../db/mappers.js';
 import type {
@@ -24,11 +24,12 @@ import type {
   ReviewUndoRow,
   SettingsRow
 } from '../db/tables.js';
-import { summarizeReviewLogs, toQueueLogs, type TodaySummary } from './index.js';
-
-const INDEX_MIN = -Number.MAX_SAFE_INTEGER;
-const INDEX_MAX = Number.MAX_SAFE_INTEGER;
-const COMPOUND_CARD_INDEX = '[deck_id+suspended+state+due_at]';
+import {
+  loadStudySessionRows,
+  summarizeReviewLogs,
+  toQueueLogs,
+  type TodaySummary
+} from './index.js';
 
 export interface StudySessionSnapshot {
   target: QueueTarget;
@@ -68,6 +69,7 @@ export async function loadStudySessionSnapshot(
   if (!settingsRow) throw new Error('로컬 사본이 없습니다. 로그인해 주세요.');
   const settings = toStudySettings(settingsRow);
   const start = dayStart(options.now, settings.timezone, settings.dayStartHour);
+  const end = dayEnd(options.now, settings.timezone, settings.dayStartHour);
 
   let deckRows: DeckRow[];
   let primaryDeck: DeckRow | null = null;
@@ -90,35 +92,22 @@ export async function loadStudySessionSnapshot(
     db.review_undo.toArray()
   ]);
 
-  const partitions = await Promise.all(
-    targetDecks.map(async (deck) => {
-      const [cardRowsRaw, noteRowsRaw] = await Promise.all([
-        db.card
-          .where(COMPOUND_CARD_INDEX)
-          .between([deck.id, 0, INDEX_MIN, INDEX_MIN], [deck.id, 0, INDEX_MAX, INDEX_MAX])
-          .toArray(),
-        db.note.where('deck_id').equals(deck.id).toArray()
-      ]);
-      return {
-        cardRows: cardRowsRaw.filter((row) => row.deleted_at === null),
-        noteRows: noteRowsRaw.filter((row) => row.deleted_at === null && row.status === 'active')
-      };
-    })
-  );
+  const { cardRows, noteRows } = await loadStudySessionRows(db, targetDecks, {
+    now: options.now,
+    end
+  });
 
   const cards: StudyCard[] = [];
   const notes: StudyNote[] = [];
   const cardRowsById = new Map<string, CardRow>();
   const noteRowsById = new Map<string, NoteRow>();
-  for (const partition of partitions) {
-    for (const row of partition.cardRows) {
-      cardRowsById.set(row.id, row);
-      cards.push(toStudyCard(row));
-    }
-    for (const row of partition.noteRows) {
-      noteRowsById.set(row.id, row);
-      notes.push(toStudyNote(row));
-    }
+  for (const row of cardRows) {
+    cardRowsById.set(row.id, row);
+    cards.push(toStudyCard(row));
+  }
+  for (const row of noteRows) {
+    noteRowsById.set(row.id, row);
+    notes.push(toStudyNote(row));
   }
   cards.sort(compareCards);
 
