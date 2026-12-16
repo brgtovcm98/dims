@@ -273,6 +273,7 @@ export interface LocalImportTypeOption {
 export interface LocalImportDeckOption {
   id: string;
   label: string;
+  group: string | null;
   synced: boolean;
 }
 
@@ -343,6 +344,7 @@ export function buildLocalImportOptions(input: {
     .map((row): LocalImportDeckOption => ({
       id: row.id,
       label: row.group_name ? `${row.group_name} / ${row.name}` : row.name,
+      group: row.group_name,
       synced: row.server_seq > 0 && !pendingDecks.has(row.id)
     }))
     .sort((left, right) => left.label.localeCompare(right.label, 'ko'));

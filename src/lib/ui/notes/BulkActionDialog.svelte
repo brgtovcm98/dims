@@ -1,6 +1,7 @@
 <script lang="ts">
   import Dialog from '../components/ConfirmDialog.svelte';
-  import Select from '../components/Select.svelte';
+  import DeckPicker from '../components/DeckPicker.svelte';
+  import type { DeckPickerOption } from '../components/deck-picker.js';
 
   let {
     open,
@@ -12,7 +13,7 @@
   }: {
     open: boolean;
     count: number;
-    decks: { id: string; label: string }[];
+    decks: readonly DeckPickerOption[];
     busy?: boolean;
     onapply: (input: { deckId: string; addTags: string; removeTags: string }) => void;
     oncancel: () => void;
@@ -53,12 +54,13 @@
 
     <div class="field">
       <label for="bulk-deck">대상 덱</label>
-      <Select size="standard" id="bulk-deck" bind:value={deckId}>
-        <option value="">변경 안 함</option>
-        {#each decks as deck (deck.id)}
-          <option value={deck.id}>{deck.label}</option>
-        {/each}
-      </Select>
+      <DeckPicker
+        size="standard"
+        id="bulk-deck"
+        options={decks}
+        placeholder="변경 안 함"
+        bind:value={deckId}
+      />
       <small>이동하지 않으려면 변경 안 함을 유지하세요.</small>
     </div>
 
