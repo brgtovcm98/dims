@@ -48,6 +48,7 @@
   } from './model.js';
   import { attachEditorFile } from './media.js';
   import { getNoteScreenStore } from './store.js';
+  import { pathnameForResolve } from '../paths.js';
   import { app } from '../state/app.svelte.js';
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
   import AlertBanner from '../components/AlertBanner.svelte';
@@ -936,9 +937,8 @@
       return;
     }
     if (pending.href) {
-      // Dynamic target captured from beforeNavigate or the fullscreen link.
-      // eslint-disable-next-line svelte/no-navigation-without-resolve
-      void goto(pending.href).catch(() => {
+      // Internal target captured before navigation; resolve() takes it as a pathname.
+      void goto(resolve(pathnameForResolve(pending.href) as '')).catch(() => {
         allowLeave = false;
       });
       return;
