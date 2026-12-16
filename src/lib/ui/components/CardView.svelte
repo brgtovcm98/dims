@@ -5,7 +5,30 @@
   type CachedCardSheet = { sheet: CSSStyleSheet | null; text: string };
 
   const CARD_SHEET_CACHE_LIMIT = 32;
+  const MEDIA_SRC_ATTR = 'data-media-src';
+  const MEDIA_SRC_PATTERN = /^\/media\/[0-9a-f]{64}$/;
   const cardSheetCache: Array<{ css: string; entry: CachedCardSheet }> = [];
+
+  /**
+   * Post-sanitize step (D 4절 4단계, J 7절 2~3항): move `/media/<sha256>` src
+   * references out of live `src` before the HTML enters the DOM so the browser
+   * never requests an original URL before media_cache resolution finishes.
+   * The sanitized string itself is not modified; only already-validated media
+   * attributes are relocated in an inert `<template>`.
+   */
+  function deferMediaSources(sanitized: string): string {
+    const template = document.createElement('template');
+    template.innerHTML = sanitized;
+    for (const element of template.content.querySelectorAll<HTMLImageElement | HTMLAudioElement>(
+      'img[src], audio[src]'
+    )) {
+      const src = element.getAttribute('src') ?? '';
+      if (!MEDIA_SRC_PATTERN.test(src)) continue;
+      element.setAttribute(MEDIA_SRC_ATTR, src);
+      element.removeAttribute('src');
+    }
+    return template.innerHTML;
+  }
 
   function getCardSheet(cssSource: string): CachedCardSheet {
     const cachedIndex = cardSheetCache.findIndex((item) => item.css === cssSource);
@@ -120,15 +143,16 @@
 
     const sanitized = sanitizeHtml(wrapCardFace(snapshot.face, snapshot.html), snapshot.mode);
     if (token !== renderToken) return;
+    const prepared = deferMediaSources(sanitized);
 
     let root: HTMLElement | ShadowRoot;
     if (snapshot.mode === 'html') {
       const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
-      shadow.innerHTML = sanitized;
+      shadow.innerHTML = prepared;
       applyCardSheet(shadow, snapshot.css);
       root = shadow;
     } else {
-      blocksHtml = sanitized;
+      blocksHtml = prepared;
       root = host;
       await tick();
     }
@@ -148,7 +172,7 @@
     const uncachedOnline: string[] = [];
 
     for (const element of elements) {
-      const src = element.getAttribute('src') ?? '';
+      const src = element.getAttribute(MEDIA_SRC_ATTR) ?? element.getAttribute('src') ?? '';
       const match = /^\/media\/([0-9a-f]{64})$/.exec(src);
       if (!match) continue;
       const sha = match[1]!;
@@ -170,6 +194,7 @@
 
       if (url) {
         element.setAttribute('src', url);
+        element.removeAttribute(MEDIA_SRC_ATTR);
         objectUrls.push(url);
         if (snapshot.mediaResolver === undefined) {
           await markMediaUsed(store, sha, Date.now());
@@ -179,8 +204,12 @@
         placeholder.className = 'media-missing';
         placeholder.textContent = '미디어 없음';
         element.replaceWith(placeholder);
-      } else if (snapshot.mediaResolver === undefined && !uncachedOnline.includes(sha)) {
-        uncachedOnline.push(sha);
+      } else {
+        element.setAttribute('src', src);
+        element.removeAttribute(MEDIA_SRC_ATTR);
+        if (snapshot.mediaResolver === undefined && !uncachedOnline.includes(sha)) {
+          uncachedOnline.push(sha);
+        }
       }
     }
 

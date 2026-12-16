@@ -204,10 +204,11 @@ F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라�
 D 4절 처리 순서 중 3~5단계를 맡는다.
 
 1. `core/render.renderFaces`로 앞면·뒷면 HTML 문자열을 받는다.
-2. DOMPurify로 정제한다. 설정은 모드별 두 개(`blocks`, `html`)를 모듈 수준에서 한 번 만든다. 허용 태그·속성은 D 4절 3단계 목록 그대로이고, `/media/<sha256>`이 아닌 `src`는 훅(`uponSanitizeAttribute`류, M1에서 DOMPurify 3 문서로 확인)으로 지운다.
-3. 미디어 주소 해석: 정제 결과의 `img`, `audio`에서 `/media/<sha256>`을 찾아 `media/resolve.ts`로 바꾼다.
-   - `media_cache`에 있으면 `URL.createObjectURL(blob)`. 만든 URL은 컴포넌트가 목록으로 들고 있다가 카드가 바뀌거나 언마운트될 때 `revokeObjectURL`.
-   - 없고 온라인이면 원래 주소를 그대로 쓰고, 뒤에서 `fetch`로 받아 `media_cache`에 넣는다.
+2. DOMPurify로 정제한다. 설정은 모드별 두 개(`blocks`, `html`)를 모듈 수준에서 한 번 만든다. 허용 태그·속성은 D 4절 3단계 목록 그대로이고, `/media/<sha256>`이 아닌 `src`는 훅(`uponSanitizeAttribute`류, M1에서 DOMPurify 3 문서로 확인)으로 지운다. 정제 결과 문자열은 이 단계에서 바꾸지 않는다.
+   - 정제 직후 DOM에 넣기 전 단계에서 `<img>`·`<audio>`의 `/media/<sha256>` `src`만 정확히 골라 data 속성(예: `data-media-src`)으로 옮기고 `src`를 제거한다. 초기 HTML/Shadow DOM 삽입 시점에 원본 `/media/...` `src`가 없으므로 아직 업로드되지 않은 로컬 첨부를 먼저 요청하지 않는다(D 4절 4단계).
+3. 미디어 주소 해석: 2단계에서 data 속성으로 옮긴 `img`, `audio`의 `/media/<sha256>`을 찾아 `media/resolve.ts`로 바꾼다.
+   - `media_cache`에 있으면 `URL.createObjectURL(blob)`을 `src`로 설정하고 data 속성을 지운다. 만든 URL은 컴포넌트가 목록으로 들고 있다가 카드가 바뀌거나 언마운트될 때 `revokeObjectURL`.
+   - 없고 온라인이면 해석이 끝난 뒤에만 원래 `/media/<sha256>` 주소를 `src`로 되돌려 쓰고, 뒤에서 `fetch`로 받아 `media_cache`에 넣는다.
    - 없고 오프라인이면 "미디어 없음" 자리 표시 요소로 바꾼다.
    - 표시한 파일은 `last_used_at`을 갱신한다(캐시 정리 기준).
 4. 블록 방식: 카드 영역 요소에 그대로 넣는다. 앱 기본 카드 스타일(`card-base.css`)이 적용된다. 기본 방식 전용 표제·본문·보조 규칙은 `.card-host[data-card-mode="blocks"]`·`data-card-face` 호스트 속성으로 한정해 HTML 방식의 사용자 템플릿에 영향을 주지 않는다(D 4절).
