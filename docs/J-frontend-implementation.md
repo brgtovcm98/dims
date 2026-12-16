@@ -164,7 +164,7 @@ F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라�
 5. 응답을 잃으면 같은 op를 그대로 다시 보낸다. 새 `device_seq`를 만들지 않는다(AGENTS.md).
 
 ### 풀 (`sync/pull.ts`)
-1. `since = sync_state.last_server_seq`로 요청하고, 저장된 `epoch = sync_state.server_epoch`가 있을 때만 `epoch` 쿼리를 함께 보낸다(첫 풀은 생략).
+1. `since = sync_state.last_server_seq`로 요청하고, 저장된 `epoch = sync_state.server_epoch`가 있을 때만 `epoch` 쿼리를 함께 보낸다(첫 풀은 생략). `since=0`으로 시작한 전체 풀(첫 로그인·`410` 복구·이 기기 초기화)은 첫 페이지 응답의 `purged_through_seq`를 기억했다가 `since > 0`인 후속 페이지에 `full_purge_seq`로 보내고, 증분 풀에는 보내지 않는다(F 4절).
 2. 응답 한 페이지를 Dexie 트랜잭션 하나로 적용한다(F 4절):
    - 행 적용 순서: `note_type_version` → `note_type` → `deck` → `note` → `card` → `note_tag` → `review_log`·`review_undo` → `settings`·`media`.
    - 페이지의 행은 표별로 모아 `bulkPut` 한 번으로 쓴다. 같은 표 안의 행 순서는 서버 응답 순서를 유지한다(F 4절).
@@ -188,7 +188,7 @@ F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라�
 |---|---|
 | `401` | 엔진 상태 `auth_required`, `C1`에 "다시 로그인 필요". 화면 이동 없음. 로컬 쓰기는 계속 아웃박스에 쌓음(F 6절) |
 | `403` (기기 폐기) | 엔진 상태 `device_revoked`, `C1`에 "이 기기는 폐기됨 · 다시 로그인". 화면 이동 없음. 동기화 재시도를 멈춤(F 6절) |
-| `410` | 미전송 푸시 → `schema_conflict`·`schema_inbox`는 보존 → 동기화 사본 표 비움 → `since=0` 전체 풀(F 6절) |
+| `410` | 미전송 푸시 → `schema_conflict`·`schema_inbox`는 보존 → 동기화 사본 표 비움 → `since=0` 전체 풀(`full_purge_seq` 이어받기, F 6절). 자동 복구는 한 번의 동기화 실행당 최대 한 번이고 재시도 중 또 `410`이면 오류로 멈춘다. "이 기기 초기화"는 로컬을 비우기 전 전체 페이지를 메모리로 받는 동안 `410`이면 사본을 유지한 채 한 번 다시 받는다 |
 | `426` | 아웃박스 보존, 엔진 상태 `upgrade_required`, `C4` 전체 화면 |
 | 네트워크 오류 | `offline`. `online` 이벤트나 30초 재시도에서 다시 |
 

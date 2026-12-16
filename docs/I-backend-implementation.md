@@ -38,7 +38,7 @@ src/
       mcp/                   tools/*.ts(도구 1개당 파일), handler.ts
       auth/                  password.ts, session.ts, bearer.ts, lockout.ts
       jobs/                  backup.ts, purge.ts, scheduler.ts(앱 안 타이머), ops-state.ts(작업 상태·용량 캐시), lock.ts(app.lock)
-      http/                  respond.ts(오류 형식), log.ts(JSON 로그)
+      http/                  errors.ts(오류 형식), security-headers.ts, log.ts(JSON 로그)
   scripts/
     restore-backup.mjs       앱 밖 복원 스크립트(G 3절, 8절)
   routes/
