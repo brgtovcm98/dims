@@ -15,6 +15,7 @@ const confirmDialog = read('components/ConfirmDialog.svelte');
 const appNav = read('components/AppNav.svelte');
 const baseCss = read('styles/base.css');
 const settings = read('settings/SettingsScreen.svelte');
+const selectComponent = read('components/Select.svelte');
 const noteTypeEditor = read('notetypes/NoteTypeEditor.svelte');
 const noteTypeFieldTable = read('notetypes/NoteTypeFieldTable.svelte');
 const importScreen = read('import/ImportScreen.svelte');
@@ -84,9 +85,16 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(noteEditor).toMatch(
       /select,\s*input,\s*textarea\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
-    expect(settings).toMatch(
-      /select\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
+    expect(selectComponent).toMatch(
+      /\.select-field\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
+    expect(selectComponent).toMatch(
+      /select\s*\{[^}]*width:\s*calc\(100% \+ var\(--dims-select-chevron-size\)\);[^}]*min-width:\s*0;[^}]*max-width:\s*calc\(100% \+ var\(--dims-select-chevron-size\)\);/s
+    );
+    expect(settings).toContain(
+      "import GeneralSettingsSection from './GeneralSettingsSection.svelte';"
+    );
+    expect(settings).toContain("import McpTokensSection from './McpTokensSection.svelte';");
     expect(noteTypeEditor).toMatch(
       /\.editor-page\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
@@ -104,9 +112,13 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
       /\.import-screen\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*min-width:\s*0;/s
     );
     expect(importScreen).toMatch(/\.import-screen\s*\{[^}]*max-width:\s*1120px;/s);
-    expect(importScreen).toMatch(
-      /\.field select,\s*select\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
+    expect(selectComponent).toMatch(
+      /\.select-field\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
+    expect(selectComponent).toMatch(
+      /select\s*\{[^}]*width:\s*calc\(100% \+ var\(--dims-select-chevron-size\)\);[^}]*min-width:\s*0;[^}]*max-width:\s*calc\(100% \+ var\(--dims-select-chevron-size\)\);/s
+    );
+    expect(importScreen).toContain("import Select from '../components/Select.svelte';");
     expect(importScreen).toMatch(
       /\.table-scroll\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/s
     );
