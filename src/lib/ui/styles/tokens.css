@@ -60,6 +60,16 @@
   --dims-sync-icon: 52px;
   --dims-field-filter-h: 42px;
   --dims-field-compact-h: 34px;
+  --dims-select-compact-h: 34px;
+  --dims-select-standard-h: 44px;
+  --dims-select-compact-pad-x: 10px;
+  --dims-select-standard-pad-x: 12px;
+  --dims-select-radius: 8px;
+  --dims-select-compact-font-size: 13px;
+  --dims-select-standard-font-size: 14px;
+  --dims-select-font-weight: 500;
+  --dims-select-line-height: 1.45;
+  --dims-select-chevron-size: 16px;
   --dims-rating-w: 116px;
   --dims-rating-h: 56px;
   --dims-sidebar-w: 224px;
