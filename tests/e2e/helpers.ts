@@ -100,7 +100,7 @@ export async function serverLastSeq(): Promise<number> {
  */
 export function removeServerBackups(): void {
   const dir = join(DATA_DIR, 'backups');
-  let names: string[] = [];
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch {
