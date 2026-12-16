@@ -3,6 +3,7 @@
   import Button from '../components/Button.svelte';
   import CardView from '../components/CardView.svelte';
   import Icon from '../components/Icon.svelte';
+  import Select from '../components/Select.svelte';
   import { app } from '../state/app.svelte.js';
   import type { BlockStyle, NoteTypeDefinition, NoteTypeTemplateHtml } from '#lib/shared/types.js';
   import {
@@ -256,7 +257,8 @@
   <div class="template-toolbar">
     <label class="template-select">
       <span class="visually-hidden">템플릿 선택</span>
-      <select
+      <Select
+        size="standard"
         aria-label="템플릿 선택"
         value={activeTemplateId}
         disabled={readonly || definition.templates.length === 0}
@@ -269,8 +271,7 @@
             <option value={template.id}>{template.name || '이름 없음'}</option>
           {/each}
         {/if}
-      </select>
-      <span class="select-chevron" aria-hidden="true"><Icon name="chevron" size={16} /></span>
+      </Select>
     </label>
 
     <Button variant="secondary" disabled={readonly} onclick={handleAddTemplate}>
@@ -704,32 +705,6 @@
     min-width: 170px;
     display: flex;
     align-items: center;
-  }
-
-  .template-select select {
-    width: 100%;
-    min-height: 42px;
-    padding: 0 var(--dims-space-4) 0 12px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    appearance: none;
-  }
-
-  .template-select select:disabled {
-    opacity: 0.6;
-  }
-
-  .select-chevron {
-    position: absolute;
-    right: 10px;
-    display: grid;
-    place-items: center;
-    color: var(--dims-ink-muted);
-    pointer-events: none;
   }
 
   .template-menu,
