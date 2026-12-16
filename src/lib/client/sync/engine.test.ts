@@ -660,4 +660,123 @@ describe('SyncEngine', () => {
       bus.close();
     }
   });
+
+  it('defers queue media prefetch after sync and retries failed files next sync', async () => {
+    const shas = ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)];
+    const tasks: Array<() => Promise<void>> = [];
+    const fetched: string[] = [];
+    let failSecond = true;
+    const server = new FakeSyncServer({ now: () => NOW });
+    server.fetchMedia = async (sha) => {
+      fetched.push(sha);
+      if (sha === shas[1] && failSecond) {
+        failSecond = false;
+        return null;
+      }
+      return { blob: new Blob(['media']), mime: 'image/png' };
+    };
+    const bus = createLocalBus({ channelFactory: () => null });
+    const messages: LocalDbMessage[] = [];
+    const unsubscribe = bus.subscribe((message) => messages.push(message));
+    try {
+      const sync = new SyncEngine({
+        db,
+        transport: server,
+        lock: createSerialLock(),
+        bus,
+        now: () => NOW,
+        collectQueueMediaShas: async () => shas,
+        schedulePrefetch: (task) => {
+          tasks.push(task);
+          return () => undefined;
+        },
+        yieldToMain: async () => undefined
+      });
+
+      const first = await sync.request('manual');
+      expect(first.state).toBe('idle');
+      expect(tasks).toHaveLength(1);
+      expect(fetched).toEqual([]);
+      expect(messages.some((message) => message.tables.includes('media_cache'))).toBe(false);
+
+      await tasks[0]!();
+      expect(fetched).toEqual(shas);
+      expect(await db.media_cache.get(shas[0])).toBeDefined();
+      expect(await db.media_cache.get(shas[1])).toBeUndefined();
+      expect(await db.media_cache.get(shas[2])).toBeDefined();
+      expect(
+        messages.some(
+          (message) => message.origin === 'sync' && message.tables.includes('media_cache')
+        )
+      ).toBe(true);
+
+      messages.length = 0;
+      const second = await sync.request('manual');
+      expect(second.state).toBe('idle');
+      expect(tasks).toHaveLength(2);
+      expect(fetched).toEqual(shas);
+      await tasks[1]!();
+      expect(fetched).toEqual([...shas, shas[1]]);
+      expect(await db.media_cache.count()).toBe(3);
+    } finally {
+      unsubscribe();
+      bus.close();
+    }
+  });
+
+  it('cancels an in-flight prefetch on a new sync and fetches the rest on retry', async () => {
+    const shas = ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)];
+    const tasks: Array<() => Promise<void>> = [];
+    const fetched: string[] = [];
+    let releaseFirst!: () => void;
+    let signalFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const firstStarted = new Promise<void>((resolve) => {
+      signalFirst = resolve;
+    });
+    const server = new FakeSyncServer({ now: () => NOW });
+    let blocked = false;
+    server.fetchMedia = async (sha) => {
+      fetched.push(sha);
+      if (sha === shas[0] && !blocked) {
+        blocked = true;
+        signalFirst();
+        await firstGate;
+      }
+      return { blob: new Blob(['media']), mime: 'image/png' };
+    };
+    const sync = new SyncEngine({
+      db,
+      transport: server,
+      lock: createSerialLock(),
+      now: () => NOW,
+      collectQueueMediaShas: async () => shas,
+      schedulePrefetch: (task) => {
+        tasks.push(task);
+        return () => undefined;
+      },
+      yieldToMain: async () => undefined
+    });
+
+    expect((await sync.request('manual')).state).toBe('idle');
+    expect(tasks).toHaveLength(1);
+    const firstTask = tasks[0]!();
+    await firstStarted;
+
+    expect((await sync.request('manual')).state).toBe('idle');
+    expect(tasks).toHaveLength(2);
+    await tasks[1]!();
+    releaseFirst();
+    await firstTask;
+
+    expect(await db.media_cache.count()).toBe(3);
+    for (const sha of shas) {
+      expect(await db.media_cache.get(sha)).toBeDefined();
+    }
+    expect(fetched.filter((sha) => sha === shas[0])).toHaveLength(2);
+    expect(fetched.filter((sha) => sha === shas[1])).toHaveLength(1);
+    expect(fetched.filter((sha) => sha === shas[2])).toHaveLength(1);
+  });
 });

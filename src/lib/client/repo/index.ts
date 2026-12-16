@@ -4,17 +4,25 @@
  * `core/repo.ts` does not exist yet; this module is the M2 read surface and a
  * candidate for extracting into the shared repo interface later.
  */
+import { State } from 'ts-fsrs';
 import {
   buildQueues,
   type QueueLog,
   type QueueResult,
   type QueueTarget
 } from '../../core/queue/build.js';
-import { dayStart } from '../../core/time/day.js';
-import type { StudyCard, StudyNote } from '../../core/study/types.js';
+import { dayStart, nextDayStart } from '../../core/time/day.js';
+import type { CardStateValue, QueueCardInput, QueueNoteInput } from '../../core/study/types.js';
 import type { DimsDB } from '../db/dexie.js';
-import { toStudyCard, toStudyDeck, toStudyNote, toStudySettings } from '../db/mappers.js';
-import type { DeckRow, ReviewLogRow, ReviewUndoRow, SettingsRow } from '../db/tables.js';
+import { toStudyDeck, toStudySettings } from '../db/mappers.js';
+import type {
+  CardRow,
+  DeckRow,
+  NoteRow,
+  ReviewLogRow,
+  ReviewUndoRow,
+  SettingsRow
+} from '../db/tables.js';
 
 export async function getSettings(db: DimsDB): Promise<SettingsRow | null> {
   return (await db.settings.get('singleton')) ?? null;
@@ -55,8 +63,8 @@ export function summarizeReviewLogs(
 }
 
 interface DeckPartition {
-  cards: StudyCard[];
-  notes: StudyNote[];
+  cards: QueueCardInput[];
+  notes: QueueNoteInput[];
 }
 
 export interface QueuePreload {
@@ -67,11 +75,25 @@ export interface QueuePreload {
   undoRows?: ReviewUndoRow[];
 }
 
-export interface QueueTargetsOptions {
+export interface QueueReadOptions {
+  /** Aborts long reads between chunks (background media prefetch). */
+  signal?: AbortSignal;
+  /** Yields to the browser between read chunks (background media prefetch). */
+  yieldTo?: () => Promise<void>;
+}
+
+export interface QueueTargetsOptions extends QueueReadOptions {
   targets: QueueTarget[];
   now: number;
   seed: number;
   preloaded?: QueuePreload;
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (!signal?.aborted) return;
+  const error = new Error('Aborted');
+  error.name = 'AbortError';
+  throw error;
 }
 
 async function loadDeckRowsForTarget(
@@ -93,72 +115,110 @@ function compareCardIds(left: { id: string }, right: { id: string }): number {
 }
 
 /**
- * Loads cards and notes per active deck. Single-deck and group targets use
- * indexed lookups: the compound `[deck_id+suspended+state+due_at]` range keeps
- * suspended cards and other decks out of the scan (J 3절, I 3절); rules like
- * buried/deleted/note status stay in `core/queue`.
+ * Loads the queue inputs for the active decks that at least one target needs.
  *
- * Exception for the home screen: when every active deck is a target, the
- * whole-scope table scan (one read per table) is cheaper than hundreds of
- * per-deck index lookups. This exception is recorded in I/J. Either way each
- * deck partition is sorted by card ID so `core/queue` receives the same
- * deterministic input order on all paths.
+ * Cards are narrowed with the `[deck_id+suspended+state+due_at]` index to the
+ * states `core/queue` can use: every active New/Learning/Relearning card and
+ * Review cards due before today's end (C 4절, J 3절). Deleted, suspended and
+ * still-buried cards are dropped, then only the notes referenced by those
+ * cards are read. Card lists are sorted by card ID so `core/queue` receives the
+ * same deterministic input order as a full-table scan (J 8절).
  */
 async function loadDeckPartitions(
   db: DimsDB,
   activeDecks: DeckRow[],
-  scanAllDecks: boolean
+  now: number,
+  end: number,
+  options: QueueReadOptions = {}
 ): Promise<Map<string, DeckPartition>> {
-  if (scanAllDecks) {
-    const [cardRows, noteRows] = await Promise.all([db.card.toArray(), db.note.toArray()]);
-    const partitions = new Map<string, DeckPartition>(
-      activeDecks.map((deck) => [deck.id, { cards: [], notes: [] }])
+  const partitions = new Map<string, DeckPartition>(
+    activeDecks.map((deck) => [deck.id, { cards: [], notes: [] }])
+  );
+  if (activeDecks.length === 0) return partitions;
+
+  const { signal, yieldTo } = options;
+  const minDue = -Number.MAX_SAFE_INTEGER;
+  const maxDue = Number.MAX_SAFE_INTEGER;
+  const deckChunk = yieldTo === undefined ? activeDecks.length : 4;
+  const noteIds = new Set<string>();
+
+  for (let offset = 0; offset < activeDecks.length; offset += deckChunk) {
+    throwIfAborted(signal);
+    const decks = activeDecks.slice(offset, offset + deckChunk);
+    const cardsByDeck = await Promise.all(
+      decks.map(async (deck) => {
+        const index = db.card.where('[deck_id+suspended+state+due_at]');
+        const allDue = (state: CardStateValue) =>
+          index
+            .between([deck.id, 0, state, minDue], [deck.id, 0, state, maxDue], true, true)
+            .toArray();
+        const [newRows, learningRows, relearningRows, reviewRows] = await Promise.all([
+          allDue(State.New),
+          allDue(State.Learning),
+          allDue(State.Relearning),
+          index
+            .between(
+              [deck.id, 0, State.Review, minDue],
+              [deck.id, 0, State.Review, end],
+              true,
+              false
+            )
+            .toArray()
+        ]);
+        return [deck.id, [...newRows, ...learningRows, ...relearningRows, ...reviewRows]] as const;
+      })
     );
-    for (const row of cardRows) {
-      if (row.deleted_at !== null || row.suspended !== 0) continue;
-      const partition = partitions.get(row.deck_id);
+    throwIfAborted(signal);
+
+    for (const [deckId, rows] of cardsByDeck) {
+      const partition = partitions.get(deckId);
       if (!partition) continue;
-      partition.cards.push(toStudyCard(row));
-    }
-    for (const row of noteRows) {
-      if (row.deleted_at !== null || row.status !== 'active') continue;
-      const partition = partitions.get(row.deck_id);
-      if (!partition) continue;
-      partition.notes.push(toStudyNote(row));
-    }
-    for (const partition of partitions.values()) {
+      for (const row of rows) {
+        if (row.deleted_at !== null || row.suspended !== 0) continue;
+        if (row.buried_until !== null && row.buried_until > now) continue;
+        partition.cards.push({
+          id: row.id,
+          noteId: row.note_id,
+          deckId: row.deck_id,
+          cardOrd: row.card_ord,
+          state: row.state as CardStateValue,
+          dueAt: row.due_at,
+          step: row.step,
+          suspended: false,
+          buriedUntil: row.buried_until,
+          deletedAt: null
+        });
+        noteIds.add(row.note_id);
+      }
       partition.cards.sort(compareCardIds);
     }
-    return partitions;
+
+    const hasMoreDecks = offset + decks.length < activeDecks.length;
+    if (hasMoreDecks && yieldTo) await yieldTo();
   }
 
-  const entries = await Promise.all(
-    activeDecks.map(async (deck) => {
-      const [cardRows, noteRows] = await Promise.all([
-        db.card
-          .where('[deck_id+suspended+state+due_at]')
-          .between(
-            [deck.id, 0, -Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER],
-            [deck.id, 0, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
-          )
-          .toArray(),
-        db.note.where('deck_id').equals(deck.id).toArray()
-      ]);
-      return [
-        deck.id,
-        {
-          cards: cardRows
-            .filter((row) => row.deleted_at === null)
-            .map(toStudyCard)
-            .sort(compareCardIds),
-          notes: noteRows
-            .filter((row) => row.deleted_at === null && row.status === 'active')
-            .map(toStudyNote)
-        }
-      ] as const;
-    })
-  );
-  return new Map(entries);
+  if (noteIds.size === 0) return partitions;
+  const ids = [...noteIds];
+  const noteChunk = yieldTo === undefined ? ids.length : 2000;
+  for (let offset = 0; offset < ids.length; offset += noteChunk) {
+    throwIfAborted(signal);
+    const rows = await db.note.bulkGet(ids.slice(offset, offset + noteChunk));
+    throwIfAborted(signal);
+    for (const row of rows) {
+      if (!row || row.deleted_at !== null || row.status !== 'active') continue;
+      const partition = partitions.get(row.deck_id);
+      if (!partition) continue;
+      partition.notes.push({
+        id: row.id,
+        deckId: row.deck_id,
+        status: row.status,
+        deletedAt: null
+      });
+    }
+    const hasMoreNotes = offset + noteChunk < ids.length;
+    if (hasMoreNotes && yieldTo) await yieldTo();
+  }
+  return partitions;
 }
 
 function toQueueLogs(
@@ -198,22 +258,35 @@ export async function buildQueuesForTargets(
   if (!settingsRow) throw new Error('settings row is missing');
   const settings = toStudySettings(settingsRow);
   const start = dayStart(options.now, settings.timezone, settings.dayStartHour);
+  const end = nextDayStart(options.now, settings.timezone, settings.dayStartHour);
 
+  throwIfAborted(options.signal);
   const [deckRows, logRows, undoRows] = await Promise.all([
     preloaded?.deckRows ?? db.deck.toArray(),
     preloaded?.logRows ?? db.review_log.where('review_time').aboveOrEqual(start).toArray(),
     preloaded?.undoRows ?? db.review_undo.toArray()
   ]);
+  throwIfAborted(options.signal);
 
   const activeDecks = deckRows.filter((deck) => deck.deleted_at === null);
-  const deckTargetIds = new Set(
-    options.targets
-      .filter((target): target is { deckId: string } => 'deckId' in target)
-      .map((target) => target.deckId)
+  const neededDeckIds = new Set<string>();
+  const activeById = new Map(activeDecks.map((deck) => [deck.id, deck]));
+  for (const target of options.targets) {
+    if ('deckId' in target) {
+      if (activeById.has(target.deckId)) neededDeckIds.add(target.deckId);
+    } else {
+      for (const deck of activeDecks) {
+        if (deck.group_name === target.groupName) neededDeckIds.add(deck.id);
+      }
+    }
+  }
+  const partitions = await loadDeckPartitions(
+    db,
+    activeDecks.filter((deck) => neededDeckIds.has(deck.id)),
+    options.now,
+    end,
+    options
   );
-  const scanAllDecks =
-    activeDecks.length >= 8 && activeDecks.every((deck) => deckTargetIds.has(deck.id));
-  const partitions = await loadDeckPartitions(db, activeDecks, scanAllDecks);
   const logsToday = toQueueLogs(logRows, undoRows, start);
 
   const batchTargets = options.targets.map((target) => {
@@ -231,8 +304,8 @@ export async function buildQueuesForTargets(
       };
     }
 
-    const cards: StudyCard[] = [];
-    const notes: StudyNote[] = [];
+    const cards: QueueCardInput[] = [];
+    const notes: QueueNoteInput[] = [];
     for (const deck of targetDecks) {
       const partition = partitions.get(deck.id);
       if (!partition) continue;
@@ -267,39 +340,84 @@ export async function buildQueueForTarget(
   return queue;
 }
 
+/** Options for background media prefetch reads (F 2절). */
+export type CollectQueueMediaOptions = QueueReadOptions;
+
 /** Media referenced by today's queue cards, used for offline prefetch (F 2절). */
 export async function collectTodayQueueMediaShas(
   db: DimsDB,
   now: number,
-  seed = 1
+  seed = 1,
+  options: CollectQueueMediaOptions = {}
 ): Promise<string[]> {
-  const decks = (await db.deck.toArray()).filter((deck) => deck.deleted_at === null);
+  const { signal, yieldTo } = options;
+  throwIfAborted(signal);
+  const deckRows = await db.deck.toArray();
+  const decks = deckRows.filter((deck) => deck.deleted_at === null);
   const queues = await buildQueuesForTargets(db, {
     targets: decks.map((deck) => ({ deckId: deck.id })),
     now,
     seed,
-    preloaded: { deckRows: decks }
+    preloaded: { deckRows },
+    ...(signal ? { signal } : {}),
+    ...(yieldTo ? { yieldTo } : {})
   });
+  throwIfAborted(signal);
   const cardIds = new Set<string>();
   for (const queue of queues) {
     for (const id of queue.cardIds) cardIds.add(id);
   }
 
-  const notes = new Map((await db.note.toArray()).map((note) => [note.id, note]));
-  const cards = await db.card.bulkGet([...cardIds]);
-  const shas = new Set<string>();
+  const orderedCardIds = [...cardIds];
+  const cards: Array<CardRow | undefined> = [];
+  const cardChunk = yieldTo === undefined ? orderedCardIds.length : 1500;
+  for (let offset = 0; offset < orderedCardIds.length; offset += cardChunk) {
+    throwIfAborted(signal);
+    const rows = await db.card.bulkGet(orderedCardIds.slice(offset, offset + cardChunk));
+    cards.push(...rows);
+    const hasMoreCards = offset + cardChunk < orderedCardIds.length;
+    if (hasMoreCards && yieldTo) await yieldTo();
+  }
+  throwIfAborted(signal);
+
+  const noteIds = new Set<string>();
   for (const card of cards) {
-    if (!card) continue;
-    const note = notes.get(card.note_id);
-    if (!note) continue;
-    for (const value of Object.values(note.fields)) {
-      for (const match of value.matchAll(/\/media\/([0-9a-f]{64})/g)) {
-        shas.add(match[1]);
-      }
-      for (const match of value.matchAll(/\[sound:([0-9a-f]{64})]/g)) {
-        shas.add(match[1]);
+    if (card) noteIds.add(card.note_id);
+  }
+  const notes = new Map<string, NoteRow>();
+  const orderedNoteIds = [...noteIds];
+  const noteChunk = yieldTo === undefined ? orderedNoteIds.length : 1500;
+  for (let offset = 0; offset < orderedNoteIds.length; offset += noteChunk) {
+    throwIfAborted(signal);
+    const rows = await db.note.bulkGet(orderedNoteIds.slice(offset, offset + noteChunk));
+    for (const note of rows) {
+      if (note) notes.set(note.id, note);
+    }
+    const hasMoreNotes = offset + noteChunk < orderedNoteIds.length;
+    if (hasMoreNotes && yieldTo) await yieldTo();
+  }
+  throwIfAborted(signal);
+
+  const shas = new Set<string>();
+  const scanChunk = yieldTo === undefined ? cards.length : 1500;
+  for (let offset = 0; offset < cards.length; offset += scanChunk) {
+    throwIfAborted(signal);
+    const endIndex = Math.min(cards.length, offset + scanChunk);
+    for (let index = offset; index < endIndex; index += 1) {
+      const card = cards[index];
+      if (!card) continue;
+      const note = notes.get(card.note_id);
+      if (!note) continue;
+      for (const value of Object.values(note.fields)) {
+        for (const match of value.matchAll(/\/media\/([0-9a-f]{64})/g)) {
+          shas.add(match[1]);
+        }
+        for (const match of value.matchAll(/\[sound:([0-9a-f]{64})]/g)) {
+          shas.add(match[1]);
+        }
       }
     }
+    if (endIndex < cards.length && yieldTo) await yieldTo();
   }
   return [...shas];
 }

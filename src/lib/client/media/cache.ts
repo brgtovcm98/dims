@@ -75,40 +75,53 @@ export async function cacheMediaFromNetwork(
   return result;
 }
 
+export interface PrefetchMediaOptions {
+  signal?: AbortSignal;
+  yieldTo?: () => Promise<void>;
+}
+
 /** Downloads missing files for today's queue (F 2절 미리 받기). */
 export async function prefetchMedia(
   db: DimsDB,
   shas: readonly string[],
   fetchMedia: (sha256: string) => Promise<FetchedMedia | null>,
   now: number,
-  maxBytes = MEDIA_CACHE_LIMIT_BYTES
+  maxBytes = MEDIA_CACHE_LIMIT_BYTES,
+  options: PrefetchMediaOptions = {}
 ): Promise<{ fetched: number; failed: number }> {
+  const { signal, yieldTo } = options;
   let fetched = 0;
   let failed = 0;
 
   for (const sha of shas) {
+    if (signal?.aborted) return { fetched, failed };
     if (await db.media_cache.get(sha)) continue;
+    let result: FetchedMedia | null;
     try {
-      const result = await fetchMedia(sha);
-      if (!result) {
-        failed += 1;
-        continue;
-      }
-      await db.media_cache.put({
-        sha256: sha,
-        mime: result.mime,
-        size: result.blob.size,
-        blob: result.blob,
-        uploaded: 1,
-        upload_error: null,
-        last_used_at: now
-      });
-      fetched += 1;
+      result = await fetchMedia(sha);
     } catch {
+      if (signal?.aborted) return { fetched, failed };
       failed += 1;
+      continue;
     }
+    if (signal?.aborted) return { fetched, failed };
+    if (!result) {
+      failed += 1;
+      continue;
+    }
+    await db.media_cache.put({
+      sha256: sha,
+      mime: result.mime,
+      size: result.blob.size,
+      blob: result.blob,
+      uploaded: 1,
+      upload_error: null,
+      last_used_at: now
+    });
+    fetched += 1;
+    if (yieldTo) await yieldTo();
   }
 
-  await enforceMediaCacheLimit(db, maxBytes);
+  if (!signal?.aborted) await enforceMediaCacheLimit(db, maxBytes);
   return { fetched, failed };
 }
