@@ -5,7 +5,7 @@
  * tested without IndexedDB or the DOM. All writes still go through the single
  * `upsertSettingsLocally` path.
  */
-import type { SettingsRow } from '#lib/client/index.js';
+import type { SettingsRow, SyncEngineState } from '#lib/client/index.js';
 import { defaultSettingsRow } from '#lib/client/db/mappers.js';
 import { parseSteps } from '#lib/core/time/steps.js';
 import {
@@ -446,4 +446,29 @@ export function storageUsageLabel(
   const used = formatBytes(usageBytes);
   if (quotaBytes === null) return used;
   return `${used} / ${formatBytes(quotaBytes)}`;
+}
+
+/** Next focused tab index for the settings tablist keyboard interaction. */
+export function settingsTabIndexForKey(key: string, index: number): number | null {
+  if (key === 'ArrowLeft') return (index - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+  if (key === 'ArrowRight') return (index + 1) % SETTINGS_TABS.length;
+  if (key === 'Home') return 0;
+  if (key === 'End') return SETTINGS_TABS.length - 1;
+  return null;
+}
+
+/** Signature of unsent outbox/media counts compared before destructive dialogs. */
+export function pendingSnapshotSignature(pending: { changes: number; media: number }): string {
+  return `${pending.changes}:${pending.media}`;
+}
+
+/** Korean toast message for a manual sync result. */
+export function syncResultMessage(state: SyncEngineState, online: boolean): string {
+  if (state === 'idle') return '동기화했습니다.';
+  if (state === 'offline' || !online) return '오프라인 상태입니다.';
+  if (state === 'auth_required') return '다시 로그인이 필요합니다.';
+  if (state === 'device_revoked') return '이 기기는 폐기되었습니다.';
+  if (state === 'upgrade_required') return '앱 업데이트가 필요합니다.';
+  if (state === 'device_changed') return '기기 변경 확인이 필요합니다.';
+  return '동기화하지 못했습니다.';
 }
