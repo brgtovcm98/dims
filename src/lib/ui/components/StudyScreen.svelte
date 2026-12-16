@@ -8,6 +8,8 @@
   import RatingBar from './RatingBar.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import MenuItem from './MenuItem.svelte';
+  import MenuPanel from './MenuPanel.svelte';
   import StatusBar from './StatusBar.svelte';
   import StudyCompletion from './StudyCompletion.svelte';
   import StudyHelpDialog from './StudyHelpDialog.svelte';
@@ -288,23 +290,25 @@
       <details class="more" bind:this={moreElement}>
         <summary aria-label="더보기"><Icon name="more" size={20} /></summary>
         <div class="menu-pop">
-          <button type="button" onclick={() => menuAction(() => studyState.undo())}>
-            <Icon name="undo" size={16} /> 되돌리기
-          </button>
-          <div class="menu-sep" role="separator"></div>
-          <button type="button" onclick={() => menuAction(() => studyState.buryCard())}>
-            <Icon name="bury" size={16} /> 카드 매장
-          </button>
-          <button type="button" onclick={() => menuAction(() => studyState.buryNote())}>
-            <Icon name="notes" size={16} /> 노트 매장
-          </button>
-          <button type="button" onclick={() => menuAction(() => studyState.suspendCurrent())}>
-            <Icon name="suspend" size={16} /> 보류
-          </button>
-          <div class="menu-sep" role="separator"></div>
-          <button type="button" onclick={openHelp}>
-            <Icon name="help" size={16} /> 평가 도움말
-          </button>
+          <MenuPanel>
+            <MenuItem onclick={() => menuAction(() => studyState.undo())}>
+              <Icon name="undo" size={16} /> 되돌리기
+            </MenuItem>
+            <div class="menu-sep" role="separator"></div>
+            <MenuItem onclick={() => menuAction(() => studyState.buryCard())}>
+              <Icon name="bury" size={16} /> 카드 매장
+            </MenuItem>
+            <MenuItem onclick={() => menuAction(() => studyState.buryNote())}>
+              <Icon name="notes" size={16} /> 노트 매장
+            </MenuItem>
+            <MenuItem onclick={() => menuAction(() => studyState.suspendCurrent())}>
+              <Icon name="suspend" size={16} /> 보류
+            </MenuItem>
+            <div class="menu-sep" role="separator"></div>
+            <MenuItem onclick={openHelp}>
+              <Icon name="help" size={16} /> 평가 도움말
+            </MenuItem>
+          </MenuPanel>
         </div>
       </details>
     </div>
@@ -682,38 +686,6 @@
     top: calc(100% + 6px);
     z-index: 30;
     min-width: 194px;
-    padding: 6px;
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: 0.75rem;
-    box-shadow: var(--dims-shadow-popover);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .menu-pop button {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    border: 0;
-    background: transparent;
-    color: var(--dims-ink);
-    text-align: left;
-    padding: 0.625rem 0.75rem;
-    border-radius: var(--dims-radius-sm);
-    font-size: 0.9375rem;
-    line-height: 1.4;
-    white-space: nowrap;
-  }
-
-  .menu-pop button :global(svg) {
-    color: var(--dims-ink-muted);
-    flex: 0 0 auto;
-  }
-
-  .menu-pop button:hover {
-    background: var(--dims-soft);
   }
 
   .menu-sep {

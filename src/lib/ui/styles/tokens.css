@@ -70,6 +70,16 @@
   --dims-select-font-weight: 500;
   --dims-select-line-height: 1.45;
   --dims-select-chevron-size: 16px;
+  --dims-menu-panel-radius: 12px;
+  --dims-menu-panel-padding: 6px;
+  --dims-menu-panel-gap: 2px;
+  --dims-menu-panel-border-color: #d4d4d8;
+  --dims-menu-item-h: 42px;
+  --dims-menu-item-pad-x: 12px;
+  --dims-menu-item-radius: 8px;
+  --dims-menu-item-font-size: 14px;
+  --dims-menu-item-font-weight: 500;
+  --dims-menu-item-font-weight-bold: 700;
   --dims-rating-w: 116px;
   --dims-rating-h: 56px;
   --dims-sidebar-w: 224px;
@@ -89,7 +99,7 @@
   --dims-text-xl: 24px;
   --dims-text-hero: 32px;
 
-  --dims-shadow-popover: 0 12px 32px rgb(20 20 20 / 12%);
+  --dims-shadow-popover: 0 8px 20px rgb(20 20 20 / 10%);
   --dims-shadow-control: 0 1px 2px rgb(20 20 20 / 10%);
   --dims-shadow-panel: -8px 0 24px rgb(20 20 20 / 12%);
 }
@@ -114,6 +124,7 @@
   --dims-line: #27272a;
   --dims-border-danger: #5c2a32;
   --dims-focus: #f4f4f5;
+  --dims-menu-panel-border-color: #3f3f46;
 
   --dims-surface-warning: #2a2013;
   --dims-surface-success: #12261f;
@@ -122,7 +133,7 @@
   --dims-on-danger: #111113;
   --dims-scrim: rgb(11 11 12 / 48%);
 
-  --dims-shadow-popover: 0 12px 32px rgb(0 0 0 / 45%);
+  --dims-shadow-popover: 0 8px 20px rgb(20 20 20 / 10%);
   --dims-shadow-control: 0 1px 2px rgb(0 0 0 / 45%);
   --dims-shadow-panel: -8px 0 24px rgb(0 0 0 / 45%);
 }

@@ -2,6 +2,8 @@
   import { resolve } from '$app/paths';
   import Icon from './Icon.svelte';
   import GroupMenu from './GroupMenu.svelte';
+  import MenuItem from './MenuItem.svelte';
+  import MenuPanel from './MenuPanel.svelte';
   import { hrefSuffix } from '../paths.js';
   import type { DeckSummary, GroupSummary } from '../state/home.svelte.js';
 
@@ -57,25 +59,25 @@
         <details class="deck-menu">
           <summary aria-label={`${deck.name} 덱 메뉴`}><Icon name="more" /></summary>
           <div class="menu-pop">
-            <button
-              type="button"
-              onclick={(event) => {
-                closeDeckMenu(event);
-                onedit(deck);
-              }}
-            >
-              <Icon name="pencil" /> 덱 수정
-            </button>
-            <button
-              type="button"
-              class="danger"
-              onclick={(event) => {
-                closeDeckMenu(event);
-                ondelete(deck);
-              }}
-            >
-              <Icon name="trash" /> 덱 삭제
-            </button>
+            <MenuPanel>
+              <MenuItem
+                onclick={(event) => {
+                  closeDeckMenu(event);
+                  onedit(deck);
+                }}
+              >
+                <Icon name="pencil" /> 덱 수정
+              </MenuItem>
+              <MenuItem
+                danger
+                onclick={(event) => {
+                  closeDeckMenu(event);
+                  ondelete(deck);
+                }}
+              >
+                <Icon name="trash" /> 덱 삭제
+              </MenuItem>
+            </MenuPanel>
           </div>
         </details>
       </div>
@@ -394,47 +396,6 @@
     top: calc(100% + 4px);
     z-index: 30;
     min-width: 132px;
-    padding: 6px;
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    box-shadow: var(--dims-shadow-popover);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .menu-pop button {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    min-height: 40px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink);
-    text-align: left;
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .menu-pop button:hover {
-    background: var(--dims-soft);
-  }
-
-  .menu-pop button :global(svg) {
-    color: var(--dims-ink-muted);
-    flex: 0 0 auto;
-  }
-
-  .menu-pop button.danger {
-    color: var(--dims-danger);
-  }
-
-  .menu-pop button.danger :global(svg) {
-    color: var(--dims-danger);
   }
 
   .deck-table tbody tr:last-child > *:first-child {
