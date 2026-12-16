@@ -184,6 +184,191 @@ describe('CardView', () => {
     expect(host.querySelector('img')?.getAttribute('src')).toBe('blob:card-media');
   });
 
+  it('keeps cached media out of src until resolution finishes in blocks and HTML templates', async () => {
+    const db = await createTestDb();
+    databases.push(db);
+    const sha = '1'.repeat(64);
+    const audioSha = '2'.repeat(64);
+    const row: MediaCacheRow = {
+      sha256: sha,
+      mime: 'image/png',
+      size: 4,
+      blob: new Blob(['imgs'], { type: 'image/png' }),
+      uploaded: 0,
+      upload_error: null,
+      last_used_at: 1
+    };
+    const audioRow: MediaCacheRow = {
+      sha256: audioSha,
+      mime: 'audio/mpeg',
+      size: 4,
+      blob: new Blob(['snds'], { type: 'audio/mpeg' }),
+      uploaded: 0,
+      upload_error: null,
+      last_used_at: 1
+    };
+    const cachedRows = new Map<string, MediaCacheRow>([
+      [sha, row],
+      [audioSha, audioRow]
+    ]);
+
+    let releaseLookup: () => void = () => undefined;
+    const lookupGate = new Promise<void>((resolve) => {
+      releaseLookup = resolve;
+    });
+    const patchedGet = async (key: string) => {
+      await lookupGate;
+      return cachedRows.get(key);
+    };
+    Object.defineProperty(db.media_cache, 'get', { configurable: true, value: patchedGet });
+
+    const createObjectURL = vi.fn((blob: Blob) =>
+      blob.type.startsWith('audio/') ? `blob:cached-${audioSha}` : `blob:cached-${sha}`
+    );
+    const revokeObjectURL = vi.fn();
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: createObjectURL
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: revokeObjectURL
+    });
+
+    const observedSrcValues: Array<string | null> = [];
+    const watch = (element: HTMLElement): MutationObserver => {
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type !== 'attributes' || record.attributeName !== 'src') continue;
+          const target = record.target as HTMLImageElement | HTMLAudioElement;
+          observedSrcValues.push(record.oldValue, target.getAttribute('src'));
+        }
+      });
+      observer.observe(element, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['src'],
+        attributeOldValue: true
+      });
+      return observer;
+    };
+
+    try {
+      const html = `<p><img src="/media/${sha}" alt=""><audio controls src="/media/${audioSha}"></audio></p>`;
+      const blocksTarget = document.createElement('div');
+      document.body.append(blocksTarget);
+      targets.push(blocksTarget);
+      const blocksObserver = watch(blocksTarget);
+      instances.push(
+        mount(CardView, {
+          target: blocksTarget,
+          props: { html, mode: 'blocks', face: 'front', db }
+        })
+      );
+      const blocksHost = blocksTarget.querySelector<HTMLElement>('.card-host');
+      if (!blocksHost) throw new Error('card host not mounted');
+
+      const templateTarget = document.createElement('div');
+      document.body.append(templateTarget);
+      targets.push(templateTarget);
+      const templateObserver = watch(templateTarget);
+      instances.push(
+        mount(CardView, {
+          target: templateTarget,
+          props: {
+            html: `<div><img src="/media/${sha}" alt=""></div>`,
+            mode: 'html',
+            face: 'front',
+            db
+          }
+        })
+      );
+      const templateHost = templateTarget.querySelector<HTMLElement>('.card-host');
+      if (!templateHost) throw new Error('card host not mounted');
+
+      await flush();
+      await flush();
+
+      const pendingElements = [
+        ...Array.from(blocksHost.querySelectorAll<HTMLElement>('img, audio')),
+        ...Array.from(templateHost.shadowRoot?.querySelectorAll<HTMLElement>('img, audio') ?? [])
+      ];
+      expect(pendingElements.length).toBe(3);
+      for (const element of pendingElements) {
+        expect(element.getAttribute('src')).toBeNull();
+      }
+      expect(blocksHost.innerHTML).not.toMatch(/\ssrc="\/media\//);
+      expect(templateHost.shadowRoot?.innerHTML ?? '').not.toMatch(/\ssrc="\/media\//);
+
+      releaseLookup();
+      await waitFor(
+        () =>
+          blocksHost.querySelector('img')?.getAttribute('src') === `blob:cached-${sha}` &&
+          blocksHost.querySelector('audio')?.getAttribute('src') === `blob:cached-${audioSha}` &&
+          templateHost.shadowRoot?.querySelector('img')?.getAttribute('src') ===
+            `blob:cached-${sha}`
+      );
+      blocksObserver.disconnect();
+      templateObserver.disconnect();
+      expect(observedSrcValues.some((value) => value?.startsWith('/media/') ?? false)).toBe(false);
+    } finally {
+      Object.defineProperty(URL, 'createObjectURL', {
+        configurable: true,
+        writable: true,
+        value: originalCreate
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        configurable: true,
+        writable: true,
+        value: originalRevoke
+      });
+    }
+  });
+
+  it('does not request server-only media until its cache lookup resolves, then displays /media', async () => {
+    const db = await createTestDb();
+    databases.push(db);
+    const sha = '3'.repeat(64);
+
+    let releaseLookup: () => void = () => undefined;
+    const lookupGate = new Promise<void>((resolve) => {
+      releaseLookup = resolve;
+    });
+    const originalGet = db.media_cache.get.bind(db.media_cache);
+    const patchedGet = async (key: string) => {
+      await lookupGate;
+      return originalGet(key);
+    };
+    Object.defineProperty(db.media_cache, 'get', { configurable: true, value: patchedGet });
+
+    const fetchMedia = vi.fn(async () => ({
+      blob: new Blob(['server-media'], { type: 'image/png' }),
+      mime: 'image/png'
+    }));
+    const { host } = render({
+      html: `<p><img src="/media/${sha}" alt=""></p>`,
+      mode: 'html',
+      face: 'front',
+      db,
+      fetchMedia
+    });
+    await flush();
+    const shadow = host.shadowRoot;
+    expect(shadow?.querySelector('img')?.getAttribute('src')).toBeNull();
+    expect(shadow?.innerHTML ?? '').not.toMatch(/\ssrc="\/media\//);
+    expect(fetchMedia).not.toHaveBeenCalled();
+
+    releaseLookup();
+    await waitFor(() => shadow?.querySelector('img')?.getAttribute('src') === `/media/${sha}`);
+    await waitFor(() => fetchMedia.mock.calls.length === 1);
+    await waitFor(async () => (await db.media_cache.get(sha)) !== undefined);
+  });
+
   it('keeps uncached online media at /media and caches it in the background', async () => {
     const db = await createTestDb();
     databases.push(db);
