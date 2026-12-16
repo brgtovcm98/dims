@@ -12,9 +12,14 @@ export interface LocalDbMessage {
   at: number;
 }
 
+export interface LocalDbMessageMeta {
+  /** True for the synchronous notification of this tab's own emit. */
+  self: boolean;
+}
+
 export interface LocalBus {
   emit(tables: readonly string[], origin?: LocalDbMessage['origin']): void;
-  subscribe(listener: (message: LocalDbMessage) => void): () => void;
+  subscribe(listener: (message: LocalDbMessage, meta: LocalDbMessageMeta) => void): () => void;
   close(): void;
 }
 
@@ -27,7 +32,7 @@ export interface LocalBusOptions {
 export function createLocalBus(options: LocalBusOptions = {}): LocalBus {
   const name = options.channelName ?? 'local-db';
   const now = options.now ?? Date.now;
-  const listeners = new Set<(message: LocalDbMessage) => void>();
+  const listeners = new Set<(message: LocalDbMessage, meta: LocalDbMessageMeta) => void>();
 
   let channel: BroadcastChannel | null = null;
   if (options.channelFactory) {
@@ -36,16 +41,16 @@ export function createLocalBus(options: LocalBusOptions = {}): LocalBus {
     channel = new BroadcastChannel(name);
   }
 
-  const deliver = (message: LocalDbMessage): void => {
+  const deliver = (message: LocalDbMessage, meta: LocalDbMessageMeta): void => {
     for (const listener of [...listeners]) {
-      listener(message);
+      listener(message, meta);
     }
   };
 
   if (channel) {
     channel.onmessage = (event: MessageEvent<LocalDbMessage>) => {
       if (event.data && Array.isArray(event.data.tables)) {
-        deliver(event.data);
+        deliver(event.data, { self: false });
       }
     };
   }
@@ -53,7 +58,7 @@ export function createLocalBus(options: LocalBusOptions = {}): LocalBus {
   return {
     emit(tables, origin = 'local') {
       const message: LocalDbMessage = { tables: [...tables], origin, at: now() };
-      deliver(message);
+      deliver(message, { self: true });
       channel?.postMessage(message);
     },
     subscribe(listener) {

@@ -13,18 +13,21 @@ import type { RenderMode } from '#lib/core/render/types.js';
 import { diffTypedAnswer, type TypeDiffResult } from '#lib/core/render/typediff.js';
 import { dayStart } from '#lib/core/time/day.js';
 import { toStudyCard, toStudySettings } from '#lib/client/db/mappers.js';
-import type { CardRow, NoteRow, NoteTypeVersionRow } from '#lib/client/db/tables.js';
+import type { CardRow, DeckRow, NoteRow, NoteTypeVersionRow } from '#lib/client/db/tables.js';
 import {
-  buildQueueForTarget,
-  summarizeReviewLogs,
-  type TodaySummary
-} from '#lib/client/repo/index.js';
-import {
+  applyReviewToSnapshot,
+  buildStudySessionQueue,
   buryCardsLocally,
+  loadStudySessionSnapshot,
   reviewCardLocally,
   setCardSuspendedLocally,
-  undoLastReviewLocally
+  summarizeSnapshotFutureDue,
+  summarizeSnapshotToday,
+  undoLastReviewLocally,
+  type LocalReviewResult,
+  type StudySessionSnapshot
 } from '#lib/client/index.js';
+import type { QueueResult, QueueTarget } from '#lib/core/queue/build.js';
 import type { NoteTypeDefinition } from '#lib/shared/types.js';
 import type { RatingInterval } from '../types.js';
 import { getRuntime } from '../runtime.js';
@@ -49,6 +52,13 @@ export interface RemainingCounts {
   review: number;
 }
 
+interface PreservedReveal {
+  revealed: boolean;
+  revealedAt: number;
+  typed: string;
+  diff: TypeDiffResult | null;
+}
+
 class StudyState {
   target = $state<StudyTarget | null>(null);
   targetName = $state('');
@@ -62,7 +72,7 @@ class StudyState {
   diff = $state<TypeDiffResult | null>(null);
   finished = $state(false);
   remaining = $state<RemainingCounts>({ new: 0, learning: 0, review: 0 });
-  today = $state<TodaySummary>({ reviewed: 0, studyMs: 0, again: 0, retention: null });
+  today = $state<TodaySummaryValue>({ reviewed: 0, studyMs: 0, again: 0, retention: null });
   newPerDay = $state(20);
   reviewsPerDay = $state(200);
   limitMessage = $state('');
@@ -75,6 +85,13 @@ class StudyState {
   private undoCount = 0;
   private unsubscribe: (() => void) | null = null;
   private busy = false;
+  private ownWrite = false;
+  private externalPending = false;
+  private refreshing = false;
+  private loadingSession = false;
+  private snapshot: StudySessionSnapshot | null = null;
+  private tagCache = new Map<string, string[]>();
+  private versionCache = new Map<string, NoteTypeVersionRow | null>();
 
   start(target: StudyTarget): void {
     this.target = target;
@@ -94,11 +111,18 @@ class StudyState {
     this.limitMessage = '';
     this.futureDueAt = null;
     this.futureCount = 0;
+    this.snapshot = null;
+    this.tagCache.clear();
+    this.versionCache.clear();
+    this.externalPending = false;
     getRuntime().triggers.notifyStudy();
-    this.unsubscribe ??= getRuntime().bus.subscribe((message) => {
-      if (message.tables.some((table) => ['card', 'review_log', 'note'].includes(table))) {
-        void this.refreshRemaining();
+    this.unsubscribe ??= getRuntime().bus.subscribe((message, meta) => {
+      if (!message.tables.some((table) => ['card', 'review_log', 'note'].includes(table))) {
+        return;
       }
+      // This tab's own action already applied its result (incremental or reload).
+      if (meta.self && message.origin === 'local' && this.ownWrite) return;
+      this.requestExternalRefresh();
     });
     void this.reload();
   }
@@ -106,85 +130,211 @@ class StudyState {
   stop(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.snapshot = null;
+    this.tagCache.clear();
+    this.versionCache.clear();
   }
 
   async reload(keepCardId?: string): Promise<void> {
     if (!this.target) return;
     this.loading = true;
+    this.loadingSession = true;
     try {
       const { db } = getRuntime();
-      const settingsRow = await db.settings.get('singleton');
-      if (!settingsRow) throw new Error('로컬 사본이 없습니다. 로그인해 주세요.');
-      const settings = toStudySettings(settingsRow);
-      this.newPerDay = settings.newPerDay;
-      this.reviewsPerDay = settings.reviewsPerDay;
       const now = Date.now();
-      if (this.target.type === 'deck') {
-        const deck = await db.deck.get(this.target.deckId);
-        this.deckName = deck?.name ?? '';
-        this.groupName = deck?.group_name ?? null;
-        this.targetName = deck
-          ? deck.group_name
-            ? `${deck.group_name} / ${deck.name}`
-            : deck.name
-          : '덱';
-      } else {
-        this.deckName = '';
-        this.groupName = null;
-        this.targetName = this.target.name;
-      }
-      const queue = await buildQueueForTarget(db, {
-        target:
-          this.target.type === 'deck'
-            ? { deckId: this.target.deckId }
-            : { groupName: this.target.name },
-        now,
-        seed: 1
+      const snapshot = await loadStudySessionSnapshot(db, {
+        target: queueTarget(this.target),
+        now
       });
-      this.remaining = {
-        new: queue.counts.new,
-        learning: queue.counts.learningToday + queue.counts.dayLearning,
-        review: queue.counts.reviews
-      };
-      this.limitMessage = queue.limitReached.new
-        ? '신규 카드 한도에 도달했습니다.'
-        : queue.limitReached.reviews
-          ? '복습 카드 한도에 도달했습니다.'
-          : '';
+      this.snapshot = snapshot;
+      this.tagCache.clear();
+      this.versionCache.clear();
+      this.newPerDay = snapshot.settings.newPerDay;
+      this.reviewsPerDay = snapshot.settings.reviewsPerDay;
+      this.applySnapshotHeader(snapshot);
+
+      const queue = buildStudySessionQueue(snapshot, { now, seed: 1 });
+      this.applyQueueState(queue);
 
       const nextId = keepCardId ?? queue.cardIds[0] ?? null;
       if (!nextId) {
         this.current = null;
         this.finished = true;
         this.revealed = false;
-        const start = dayStart(now, settings.timezone, settings.dayStartHour);
-        const [logs, undoRows] = await Promise.all([
-          db.review_log.where('review_time').aboveOrEqual(start).toArray(),
-          db.review_undo.toArray()
-        ]);
-        this.today = summarizeReviewLogs(logs, undoRows, start);
-        this.futureDueAt = await this.findNextDue(settings.timezone, settings.dayStartHour);
+        this.today = summarizeSnapshotToday(snapshot);
+        const future = summarizeSnapshotFutureDue(snapshot, now);
+        this.futureDueAt = future.futureDueAt;
+        this.futureCount = future.futureCount;
         return;
       }
 
       this.finished = false;
-      await this.loadCard(nextId, settings);
+      await this.showCardFromSnapshot(nextId, snapshot, snapshot.settings);
     } catch (error) {
       this.error = error instanceof Error ? error.message : '학습 데이터를 불러오지 못했습니다.';
     } finally {
       this.loading = false;
+      this.loadingSession = false;
+      this.afterBusy();
     }
   }
 
-  private async loadCard(
+  private applySnapshotHeader(snapshot: StudySessionSnapshot): void {
+    if ('deckId' in snapshot.target) {
+      const deck = snapshot.primaryDeck;
+      this.deckName = deck?.name ?? '';
+      this.groupName = deck?.group_name ?? null;
+      this.targetName = deck
+        ? deck.group_name
+          ? `${deck.group_name} / ${deck.name}`
+          : deck.name
+        : '덱';
+      return;
+    }
+    this.deckName = '';
+    this.groupName = null;
+    this.targetName = snapshot.target.groupName;
+  }
+
+  private applyQueueState(queue: QueueResult): void {
+    this.remaining = {
+      new: queue.counts.new,
+      learning: queue.counts.learningToday + queue.counts.dayLearning,
+      review: queue.counts.reviews
+    };
+    this.limitMessage = queue.limitReached.new
+      ? '신규 카드 한도에 도달했습니다.'
+      : queue.limitReached.reviews
+        ? '복습 카드 한도에 도달했습니다.'
+        : '';
+  }
+
+  private async showCardFromSnapshot(
+    cardId: string,
+    snapshot: StudySessionSnapshot,
+    settings: ReturnType<typeof toStudySettings>,
+    preserved?: PreservedReveal
+  ): Promise<void> {
+    const cardRow = snapshot.cardRowsById.get(cardId);
+    if (!cardRow || cardRow.deleted_at !== null) {
+      this.current = null;
+      await this.reload();
+      return;
+    }
+    const noteRow = snapshot.noteRowsById.get(cardRow.note_id);
+    if (!noteRow || noteRow.deleted_at !== null) {
+      this.current = null;
+      await this.reload();
+      return;
+    }
+    const view = await this.renderCardView(
+      cardRow,
+      noteRow,
+      settings,
+      Date.now(),
+      snapshot.deckRowsById.get(noteRow.deck_id)
+    );
+    this.setCurrentView(view, preserved);
+  }
+
+  private setCurrentView(view: StudyCardView, preserved?: PreservedReveal): void {
+    this.current = view;
+    if (preserved) {
+      this.revealed = preserved.revealed;
+      this.revealedAt = preserved.revealedAt;
+      this.typed = preserved.typed;
+      this.diff =
+        preserved.revealed && view.note.notetype === 'type'
+          ? diffTypedAnswer(preserved.typed, view.note.fields.answer ?? '')
+          : preserved.diff;
+    } else {
+      this.revealed = false;
+      this.revealedAt = 0;
+      this.typed = '';
+      this.diff = null;
+    }
+  }
+
+  private async renderCardView(
+    cardRow: CardRow,
+    noteRow: NoteRow,
+    settings: ReturnType<typeof toStudySettings>,
+    now: number,
+    deckRow: DeckRow | undefined
+  ): Promise<StudyCardView> {
+    const { db } = getRuntime();
+    let customDefinition: NoteTypeDefinition | null = null;
+    if (!isBuiltinNoteTypeId(noteRow.notetype)) {
+      if (!this.versionCache.has(noteRow.version_id)) {
+        const versionRow = await db.note_type_version.get(noteRow.version_id);
+        this.versionCache.set(noteRow.version_id, versionRow ?? null);
+      }
+      customDefinition =
+        (this.versionCache.get(noteRow.version_id)?.definition as NoteTypeDefinition | undefined) ??
+        null;
+      if (!customDefinition) {
+        throw new Error('노트 유형 정의를 찾지 못했습니다.');
+      }
+    }
+
+    let tags: string[] = [];
+    if (!isBuiltinNoteTypeId(noteRow.notetype)) {
+      if (!this.tagCache.has(noteRow.id)) {
+        const rows = await db.note_tag.where('note_id').equals(noteRow.id).toArray();
+        this.tagCache.set(
+          noteRow.id,
+          rows.filter((row) => row.deleted_at === null).map((row) => row.tag)
+        );
+      }
+      tags = this.tagCache.get(noteRow.id) ?? [];
+    }
+
+    const deck = deckRow ?? (await db.deck.get(noteRow.deck_id));
+    const deckName = deck
+      ? deck.group_name
+        ? `${deck.group_name} / ${deck.name}`
+        : deck.name
+      : '';
+
+    const rendered = isBuiltinNoteTypeId(noteRow.notetype)
+      ? renderFaces({
+          noteType: noteRow.notetype,
+          cardOrd: cardRow.card_ord,
+          fields: noteRow.fields,
+          deckName,
+          tags
+        })
+      : renderFaces({
+          noteType: noteRow.notetype,
+          templateId: cardRow.template_id ?? '',
+          fields: noteRow.fields,
+          definition: customDefinition as NoteTypeDefinition,
+          deckName,
+          tags
+        });
+
+    const intervals = previewIntervals({
+      card: toStudyCard(cardRow),
+      now,
+      settings
+    }).map((item) => ({ rating: item.rating, intervalMs: item.intervalMs }));
+
+    return {
+      card: cardRow,
+      note: noteRow,
+      definition: customDefinition,
+      frontHtml: rendered.front,
+      backHtml: rendered.back,
+      mode: rendered.mode,
+      css: customDefinition?.css ?? '',
+      intervals
+    };
+  }
+
+  private async loadCardFromDb(
     cardId: string,
     settings: ReturnType<typeof toStudySettings>,
-    preserved?: {
-      revealed: boolean;
-      revealedAt: number;
-      typed: string;
-      diff: TypeDiffResult | null;
-    }
+    preserved?: PreservedReveal
   ): Promise<void> {
     const { db } = getRuntime();
     const card = await db.card.get(cardId);
@@ -199,73 +349,10 @@ class StudyState {
       await this.reload();
       return;
     }
-    const deck = await db.deck.get(note.deck_id);
-    const versionRow: NoteTypeVersionRow | undefined = await db.note_type_version.get(
-      note.version_id
-    );
-    const tags = (await db.note_tag.where('note_id').equals(note.id).toArray())
-      .filter((row) => row.deleted_at === null)
-      .map((row) => row.tag);
-    const deckName = deck
-      ? deck.group_name
-        ? `${deck.group_name} / ${deck.name}`
-        : deck.name
-      : '';
-
-    const customDefinition = isBuiltinNoteTypeId(note.notetype)
-      ? null
-      : ((versionRow?.definition as NoteTypeDefinition | undefined) ?? null);
-    if (!isBuiltinNoteTypeId(note.notetype) && !customDefinition) {
-      throw new Error('노트 유형 정의를 찾지 못했습니다.');
-    }
-
-    const rendered = isBuiltinNoteTypeId(note.notetype)
-      ? renderFaces({
-          noteType: note.notetype,
-          cardOrd: card.card_ord,
-          fields: note.fields,
-          deckName,
-          tags
-        })
-      : renderFaces({
-          noteType: note.notetype,
-          templateId: card.template_id ?? '',
-          fields: note.fields,
-          definition: customDefinition as NoteTypeDefinition,
-          deckName,
-          tags
-        });
-
-    const intervals = previewIntervals({
-      card: toStudyCard(card),
-      now: Date.now(),
-      settings
-    }).map((item) => ({ rating: item.rating, intervalMs: item.intervalMs }));
-
-    this.current = {
-      card,
-      note,
-      definition: customDefinition,
-      frontHtml: rendered.front,
-      backHtml: rendered.back,
-      mode: rendered.mode,
-      css: customDefinition?.css ?? '',
-      intervals
-    };
-    if (preserved) {
-      this.revealed = preserved.revealed;
-      this.revealedAt = preserved.revealedAt;
-      this.typed = preserved.typed;
-      this.diff =
-        preserved.revealed && note.notetype === 'type'
-          ? diffTypedAnswer(preserved.typed, note.fields.answer ?? '')
-          : preserved.diff;
-    } else {
-      this.revealed = false;
-      this.revealedAt = 0;
-      this.typed = '';
-      this.diff = null;
-    }
+    this.tagCache.delete(note.id);
+    this.versionCache.delete(note.version_id);
+    const view = await this.renderCardView(card, note, settings, Date.now(), undefined);
+    this.setCurrentView(view, preserved);
   }
 
   /** Re-render the current card after D06 edit/close without resetting the session. */
@@ -284,12 +371,15 @@ class StudyState {
       return;
     }
     try {
-      await this.loadCard(current.card.id, toStudySettings(settingsRow), {
+      await this.loadCardFromDb(current.card.id, toStudySettings(settingsRow), {
         revealed: this.revealed,
         revealedAt: this.revealedAt,
         typed: this.typed,
         diff: this.diff
       });
+      // The edit may change note fields, tags, cards or queue membership, so
+      // rebuild the session snapshot while keeping the rendered current card.
+      await this.refreshSnapshot();
     } catch (error) {
       this.error = error instanceof Error ? error.message : '학습 데이터를 불러오지 못했습니다.';
     }
@@ -319,22 +409,57 @@ class StudyState {
     this.busy = true;
     try {
       const duration = Math.round(performance.now() - this.revealedAt);
-      const result = await reviewCardLocally(getRuntime().store, {
-        cardId: current.card.id,
-        rating: rating as Grade,
-        durationMs: duration
-      });
+      let result: LocalReviewResult;
+      this.ownWrite = true;
+      try {
+        result = await reviewCardLocally(getRuntime().store, {
+          cardId: current.card.id,
+          rating: rating as Grade,
+          durationMs: duration
+        });
+      } finally {
+        this.ownWrite = false;
+      }
       this.reviewStack.push(current.card.id);
       if (result.leech) {
         app.toast('보류되었습니다 · 편집', '편집', () => {
           this.requestEdit();
         });
       }
-      await this.reload();
+      const snapshot = this.snapshot;
+      const now = Date.now();
+      if (
+        !snapshot ||
+        dayStart(now, snapshot.settings.timezone, snapshot.settings.dayStartHour) !== snapshot.start
+      ) {
+        await this.reload();
+        return;
+      }
+      applyReviewToSnapshot(snapshot, {
+        card: result.card,
+        buriedCards: result.buriedCards,
+        log: result.log
+      });
+      const queue = buildStudySessionQueue(snapshot, { now, seed: 1 });
+      this.applyQueueState(queue);
+      this.today = summarizeSnapshotToday(snapshot);
+      const nextId = queue.cardIds[0] ?? null;
+      if (!nextId) {
+        this.current = null;
+        this.finished = true;
+        this.revealed = false;
+        const future = summarizeSnapshotFutureDue(snapshot, now);
+        this.futureDueAt = future.futureDueAt;
+        this.futureCount = future.futureCount;
+        return;
+      }
+      this.finished = false;
+      await this.showCardFromSnapshot(nextId, snapshot, snapshot.settings);
     } catch (error) {
       app.toast(error instanceof Error ? error.message : '평가를 저장하지 못했습니다.');
     } finally {
       this.busy = false;
+      this.afterBusy();
     }
   }
 
@@ -351,7 +476,12 @@ class StudyState {
     const cardId = this.reviewStack[this.reviewStack.length - 1];
     this.busy = true;
     try {
-      await undoLastReviewLocally(getRuntime().store, { cardId });
+      this.ownWrite = true;
+      try {
+        await undoLastReviewLocally(getRuntime().store, { cardId });
+      } finally {
+        this.ownWrite = false;
+      }
       this.reviewStack.pop();
       this.undoCount += 1;
       await this.reload(cardId);
@@ -360,6 +490,7 @@ class StudyState {
       app.toast('되돌릴 복습이 없습니다.');
     } finally {
       this.busy = false;
+      this.afterBusy();
     }
   }
 
@@ -368,10 +499,16 @@ class StudyState {
     if (!current || this.busy) return;
     this.busy = true;
     try {
-      await buryCardsLocally(getRuntime().store, { cardIds: [current.card.id] });
+      this.ownWrite = true;
+      try {
+        await buryCardsLocally(getRuntime().store, { cardIds: [current.card.id] });
+      } finally {
+        this.ownWrite = false;
+      }
       await this.reload();
     } finally {
       this.busy = false;
+      this.afterBusy();
     }
   }
 
@@ -381,12 +518,18 @@ class StudyState {
     this.busy = true;
     try {
       const cards = await getRuntime().db.card.where('note_id').equals(current.note.id).toArray();
-      await buryCardsLocally(getRuntime().store, {
-        cardIds: cards.filter((card) => card.deleted_at === null).map((card) => card.id)
-      });
+      this.ownWrite = true;
+      try {
+        await buryCardsLocally(getRuntime().store, {
+          cardIds: cards.filter((card) => card.deleted_at === null).map((card) => card.id)
+        });
+      } finally {
+        this.ownWrite = false;
+      }
       await this.reload();
     } finally {
       this.busy = false;
+      this.afterBusy();
     }
   }
 
@@ -395,78 +538,105 @@ class StudyState {
     if (!current || this.busy) return;
     this.busy = true;
     try {
-      await setCardSuspendedLocally(getRuntime().store, {
-        cardId: current.card.id,
-        suspended: true
-      });
+      this.ownWrite = true;
+      try {
+        await setCardSuspendedLocally(getRuntime().store, {
+          cardId: current.card.id,
+          suspended: true
+        });
+      } finally {
+        this.ownWrite = false;
+      }
       await this.reload();
       app.toast('카드를 보류했습니다.');
     } finally {
       this.busy = false;
+      this.afterBusy();
     }
   }
 
-  private async refreshRemaining(): Promise<void> {
+  private requestExternalRefresh(): void {
+    if (this.busy || this.loading || this.loadingSession || this.refreshing) {
+      this.externalPending = true;
+      return;
+    }
+    void this.refreshFromDb();
+  }
+
+  private async refreshFromDb(): Promise<void> {
     if (!this.target) return;
-    const { db } = getRuntime();
-    const now = Date.now();
-    const queue = await buildQueueForTarget(db, {
-      target:
-        this.target.type === 'deck'
-          ? { deckId: this.target.deckId }
-          : { groupName: this.target.name },
-      now,
-      seed: 1
-    });
-    this.remaining = {
-      new: queue.counts.new,
-      learning: queue.counts.learningToday + queue.counts.dayLearning,
-      review: queue.counts.reviews
-    };
-    if (this.finished && queue.cardIds.length > 0) {
-      await this.reload();
+    if (this.busy || this.loading || this.loadingSession || this.refreshing) {
+      this.externalPending = true;
+      return;
+    }
+    const target = this.target;
+    this.refreshing = true;
+    try {
+      const now = Date.now();
+      const snapshot = await loadStudySessionSnapshot(getRuntime().db, {
+        target: queueTarget(target),
+        now
+      });
+      if (this.target !== target) return;
+      this.snapshot = snapshot;
+      this.tagCache.clear();
+      this.versionCache.clear();
+      this.newPerDay = snapshot.settings.newPerDay;
+      this.reviewsPerDay = snapshot.settings.reviewsPerDay;
+      this.applySnapshotHeader(snapshot);
+      const queue = buildStudySessionQueue(snapshot, { now, seed: 1 });
+      this.applyQueueState(queue);
+      if (this.finished) {
+        this.today = summarizeSnapshotToday(snapshot);
+        const future = summarizeSnapshotFutureDue(snapshot, now);
+        this.futureDueAt = future.futureDueAt;
+        this.futureCount = future.futureCount;
+        if (queue.cardIds.length > 0) await this.reload();
+      }
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : '학습 데이터를 불러오지 못했습니다.';
+    } finally {
+      this.refreshing = false;
+      this.afterBusy();
     }
   }
 
-  private async findNextDue(timezone: string, dayStartHour: number): Promise<number | null> {
-    if (!this.target) return null;
-    const { db } = getRuntime();
+  /** Rebuild the snapshot and remaining counts without touching the current card view. */
+  private async refreshSnapshot(): Promise<void> {
+    if (!this.target || this.busy) return;
+    const target = this.target;
     const now = Date.now();
-    const start = dayStart(now, timezone, dayStartHour);
-    const [decks, notes, cards] = await Promise.all([
-      db.deck.toArray(),
-      db.note.toArray(),
-      db.card.toArray()
-    ]);
-    const activeDecks = new Set(
-      decks
-        .filter((deck) => {
-          if (deck.deleted_at !== null) return false;
-          return this.target!.type === 'deck'
-            ? deck.id === this.target!.deckId
-            : deck.group_name === this.target!.name;
-        })
-        .map((deck) => deck.id)
-    );
-    const activeNotes = new Set(
-      notes
-        .filter((note) => note.deleted_at === null && note.status === 'active')
-        .map((note) => note.id)
-    );
-    let earliest: number | null = null;
-    let upcoming = 0;
-    for (const card of cards) {
-      if (card.deleted_at !== null || card.suspended === 1) continue;
-      if (!activeDecks.has(card.deck_id) || !activeNotes.has(card.note_id)) continue;
-      if (card.due_at <= now) continue;
-      if (card.due_at < start + 86_400_000) {
-        upcoming += 1;
-        if (earliest === null || card.due_at < earliest) earliest = card.due_at;
-      }
-    }
-    this.futureCount = upcoming;
-    return earliest;
+    const snapshot = await loadStudySessionSnapshot(getRuntime().db, {
+      target: queueTarget(target),
+      now
+    });
+    if (this.target !== target) return;
+    this.snapshot = snapshot;
+    this.tagCache.clear();
+    this.versionCache.clear();
+    this.applySnapshotHeader(snapshot);
+    const queue = buildStudySessionQueue(snapshot, { now, seed: 1 });
+    this.applyQueueState(queue);
   }
+
+  private afterBusy(): void {
+    if (
+      this.externalPending &&
+      !this.busy &&
+      !this.loading &&
+      !this.loadingSession &&
+      !this.refreshing
+    ) {
+      this.externalPending = false;
+      void this.refreshFromDb();
+    }
+  }
+}
+
+type TodaySummaryValue = ReturnType<typeof summarizeSnapshotToday>;
+
+function queueTarget(target: StudyTarget): QueueTarget {
+  return target.type === 'deck' ? { deckId: target.deckId } : { groupName: target.name };
 }
 
 export const studyState = new StudyState();

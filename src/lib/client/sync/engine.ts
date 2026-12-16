@@ -14,6 +14,7 @@ import { discardPendingForNewDevice, restoreLocalCopy, snapshotLocalCopy } from 
 import type { SyncCounts } from '../../shared/schema/sync.js';
 import { CLOCK_SKEW_MS } from '../../shared/limits.js';
 import { SYNC_PROTOCOL } from './protocol.js';
+import { dayKey } from '../../core/time/day.js';
 import { getSyncState } from './state.js';
 import { countActiveRows, collectTodayQueueMediaShas } from '../repo/index.js';
 import { prefetchMedia } from '../media/cache.js';
@@ -76,6 +77,26 @@ export interface SyncEngineOptions {
   yieldToMain?: () => Promise<void>;
   /** Test seam for applying a fetched reset page; defaults to applyPullPage. */
   applyPage?: (db: DimsDB, page: PullPage) => Promise<{ applied: number; tables: string[] }>;
+}
+
+const PREFETCH_SIGNATURE_KEY = 'dims.prefetch-signature';
+
+function readPrefetchSignature(): string {
+  try {
+    if (typeof localStorage === 'undefined') return '';
+    return localStorage.getItem(PREFETCH_SIGNATURE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writePrefetchSignature(signature: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(PREFETCH_SIGNATURE_KEY, signature);
+  } catch {
+    // Storage can be unavailable; the next sync simply prefetches again.
+  }
 }
 
 function defaultSchedulePrefetch(task: () => Promise<void>): () => void {
@@ -572,6 +593,23 @@ export class SyncEngine {
     this.prefetchAbort = abort;
     try {
       const now = this.now();
+      const [state, settingsRow] = await Promise.all([
+        getSyncState(this.db),
+        this.db.settings.get('singleton')
+      ]);
+      if (abort.signal.aborted || generation !== this.prefetchGeneration) return;
+      const day = settingsRow ? dayKey(now, settingsRow.timezone, settingsRow.day_start_hour) : '';
+      const bucket = Math.floor(now / (10 * 60_000));
+      const signature = [
+        state.device_id,
+        day,
+        bucket,
+        state.last_server_seq,
+        state.next_device_seq,
+        state.ack_seq
+      ].join('|');
+      if (readPrefetchSignature() === signature) return;
+
       const shas = this.collectQueueMediaShas
         ? await this.collectQueueMediaShas(now)
         : await collectTodayQueueMediaShas(this.db, now, 1, {
@@ -587,13 +625,11 @@ export class SyncEngine {
         undefined,
         { signal: abort.signal, yieldTo: this.yieldToMain }
       );
-      if (
-        prefetched.fetched > 0 &&
-        !abort.signal.aborted &&
-        generation === this.prefetchGeneration
-      ) {
-        this.bus?.emit(['media_cache'], 'sync');
-      }
+      if (abort.signal.aborted || generation !== this.prefetchGeneration) return;
+      if (prefetched.fetched > 0) this.bus?.emit(['media_cache'], 'sync');
+      // Failed files are retried on the next successful sync (F 2절), so the
+      // signature only remembers a clean attempt.
+      if (prefetched.failed === 0) writePrefetchSignature(signature);
     } catch {
       // Prefetch is best effort; learning can proceed without media.
     } finally {
