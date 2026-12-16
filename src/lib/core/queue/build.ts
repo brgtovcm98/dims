@@ -1,7 +1,7 @@
 /** Today's study queue (C 4절). */
 import { State } from 'ts-fsrs';
 import { dayEnd, dayStart, nextDayStart } from '../time/day.js';
-import type { StudyCard, StudyDeck, StudyNote, StudySettings } from '../study/types.js';
+import type { QueueCardInput, QueueNoteInput, StudyDeck, StudySettings } from '../study/types.js';
 import { cardStepMinutes, computeDailyLimits } from './counts.js';
 import { mixNew, sortReviewsByDue } from './mix.js';
 
@@ -14,8 +14,8 @@ export interface QueueLog {
 }
 
 export interface QueueInput {
-  cards: StudyCard[];
-  notes: StudyNote[];
+  cards: QueueCardInput[];
+  notes: QueueNoteInput[];
   decks: StudyDeck[];
   settings: StudySettings;
   logsToday: QueueLog[];
@@ -47,8 +47,8 @@ export interface QueueResult {
 const EARLY_LEARNING_WINDOW_MS = 20 * 60 * 1000;
 
 export interface QueueBatchTarget {
-  cards: StudyCard[];
-  notes: StudyNote[];
+  cards: QueueCardInput[];
+  notes: QueueNoteInput[];
   decks: StudyDeck[];
   target: QueueTarget;
 }
@@ -124,11 +124,11 @@ function buildQueueWith(
     return notes.has(card.noteId);
   });
 
-  const todayLearning: StudyCard[] = [];
-  const dayLearning: StudyCard[] = [];
-  const reviews: StudyCard[] = [];
-  const newCards: StudyCard[] = [];
-  const earlyLearning: StudyCard[] = [];
+  const todayLearning: QueueCardInput[] = [];
+  const dayLearning: QueueCardInput[] = [];
+  const reviews: QueueCardInput[] = [];
+  const newCards: QueueCardInput[] = [];
+  const earlyLearning: QueueCardInput[] = [];
 
   for (const card of eligible) {
     if (card.state === State.New) {
@@ -178,7 +178,7 @@ function buildQueueWith(
   );
   const newShown = newCards.slice(0, newCapacity);
 
-  let ordered: StudyCard[] = [...todayLearning, ...mixNew(reviewShown, newShown)];
+  let ordered: QueueCardInput[] = [...todayLearning, ...mixNew(reviewShown, newShown)];
 
   // Nothing else is available: show today-learning cards up to 20 minutes early.
   if (ordered.length === 0 && earlyLearning.length > 0) {

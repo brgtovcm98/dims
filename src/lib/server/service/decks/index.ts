@@ -14,7 +14,7 @@ import { nextServerSeq } from '../../db/seq.js';
 import type { ServiceContext } from '../context.js';
 import { DomainError } from '../errors.js';
 import { record as recordAudit } from '../audit/index.js';
-import { getQueue } from '../study/queue.js';
+import { getQueues } from '../study/queue.js';
 
 export interface CreateDeckInput {
   id?: string;
@@ -170,14 +170,9 @@ export interface DecksListResult {
   next_cursor: string | null;
 }
 
-function queueCounts(
-  ctx: ServiceContext,
-  target: { deckId: string } | { groupName: string }
-): DeckCounts {
-  const queue = getQueue(
-    { db: ctx.db, now: ctx.now, deviceId: ctx.deviceId ?? '', deviceSeq: 0 },
-    target
-  );
+function toDeckCounts(queue: {
+  counts: { new: number; learningToday: number; dayLearning: number; reviews: number };
+}): DeckCounts {
   return {
     new: queue.counts.new,
     learning: queue.counts.learningToday + queue.counts.dayLearning,
@@ -201,14 +196,6 @@ export function listWithCounts(
   const hasMore = rows.length > query.limit;
   const page = hasMore ? rows.slice(0, query.limit) : rows;
 
-  const decks = page.map((row) => ({
-    id: row.id,
-    groupName: row.groupName,
-    name: row.name,
-    description: row.description,
-    counts: queueCounts(ctx, { deckId: row.id })
-  }));
-
   const groupRows = ctx.db
     .select({ groupName: deck.groupName })
     .from(deck)
@@ -221,9 +208,20 @@ export function listWithCounts(
         .filter((name): name is string => typeof name === 'string' && name.length > 0)
     )
   ].sort();
-  const groups = groupNames.map((name) => ({
+  const queues = getQueues(
+    { db: ctx.db, now: ctx.now, deviceId: ctx.deviceId ?? '', deviceSeq: 0 },
+    [...page.map((row) => ({ deckId: row.id })), ...groupNames.map((name) => ({ groupName: name }))]
+  );
+  const decks = page.map((row, index) => ({
+    id: row.id,
+    groupName: row.groupName,
+    name: row.name,
+    description: row.description,
+    counts: toDeckCounts(queues[index]!)
+  }));
+  const groups = groupNames.map((name, index) => ({
     name,
-    counts: queueCounts(ctx, { groupName: name })
+    counts: toDeckCounts(queues[page.length + index]!)
   }));
 
   return {

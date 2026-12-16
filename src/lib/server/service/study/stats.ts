@@ -6,13 +6,13 @@
  * reviews in the last 30 days with `rating != 1`. Deck/group counts use the
  * same `core/queue` as the study screen.
  */
-import { and, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { dayStart, nextDayStart } from '../../../core/time/day.js';
-import { card, deck, note, reviewLog, reviewUndo, settings } from '../../db/schema.js';
+import { card, deck, note, settings } from '../../db/schema.js';
 import { nextServerSeq } from '../../db/seq.js';
 import { record as recordAudit } from '../audit/index.js';
 import type { ServiceContext } from '../context.js';
-import { getQueue } from './queue.js';
+import { getQueues } from './queue.js';
 
 export interface StatCounts {
   new: number;
@@ -28,19 +28,31 @@ export interface StudyStats {
   leeches: Array<{ note_id: string; deck_id: string; notetype: string; sort_text: string }>;
 }
 
-function countsFor(
-  ctx: ServiceContext,
-  target: { deckId: string } | { groupName: string }
-): StatCounts {
-  const queue = getQueue(
-    { db: ctx.db, now: ctx.now, deviceId: ctx.deviceId ?? '', deviceSeq: 0 },
-    target
-  );
+function toStatCounts(queue: {
+  counts: { new: number; learningToday: number; dayLearning: number; reviews: number };
+}): StatCounts {
   return {
     new: queue.counts.new,
     learning: queue.counts.learningToday + queue.counts.dayLearning,
     review: queue.counts.reviews
   };
+}
+
+interface RawConnection {
+  prepare(sql: string): { get(...params: unknown[]): unknown };
+}
+
+interface LogSummaryRow {
+  reviewed: number;
+  study_ms: number;
+  retention_total: number;
+  retention_good: number;
+}
+
+function rawClientOf(db: ServiceContext['db']): RawConnection {
+  const client = (db as unknown as { $client?: RawConnection }).$client;
+  if (!client) throw new Error('database client is not available');
+  return client;
 }
 
 export function getStats(ctx: ServiceContext): StudyStats {
@@ -51,31 +63,32 @@ export function getStats(ctx: ServiceContext): StudyStats {
   const todayEnd = nextDayStart(ctx.now, settingsRow.timezone, settingsRow.dayStartHour);
   const retentionStart = todayStart - 30 * 86_400_000;
 
-  const logs = ctx.db
-    .select()
-    .from(reviewLog)
-    .where(and(gte(reviewLog.reviewTime, retentionStart), lt(reviewLog.reviewTime, todayEnd)))
-    .all();
-  const undone = new Set(
-    ctx.db
-      .select({ id: reviewLog.id })
-      .from(reviewUndo)
-      .innerJoin(reviewLog, eq(reviewUndo.reviewId, reviewLog.id))
-      .where(and(gte(reviewLog.reviewTime, retentionStart), lt(reviewLog.reviewTime, todayEnd)))
-      .all()
-      .map((row) => row.id)
-  );
-
-  const validLogs = logs.filter((log) => !undone.has(log.id));
-  const todayLogs = validLogs.filter(
-    (log) => log.reviewTime >= todayStart && log.reviewTime < todayEnd
-  );
-  const todayReviews = todayLogs.filter((log) => log.kind === 'review');
-  const retentionLogs = validLogs.filter((log) => log.kind === 'review' && log.stateBefore === 2);
+  // Aggregate in SQL so 30 days of review logs are not parsed/loaded into JS.
+  // Undone reviews are excluded by the same join rule as C 8절.
+  const summary = rawClientOf(ctx.db)
+    .prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN r.review_time >= ? AND r.kind = 'review' THEN 1 ELSE 0 END), 0)
+           AS reviewed,
+         COALESCE(SUM(CASE WHEN r.review_time >= ? THEN r.duration_ms ELSE 0 END), 0)
+           AS study_ms,
+         COALESCE(
+           SUM(CASE WHEN r.kind = 'review' AND r.state_before = 2 THEN 1 ELSE 0 END), 0
+         ) AS retention_total,
+         COALESCE(
+           SUM(
+             CASE WHEN r.kind = 'review' AND r.state_before = 2 AND r.rating != 1
+               THEN 1 ELSE 0 END
+           ),
+           0
+         ) AS retention_good
+       FROM review_log r
+       WHERE r.review_time >= ? AND r.review_time < ?
+         AND NOT EXISTS (SELECT 1 FROM review_undo u WHERE u.review_id = r.id)`
+    )
+    .get(todayStart, todayStart, retentionStart, todayEnd) as LogSummaryRow;
   const retention =
-    retentionLogs.length === 0
-      ? null
-      : retentionLogs.filter((log) => log.rating !== 1).length / retentionLogs.length;
+    summary.retention_total === 0 ? null : summary.retention_good / summary.retention_total;
 
   const activeDecks = ctx.db
     .select()
@@ -83,13 +96,6 @@ export function getStats(ctx: ServiceContext): StudyStats {
     .where(isNull(deck.deletedAt))
     .orderBy(deck.id)
     .all();
-  const decks = activeDecks.map((row) => ({
-    id: row.id,
-    group_name: row.groupName,
-    name: row.name,
-    counts: countsFor(ctx, { deckId: row.id })
-  }));
-
   const groupNames = [
     ...new Set(
       activeDecks
@@ -97,9 +103,22 @@ export function getStats(ctx: ServiceContext): StudyStats {
         .filter((name): name is string => typeof name === 'string' && name.length > 0)
     )
   ].sort();
-  const groups = groupNames.map((name) => ({
+  const queues = getQueues(
+    { db: ctx.db, now: ctx.now, deviceId: ctx.deviceId ?? '', deviceSeq: 0 },
+    [
+      ...activeDecks.map((row) => ({ deckId: row.id })),
+      ...groupNames.map((name) => ({ groupName: name }))
+    ]
+  );
+  const decks = activeDecks.map((row, index) => ({
+    id: row.id,
+    group_name: row.groupName,
+    name: row.name,
+    counts: toStatCounts(queues[index]!)
+  }));
+  const groups = groupNames.map((name, index) => ({
     name,
-    counts: countsFor(ctx, { groupName: name })
+    counts: toStatCounts(queues[activeDecks.length + index]!)
   }));
 
   const leeches = ctx.db
@@ -127,8 +146,8 @@ export function getStats(ctx: ServiceContext): StudyStats {
 
   return {
     today: {
-      reviewed: todayReviews.length,
-      study_ms: todayLogs.reduce((total, log) => total + log.durationMs, 0)
+      reviewed: summary.reviewed,
+      study_ms: summary.study_ms
     },
     retention_30d: retention,
     decks,

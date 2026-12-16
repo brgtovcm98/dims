@@ -56,6 +56,23 @@ export interface StudyNote {
   deletedAt: number | null;
 }
 
+/** Fields `core/queue` reads from a card/note (server batch passes only these). */
+export type QueueCardInput = Pick<
+  StudyCard,
+  | 'id'
+  | 'noteId'
+  | 'deckId'
+  | 'cardOrd'
+  | 'state'
+  | 'dueAt'
+  | 'step'
+  | 'suspended'
+  | 'buriedUntil'
+  | 'deletedAt'
+>;
+
+export type QueueNoteInput = Pick<StudyNote, 'id' | 'deckId' | 'status' | 'deletedAt'>;
+
 export interface StudyDeck {
   id: string;
   groupName: string | null;

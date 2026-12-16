@@ -142,7 +142,7 @@ CSP는 SvelteKit `csp` 설정(`mode: 'hash'`)으로 페이지 응답에 넣고(G
 - 신규 섞기: 복습 사이에 고르게 넣는다. 복습 `R`장, 신규 `N`장이면 `i`번째 신규를 `round((i + 1) * (R + N) / (N + 1))` 근처에 넣는다.
 - 당일 학습 카드는 남은 카드가 없을 때 최대 20분 앞당겨 보여 준다.
 - 성능 목표(A 4절: 카드 5만 장, 200ms)를 위해 입력은 이미 인덱스로 거른 카드만 받는다. 서버는 `(deck_id, suspended, state, due_at)` 인덱스로, 브라우저는 Dexie 복합 인덱스로 거른다(J 3절). 예외: 홈이 활성 덱 8개 이상을 한 번에 요약할 때는 카드·노트 표를 1회 스캔해 덱별로 나눈다(덱마다 인덱스를 조회하는 것보다 빠름). 어느 경로든 `core/queue`에는 카드를 ID 오름차순으로 넘겨, 같은 seed에서 같은 큐 순서가 나오게 한다.
-- 서버는 학습 큐를 만들지 않는다. 서버가 큐를 쓰는 곳은 MCP `get_stats`와 `list_decks`의 남은 수 계산뿐이다.
+- 서버는 학습 큐를 만들지 않는다. 서버가 큐를 쓰는 곳은 MCP `get_stats`와 `list_decks`의 남은 수 계산뿐이다. 여러 덱·그룹 대상은 설정·오늘 로그·후보 카드를 한 번의 조회로 모아 `core/queue.buildQueues`로 배치 계산한다(대상마다 카드·로그를 다시 조회하지 않는다). 배치 결과의 각 대상은 같은 상태에서 `getQueue`를 하나씩 호출한 결과와 같아야 한다.
 
 ### 카드 생성 (`core/cardgen`)
 - `computeCards(note, version) → Promise<Array<{ id, template_id, card_ord }>>`: B 4절 규칙. 카드 ID가 UUIDv5(`crypto.subtle`)라 비동기다. 기본 유형은 필드 값, 사용자 정의는 D 1절 "양쪽 모두 비어 있지 않은 블록" 판정(HTML 방식은 참조 필드 판정, `{{@앞면}}`은 앞면 판정 상속).
@@ -271,8 +271,8 @@ kind별 처리기:
 - `search.searchNotes(ctx, query)`: E 2절 검색 규칙. `note_fts`의 `LIKE`와 구조화 필터(`deck_id`, `group_name`, `tag`, `notetype`, `status`, `state`, `suspended`, `leech`)를 조합하고 노트 ID 오름차순 `cursor` 페이지를 돌려준다. `leech: false`는 거머리 조건의 부정을 적용한다. `note_fts`는 노트 쓰기 트랜잭션에서 함께 갱신한다.
 - `notetypes.list(ctx)`·`notetypes.get(ctx, id, versionId?)`: MCP 조회용. 보관되지 않은 유형 목록과 선택 버전 정의(HTML 코드·CSS 포함)를 돌려준다.
 - `decks.create(ctx, input)`: 이름 충돌은 MCP에서는 오류로 돌려준다(동기화가 아니므로 ` (2)`를 붙이지 않는다). `ctx.actor = 'mcp'`이면 같은 트랜잭션에서 `audit_log(mcp_create_deck)`.
-- `decks.listWithCounts(ctx, { limit?, cursor? })`: MCP `list_decks`. 각 덱·그룹의 오늘 카드 수를 `core/queue`로 계산한다.
-- `study.stats(ctx)`: MCP `get_stats`(오늘 요약·최근 30일 기억률·덱/그룹별 수·거머리 목록). `study.setCardsSuspended(ctx, { cardIds, suspended })`: MCP `suspend_cards`. 중복 id는 한 번만 처리하고, 상태가 달라지는 카드만 갱신하며 `ctx.actor = 'mcp'`이면 `audit_log(mcp_suspend_cards)`.
+- `decks.listWithCounts(ctx, { limit?, cursor? })`: MCP `list_decks`. 현재 페이지의 덱과 모든 그룹의 오늘 카드 수를 대상 목록으로 한 번에 `getQueues`(`core/queue.buildQueues`)로 계산한다.
+- `study.stats(ctx)`: MCP `get_stats`(오늘 요약·최근 30일 기억률·덱/그룹별 수·거머리 목록). 덱·그룹별 수는 모든 활성 덱과 그룹을 대상 목록으로 한 번에 `getQueues`로 계산한다. `study.setCardsSuspended(ctx, { cardIds, suspended })`: MCP `suspend_cards`. 중복 id는 한 번만 처리하고, 상태가 달라지는 카드만 갱신하며 `ctx.actor = 'mcp'`이면 `audit_log(mcp_suspend_cards)`.
 
 ### review — AI 검토
 - `review.approveDraft(ctx, id)`: `draft`만 `active`로 바꾸고 `updated_at`·`server_seq`를 올린다.
@@ -283,6 +283,7 @@ kind별 처리기:
 
 ### study
 - `study.buildQueue(ctx, target)`: 오늘 큐. 대상(덱 또는 그룹)의 활성 카드를 모아 `core/queue`로 순서·한도를 정한다(C 4절). 한도 차감은 대상과 무관하게 오늘의 유효한 복습 로그(`review_undo`에 없는 것)를 센다.
+- `study.buildQueues(ctx, targets)`: 여러 덱·그룹 대상의 오늘 큐. 설정·오늘 로그·대상 덱·후보 카드·노트를 한 번씩만 읽어 덱별로 나눈 뒤 `core/queue.buildQueues`로 계산한다. 각 결과는 같은 입력에서 `buildQueue`로 그 대상만 계산한 결과와 같다.
 - `study.replayCardInTransaction(tx, cardId, now, options)`: 해당 카드의 로그·되돌리기를 읽어 `core/scheduler.replay` 결과로 스케줄 열을 덮는다(`persist`면 카드 행에 반영). 동기화 푸시 처리기(`sync/review-ops.ts`)가 지연·재생 경로에서 쓴다.
 - 서버의 복습·초기화·되돌리기 쓰기는 동기화 수신 `sync/review-ops.ts`의 `handleReview`·`handleReset`·`handleUndo`가 맡는다(C 8·9절, F 5절). 클라이언트가 `core` 계획으로 아웃박스 op를 만들고, 서버는 그 op를 검증·재생해 카드 상태를 갱신한다. 별도의 서버 학습 쓰기 서비스(`recordReview`·`undoLastReview`·`resetCard`·`setCardSuspended`·`buryStudyCards`)는 두지 않는다.
 - `study.stats(ctx)`: MCP `get_stats`와 같은 계산. 오늘 요약과 지난 30일 기억률은 `[오늘 시작, 다음 날 시작)` 안의 로그만 포함한다(C 10절). 실제 기억률은 그 범위의 `review_log`에서 `state_before = Review`인 평가 중 `rating ≠ 1` 비율(C 10절). `study.setCardsSuspended(ctx, { cardIds, suspended })`도 중복 id를 한 번만 처리한다.
@@ -332,11 +333,11 @@ kind별 처리기:
 | 작업 | 시각 | 내용 |
 |---|---|---|
 | 백업 | 매일 `day_start_hour` + 30분, `settings.timezone` 기준(기본 04:30, G 3절) | `db.backup('/data/backups/srs-YYYYMMDD.db')` → 성공하면 보관 정책(일간 14·월간 12)대로 오래된 파일 삭제 → 용량 계산 → 정리 작업 실행 |
-| 톰스톤 정리 | 백업 성공 직후만 | 30일 지난 소프트 삭제 행을 표별로 영구 삭제하고, 지운 행의 최대 `server_seq`로 `purged_through_seq` 갱신(한 트랜잭션). 삭제된 노트의 `note_fts` 행도 함께 지움. 30일 지난 임포트 원본 파일 삭제. 미디어 파일은 지우지 않음 |
+| 톰스톤 정리 | 백업 성공 직후만 | 30일 지난 소프트 삭제 행을 표별로 영구 삭제하고, 지운 행의 최대 `server_seq`로 `purged_through_seq` 갱신(한 트랜잭션). 실제 삭제한 노트의 `note_fts` 행은 id 집합으로 한 번에 지움. 30일 지난 임포트 원본 파일 삭제. 미디어 파일은 지우지 않음 |
 | 세션 정리 | 하루 1회 | 만료된 `session` 행 삭제(동기화 대상이 아니므로 톰스톤 불필요) |
 
 - `jobs/backup.ts`의 `runBackupJob({ db, dataDir, now })`: `settings.timezone`·`day_start_hour`로 `dayKey(now, timezone, dayStartHour)`를 구해 대상 `backups/srs-YYYYMMDD.db`를 정한다. 이미 있으면 `skipped`로 끝내고 백업·보관 정리·톰스톤 정리를 다시 하지 않는다. 없으면 `backups/` 임시 파일에 `db.backup(temp)`(better-sqlite3) 후 rename하고, G 3절 보관 규칙(최신 일간 14 + 최근 12개 완료 월의 마지막 일간)으로 오래된 `srs-YYYYMMDD.db`만 지운 뒤 용량을 캐시에 넣고 백업 성공을 기록한 다음 `runPurgeJob`을 호출한다. 백업 성공 뒤 `runPurgeJob`만 실패하면 백업 성공·`last_backup_error_at = null`을 유지하고 정리 실패 상태만 남기며, `PurgeJobError`로 구분해 스케줄러가 `purge_failed`로 로그하게 한다. `pre-migrate-*.db`는 절대 지우지 않는다. 날짜·시각 계산은 `core/time`의 `dayKey`·`nextLocalTime`에 `now`를 넘겨 쓰며 작업 함수는 시계를 직접 읽지 않는다.
-- `jobs/purge.ts`의 `runPurgeJob({ db, dataDir, now })`: `cutoff = now - 30 * 24 * 60 * 60 * 1000`. 한 트랜잭션에서 `deleted_at IS NOT NULL AND deleted_at <= cutoff`인 `note_tag` → `card` → 삭제 가능한 `note` → 삭제 가능한 `deck` 순으로 영구 삭제한다(외래 키 위반 방지). `note`는 `card`·`note_tag` 중 남은 자식 행이 없을 때만(`NOT EXISTS`, 자식 삭제 직후 판정), `deck`은 `note`·`card` 중 남은 자식 행이 없을 때만 같은 트랜잭션에서 판정해 삭제한다. 각 삭제는 `RETURNING`으로 실제로 삭제한 행을 받아 카운트와 `server_seq` 최댓값을 계산하고, 선택 조건과 삭제 조건이 어긋나지 않게 한다. 실제 삭제한 `note`의 id만 `note_fts`에서 지운다. `server_sync_state.purged_through_seq = max(기존 값, 실제 삭제한 행의 최대 server_seq)`를 갱신한다(실제 삭제한 행이 없으면 그대로). `review_log`·`review_undo`·`audit_log`·`media`·`session`·`api_token`·`device` 행은 지우지 않는다. 트랜잭션 밖에서 `import_job.created_at <= cutoff`인 작업의 `imports/<job id>.csv` 원본 파일만 지운다(`import_job` 행은 남김). 미디어 파일은 지우지 않는다.
+- `jobs/purge.ts`의 `runPurgeJob({ db, dataDir, now })`: `cutoff = now - 30 * 24 * 60 * 60 * 1000`. 한 트랜잭션에서 `deleted_at IS NOT NULL AND deleted_at <= cutoff`인 `note_tag` → `card` → 삭제 가능한 `note` → 삭제 가능한 `deck` 순으로 영구 삭제한다(외래 키 위반 방지). `note`는 `card`·`note_tag` 중 남은 자식 행이 없을 때만(`NOT EXISTS`, 자식 삭제 직후 판정), `deck`은 `note`·`card` 중 남은 자식 행이 없을 때만 같은 트랜잭션에서 판정해 삭제한다. 각 삭제는 `RETURNING`으로 실제로 삭제한 행을 받아 카운트와 `server_seq` 최댓값을 계산하고, 선택 조건과 삭제 조건이 어긋나지 않게 한다. 실제 삭제한 `note`가 있으면 그 id 집합으로 `note_fts`에서 한 번만 지운다(노트 id마다 `DELETE`를 반복하지 않는다. `note_id`가 인덱스되지 않은 FTS5 표라 반복 삭제는 매번 전체를 훑는다). `server_sync_state.purged_through_seq = max(기존 값, 실제 삭제한 행의 최대 server_seq)`를 갱신한다(실제 삭제한 행이 없으면 그대로). `review_log`·`review_undo`·`audit_log`·`media`·`session`·`api_token`·`device` 행은 지우지 않는다. 트랜잭션 밖에서 `import_job.created_at <= cutoff`인 작업의 `imports/<job id>.csv` 원본 파일만 지운다(`import_job` 행은 남김). 미디어 파일은 지우지 않는다.
 - `jobs/ops-state.ts`: `dataDir`별로 마지막 백업 시도·성공·실패 시각, 마지막 정리 성공·실패 시각, 용량 캐시를 모듈 메모리에 둔다. 백업/정리 성공은 실패 시각을 `null`로 지우고 실패는 현재 시각을 기록한다. 테스트용 초기화 함수를 둔다.
 - `jobs/scheduler.ts`: `init`에서 `startJobSchedulerOnce(opened, DATA_DIR)`로 한 번만 등록한다. `createJobScheduler({ db, dataDir, clock?, setTimeout?, clearTimeout?, logError? })`가 타이머 본체이며 테스트는 가짜 타이머를 주입한다. 예약 시각은 현재 설정을 읽어 `nextLocalTime(now, timezone, dayStartHour, 30)`으로 계산한다. 시작 시 `readLastBackupAt`이 `null`이거나 `now - lastBackupAt > 24h`이면 지연 없이 비동기로 한 번 실행하고(그 밖에는 다음 예약까지 기다림), 실행 뒤 다시 다음 예약을 건다. 매 타이머 실행은 만료된 `session` 행(`expires_at <= now`)도 정리한다. `runBackupJob`이 백업 단계에서 던진 오류는 잡아 `logError`로 `{ t, level: "error", job: "backup", code: "backup_failed", stack }`만 로그(오류 메시지·카드 내용·토큰 없음)하고 1시간 뒤 재시도하며, 연속 3회 실패하면 실패 횟수를 초기화하고 다음 정규 시각으로 돌아간다. 백업은 성공하고 정리만 실패(`PurgeJobError`)하면 `{ t, level: "error", job: "purge", code: "purge_failed", stack }`로 로그하고 백업 실패로 세거나 재시도하지 않으며 다음 정규 예약을 건다. `stop()` 뒤에는 타이머와 재시도를 걸지 않는다. 앱을 종료하지 않는다. 실패하면 정리하지 않는다.
 - 앱 시작 시 `initializeDatabase`가 `DATA_DIR/app.lock`에 `{ "pid": <process.pid>, "started_at": <now>, "hostname": <os.hostname()> }`를 원자적으로 쓰고 `process` exit에서 지운다. 이 파일은 복원 스크립트가 앱 실행 중 여부를 확인하는 데만 쓴다(단일 프로세스 전제).
