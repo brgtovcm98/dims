@@ -21,7 +21,7 @@ src/
       session.ts     로그인 상태, device_id, 로그아웃
       bus.ts         BroadcastChannel('local-db') 송수신
     ui/
-      components/    CardView, RatingBar, NoteEditor, TagInput, DeckPicker, ConfirmDialog, Toast, StatusBar, …
+      components/    CardView, RatingBar, NoteEditor, TagInput, Select, DeckPicker, ConfirmDialog, Toast, StatusBar, …
       state/         *.svelte.ts (Svelte 5 룬 기반 상태)
       styles/        tokens.css, base.css, card-base.css
       device.ts      기기 종류 판정(탐색 메뉴 형태)
@@ -62,7 +62,7 @@ B 6절 클라이언트 표와 동기화 대상 표를 Dexie 스키마로 선언�
 | 표 | 기본 키 | 인덱스 | 쓰는 곳 |
 |---|---|---|---|
 | `settings` | `id` | | 스케줄러·하루 경계 |
-| `deck` | `id` | `group_name`, `server_seq`, `deleted_at` | 홈, `DeckPicker`, 활성 행 수 |
+| `deck` | `id` | `group_name`, `server_seq`, `deleted_at` | 홈, `DeckPicker`(`Select` 변형), 활성 행 수 |
 | `note_type` | `id` | | 유형 목록 |
 | `note_type_version` | `id` | `type_id` | 렌더링, 카드 생성 |
 | `note` | `id` | `deck_id`, `status`, `[notetype+checksum]`, `updated_at`, `deleted_at` | 목록, 중복 경고, 활성 행 수 |
@@ -339,7 +339,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 | `--dims-surface-warning`, `--dims-surface-success`, `--dims-surface-alert`, `--dims-on-primary`, `--dims-on-danger` | 상태 배경·주요 버튼·위험 버튼 글자(`--dims-on-danger`는 Figma `content-inverse` 값) |
 | `--dims-scrim`, `--dims-shadow-control`, `--dims-shadow-panel` | 모달 스크림·작은 컨트롤 그림자·오른쪽 패널 그림자(밝게·어둡게 값 모두 `tokens.css`) |
 | `--dims-space-1`~`--dims-space-5`(8px 기반 5단) | 간격 |
-| `--dims-radius`, `--dims-radius-sm`, `--dims-radius-lg`, `--dims-button-h`, `--dims-field-h`·`filter`·`compact`, `--dims-rating-w`·`h`, `--dims-sidebar-w`, `--dims-auth-card-w`, `--dims-brand-mark`, `--dims-brand-mark-sm`, `--dims-sync-icon`, `--dims-icon`, `--dims-focus-ring`·`offset`, `--dims-font`, `--dims-font-mono` | 모양·규격 |
+| `--dims-radius`, `--dims-radius-sm`, `--dims-radius-lg`, `--dims-button-h`, `--dims-field-h`·`filter`·`compact`, `--dims-rating-w`·`h`, `--dims-sidebar-w`, `--dims-auth-card-w`, `--dims-brand-mark`, `--dims-brand-mark-sm`, `--dims-sync-icon`, `--dims-icon`, `--dims-focus-ring`·`offset`, `--dims-select-compact-h`·`standard-h`, `--dims-select-compact-pad-x`·`standard-pad-x`, `--dims-select-radius`, `--dims-select-compact-font-size`·`standard-font-size`, `--dims-select-font-weight`, `--dims-select-line-height`, `--dims-select-chevron-size`, `--dims-font`, `--dims-font-mono` | 모양·규격 |
 
 - `styles/tokens.css`에 `:root`(밝게)와 `:root[data-theme="dark"]`(어둡게) 두 벌을 둔다. 값은 Figma에서 내보내 손으로 고치지 않는다. 옮기는 방법은 M3 시작 때 정해 G 1절에 적는다.
 - 컴포넌트 CSS는 색·간격 값을 직접 쓰지 않고 이 변수만 쓴다. 정의되지 않은 변수 이름이나 `var(--x, #hex)` 같은 하드코딩 폴백을 쓰지 않는다(폴백이 렌더되면 다크 테마와 Figma 값이 어긋난다). `tokens.css` 밖에서 `#hex`·`rgb()`·`rgba()`·`hsl()` 색 리터럴을 쓰지 않으며 `box-shadow`는 `--dims-shadow-*` 토큰(또는 `none`)만 쓴다. 사용자 HTML/CSS 템플릿의 Shadow DOM 내용과 인라인 SVG는 예외지만 가드 테스트에 명시한 파일만 허용한다.
@@ -348,6 +348,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 - 값은 Figma **변수**(화면 프레임이 바인딩한 값)를 기준으로 한다. 밝게: `--dims-canvas #f7f7f7`, `--dims-soft #f4f4f5`, `--dims-tint #f9f9fa`, `--dims-active #eaeaea`, `--dims-line #e4e4e7`, `--dims-body #3f3f46`, `--dims-border-danger #f2c6cc`. 어둡게: `--dims-tint #18181b`, `--dims-line #27272a`, `--dims-body #d4d4d8`, `--dims-border-danger #5c2a32`, `--dims-on-primary #111113`(나머지 어두운 값은 기존과 같다). Figma 색 견본 페이지와 변수가 다를 때는 변수를 따른다.
 - 간격(8px 기반 5단)·반지름 8·컨트롤 높이는 디자인 시스템 프레임의 규격과 같아 유지한다. Figma 변수의 반지름 4·12·16과 간격 6·10·12·20은 화면에서 쓰는 곳이 확정될 때 그 화면 작업에서 추가한다.
 - 노트 유형 정의에 없는 경고 테두리(`#f2d9b1`)는 어두운 값이 Figma에 없어 이번에 추가하지 않는다.
+- 공용 `Select` 컴포넌트(`components/Select.svelte`)는 네이티브 `<select>`의 `appearance:none`과 형제 `Icon name="chevron"`(16px, `aria-hidden`)을 한 컴포넌트로 묶어 모든 선택 요소를 통일한다. `size="compact"`는 높이 34px·좌우 여백 10px·글자 13px, `size="standard"`는 높이 44px(폰에서도 44px)·좌우 여백 12px·글자 14px이며 두 변형 모두 Medium(500)·줄높이 145~150%·반경 8px·chevron 16px을 쓴다. 글자색·테두리·배경은 `--dims-ink`·`--dims-border`·`--dims-paper`, chevron은 `--dims-ink-muted`, 비활성은 배경 `--dims-soft`·글자 `--dims-ink-muted`(투명도 낮추지 않음), 포커스 링은 기존 `:focus-visible`(`--dims-focus` 2px, offset 2px)이다. `disabled`·`value` 바인딩·`id`·`name`·`aria-label` 같은 접근성 속성·`oninput`/`onchange`를 통과하고 자식 `<option>`/`<optgroup>`을 받는다. Figma 유형 C의 `DeckPicker`는 공용 `Select`의 변형(그룹별 `optgroup`, 옵션 문구 `그룹 / 덱`)으로 둔다.
 
 ### 테마 전환
 - `settings.theme`이 `system`이면 `matchMedia('(prefers-color-scheme: dark)')`를 따르고 바뀌면 즉시 반영한다. `light`·`dark`면 고정한다(B `settings`, G 1절).
