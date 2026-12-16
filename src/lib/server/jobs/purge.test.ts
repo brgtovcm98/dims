@@ -421,6 +421,28 @@ describe('tombstone purge job (B 1·4절, G 3절, I 8절)', () => {
     expect(db.db.select().from(deck).where(eq(deck.id, 'deck-other')).get()).toBeDefined();
   });
 
+  it('skips missing import source files and still records purge success', () => {
+    const db = setup();
+    db.db
+      .insert(importJob)
+      .values({
+        id: 'job-missing-file',
+        createdAt: NOW - 31 * DAY,
+        filename: 'gone.csv',
+        options: {},
+        status: 'done',
+        summary: {},
+        errorRows: []
+      })
+      .run();
+
+    const result = runPurgeJob({ db, dataDir: db.dir, now: NOW });
+    expect(result.deleted_import_files).toBe(0);
+    expect(getOpsRuntimeSnapshot(db.dir).lastPurgeAt).toBe(NOW);
+    expect(getOpsRuntimeSnapshot(db.dir).lastPurgeErrorAt).toBeNull();
+    expect(db.db.select().from(importJob).all()).toHaveLength(1);
+  });
+
   it('keeps an old note while an active card references it, then purges both once the card is an old tombstone', () => {
     const db = setup();
     const dataDir = db.dir;

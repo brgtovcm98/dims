@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -12,7 +12,15 @@ import {
   SYNC_PROTOCOL
 } from '../../../shared/limits.js';
 import type { NoteTypeDefinition } from '../../../shared/types.js';
-import { card, device, importJob, note, noteTag, serverSyncState } from '../../db/schema.js';
+import {
+  card,
+  device,
+  importJob,
+  note,
+  noteTag,
+  noteType,
+  serverSyncState
+} from '../../db/schema.js';
 import { SERVER_SYNC_STATE_ID } from '../../db/seq.js';
 import { createTestDatabase, type TestDatabase } from '../../db/testing.js';
 import type { ServiceContext } from '../context.js';
@@ -717,6 +725,67 @@ describe('service/import validation, limits and encoding', () => {
       details: { current_version_id: 'custom-1@v2' }
     });
     expect(current.db.select().from(note).all()).toHaveLength(0);
+  });
+
+  it('rejects unknown or archived note types, missing versions, and deleted source files', async () => {
+    const uploaded = await upload(ctx, {
+      body: bytesOf('basic-bom.csv'),
+      filename: 'basic-bom.csv',
+      delimiter: 'auto',
+      has_header: true
+    });
+
+    await expectDomainError(
+      () =>
+        preview(
+          ctx,
+          uploaded.id,
+          basicOptions({ notetype_id: 'missing-type', version_id: 'missing-type@1' })
+        ),
+      {
+        code: 'invalid_input',
+        status: 422,
+        details: { reason: 'unknown_notetype', notetype_id: 'missing-type' }
+      }
+    );
+
+    await createCustomType();
+    const customOptions = (versionId: string) =>
+      basicOptions({
+        notetype_id: 'custom-1',
+        version_id: versionId,
+        mapping: [
+          { kind: 'field', field_id: 'word' },
+          { kind: 'field', field_id: 'meaning' }
+        ]
+      });
+    current.db.update(noteType).set({ archivedAt: NOW }).where(eq(noteType.id, 'custom-1')).run();
+    await expectDomainError(() => preview(ctx, uploaded.id, customOptions('custom-1@v1')), {
+      code: 'invalid_input',
+      status: 422,
+      details: { reason: 'archived_notetype', notetype_id: 'custom-1' }
+    });
+
+    current.db
+      .update(noteType)
+      .set({ archivedAt: null, currentVersionId: 'custom-1@ghost' })
+      .where(eq(noteType.id, 'custom-1'))
+      .run();
+    await expectDomainError(() => preview(ctx, uploaded.id, customOptions('custom-1@ghost')), {
+      code: 'invalid_input',
+      status: 422,
+      details: {
+        reason: 'unknown_version',
+        notetype_id: 'custom-1',
+        version_id: 'custom-1@ghost'
+      }
+    });
+
+    rmSync(join(ctx.dataDir, 'imports', `${uploaded.id}.csv`));
+    await expectDomainError(() => preview(ctx, uploaded.id, basicOptions()), {
+      code: 'not_found',
+      status: 404
+    });
   });
 
   it('rejects mapping errors with 422 invalid_input', async () => {

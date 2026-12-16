@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Rating, State } from 'ts-fsrs';
 import type { TestDatabase } from '../../db/testing.js';
 import {
+  auditLog,
   card,
   deck,
   device,
@@ -1744,5 +1745,134 @@ describe('sync push scenarios (F 8절, server side)', () => {
     const noteRow = db.db.select().from(note).where(eq(note.id, 'note-1')).get();
     expect(noteRow?.sortText).toBe(expectedSort);
     expect(noteRow?.checksum).toBe(await checksum(expectedSort));
+  });
+
+  it('audits deleting a pending_delete note through sync but not an active note', async () => {
+    const db = setup();
+    await push(db, 'device-1', [
+      deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' }),
+      noteOp(nextSeq(), {
+        id: 'note-pending',
+        deckId: 'deck-1',
+        fields: { front: 'pending', back: 'back' },
+        status: 'pending_delete'
+      }),
+      noteOp(nextSeq(), {
+        id: 'note-active',
+        deckId: 'deck-1',
+        fields: { front: 'active', back: 'back' }
+      })
+    ]);
+
+    await push(db, 'device-1', [
+      deleteNoteOp(nextSeq(), 'note-pending', SYNC_NOW + 1_000),
+      deleteNoteOp(nextSeq(), 'note-active', SYNC_NOW + 1_000)
+    ]);
+
+    expect(db.db.select().from(note).where(eq(note.id, 'note-pending')).get()?.deletedAt).toBe(
+      SYNC_NOW + 1_000
+    );
+    const audits = db.db.select().from(auditLog).all();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      actor: 'ui',
+      action: 'note_delete_confirmed',
+      targetIds: ['note-pending'],
+      summary: 'pending_delete confirmed'
+    });
+  });
+
+  it('stores a note tombstone that arrives before the note is ever created (삭제 우선)', async () => {
+    const db = setup();
+    await push(db, 'device-1', [deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' })]);
+    const tombstone = noteOp(nextSeq(), {
+      id: 'note-never-seen',
+      deckId: 'deck-1',
+      fields: { front: 'front', back: 'back' },
+      updatedAt: SYNC_NOW + 1_000
+    });
+    tombstone.payload = { ...tombstone.payload, deleted_at: SYNC_NOW + 1_000 };
+
+    const response = await push(db, 'device-1', [tombstone]);
+    expect(response.results[0].status).toBe('applied');
+    const row = db.db.select().from(note).where(eq(note.id, 'note-never-seen')).get();
+    expect(row?.deletedAt).toBe(SYNC_NOW + 1_000);
+    expect(db.db.select().from(card).where(eq(card.noteId, 'note-never-seen')).all()).toHaveLength(
+      0
+    );
+    expect(
+      db.sqlite.prepare('SELECT note_id FROM note_fts WHERE note_id = ?').get('note-never-seen')
+    ).toBeUndefined();
+  });
+
+  it('updates an existing deck in place and resolves repeated name conflicts to (3)', async () => {
+    const db = setup();
+    const first = await push(db, 'device-1', [
+      deckOp(nextSeq(), { id: 'deck-1', name: 'Deck' }),
+      deckOp(nextSeq(), { id: 'deck-2', name: 'Deck' }),
+      deckOp(nextSeq(), { id: 'deck-3', name: 'Deck' })
+    ]);
+    expect(first.results.map((result) => result.status)).toEqual([
+      'applied',
+      'conflict_resolved',
+      'conflict_resolved'
+    ]);
+    expect(first.results[1]?.renamed_to).toBe('Deck (2)');
+    expect(first.results[2]?.renamed_to).toBe('Deck (3)');
+    expect(deckRowOf(db, 'deck-2').name).toBe('Deck (2)');
+    expect(deckRowOf(db, 'deck-3').name).toBe('Deck (3)');
+
+    const updated = await push(db, 'device-1', [
+      deckOp(nextSeq(), {
+        id: 'deck-2',
+        name: 'Deck Renamed',
+        updatedAt: SYNC_NOW + 1_000
+      })
+    ]);
+    expect(updated.results[0].status).toBe('applied');
+    const row = deckRowOf(db, 'deck-2');
+    expect(row.name).toBe('Deck Renamed');
+    expect(row.createdAt).toBe(SYNC_NOW);
+    expect(row.updatedAt).toBe(SYNC_NOW + 1_000);
+    expect(
+      db.db
+        .select()
+        .from(auditLog)
+        .all()
+        .filter((entry) => entry.action === 'deck_name_conflict')
+    ).toHaveLength(2);
+  });
+
+  it('rejects note and card upserts whose target rows are missing', async () => {
+    const db = setup();
+    const response = await push(db, 'device-1', [
+      noteOp(nextSeq(), {
+        id: 'note-missing-version',
+        deckId: 'deck-1',
+        fields: { front: 'a', back: 'b' },
+        versionId: 'basic@999'
+      }),
+      noteOp(nextSeq(), {
+        id: 'note-missing-deck',
+        deckId: 'missing-deck',
+        fields: { front: 'a', back: 'b' }
+      }),
+      cardUpsertOp(nextSeq(), 'missing-card', {
+        suspended: true,
+        updatedAt: SYNC_NOW + 1_000
+      })
+    ]);
+    expect(response.results.map((result) => result.status)).toEqual([
+      'rejected',
+      'rejected',
+      'rejected'
+    ]);
+    expect(response.results.map((result) => result.reason)).toEqual([
+      'schema_missing',
+      'deck_missing',
+      'card_missing'
+    ]);
+    expect(db.db.select().from(note).all()).toHaveLength(0);
+    expect(db.db.select().from(card).all()).toHaveLength(0);
   });
 });

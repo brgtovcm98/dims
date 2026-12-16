@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { sha256HexOfText } from '../../../core/ids/sha256.js';
 import { apiToken, auditLog } from '../../db/schema.js';
 import { createTestDatabase, type TestDatabase } from '../../db/testing.js';
-import { verifyBearerToken } from '../../auth/bearer.js';
+import { createBearerVerifier, verifyBearerToken } from '../../auth/bearer.js';
 import type { ServiceContext } from '../context.js';
 import { issue, list, revoke } from './index.js';
 
@@ -114,6 +114,36 @@ describe('tokens service (E 2·4절)', () => {
       .all()
       .filter((row) => row.action === 'token_revoke');
     expect(revokeAudits).toHaveLength(1);
+  });
+
+  it('rejects empty and expired bearer tokens and exposes expiry to the bearer verifier', async () => {
+    setup();
+    const issued = await issue(ctx, {
+      name: 'Expiring',
+      scopes: ['read'],
+      expiresAt: NOW + 60_000
+    });
+
+    expect(await verifyBearerToken(current.db, '', NOW)).toBeNull();
+    expect(await verifyBearerToken(current.db, 'unknown-token', NOW)).toBeNull();
+    expect(await verifyBearerToken(current.db, issued.token, NOW + 60_000)).toBeNull();
+
+    const verifier = createBearerVerifier(current.db, () => NOW);
+    const request = new Request('http://localhost/mcp');
+    expect(await verifier(request)).toBeUndefined();
+    expect(await verifier(request, '')).toBeUndefined();
+    expect(await verifier(request, issued.token)).toEqual({
+      token: issued.token,
+      clientId: issued.id,
+      scopes: ['read'],
+      expiresAt: Math.floor((NOW + 60_000) / 1000)
+    });
+
+    for (const expiresAt of [-1, 1.5, Number.NaN]) {
+      await expect(
+        issue(ctx, { name: 'Bad expiry', scopes: ['read'], expiresAt })
+      ).rejects.toMatchObject({ code: 'invalid_input', details: { reason: 'invalid_expires_at' } });
+    }
   });
 
   it('lists tokens newest first without hash and returns 404 for unknown revoke', async () => {
