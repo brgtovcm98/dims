@@ -7,7 +7,12 @@ import type { CardRow, DeckRow, NoteRow, ReviewLogRow, ReviewUndoRow } from '../
 import { saveNoteLocally } from '../write/actions/note.js';
 import { reviewCardLocally } from '../write/actions/review.js';
 import { undoLastReviewLocally } from '../write/actions/undo.js';
-import { buildQueueForTarget, buildQueuesForTargets, summarizeReviewLogs } from './index.js';
+import {
+  buildQueueForTarget,
+  buildQueuesForTargets,
+  countActiveRows,
+  summarizeReviewLogs
+} from './index.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -311,5 +316,44 @@ describe('summarizeReviewLogs', () => {
       start
     );
     expect(summary).toEqual({ reviewed: 2, studyMs: 5_000, again: 1, retention: 0.5 });
+  });
+
+  it('counts active rows without reading tombstones as active', async () => {
+    await addDeck('deck-active');
+    await db.deck.put({ ...deckRow('deck-deleted'), deleted_at: NOW + 100 });
+    await db.note.put(noteRow('note-active', 'deck-1'));
+    await db.note.put({ ...noteRow('note-deleted', 'deck-1'), deleted_at: NOW + 100 });
+    await db.card.put(reviewCardRow('card-active', 'note-active', 'deck-1', NOW));
+    await db.card.put({
+      ...reviewCardRow('card-deleted', 'note-active', 'deck-1', NOW),
+      deleted_at: NOW + 100
+    });
+    await db.note_tag.bulkPut([
+      {
+        note_id: 'note-active',
+        tag: 'active',
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: null,
+        device_id: 'device-a',
+        server_seq: 1
+      },
+      {
+        note_id: 'note-active',
+        tag: 'deleted',
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: NOW + 100,
+        device_id: 'device-a',
+        server_seq: 2
+      }
+    ]);
+
+    await expect(countActiveRows(db)).resolves.toEqual({
+      deck: 2,
+      note: 1,
+      card: 1,
+      note_tag: 1
+    });
   });
 });
