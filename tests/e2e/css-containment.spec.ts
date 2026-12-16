@@ -217,6 +217,7 @@ test('CSS URL sanitization blocks external resource requests', async ({ context 
       return safe ? getComputedStyle(safe, '::after').content : '';
     });
     expect(safeStringContent).toContain('See (https://example.com)');
+    // Negative assertion: observe that sanitized CSS issues no external request.
     await page.waitForTimeout(800);
     expect(externalRequests).toEqual([]);
   } finally {

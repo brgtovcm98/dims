@@ -3,9 +3,18 @@ import {
   expectNoHorizontalOverflow,
   goOffline,
   openWithSession,
+  resetServerSettings,
   unique,
   waitForHome
 } from './helpers';
+
+test.beforeEach(async () => {
+  await resetServerSettings();
+});
+
+test.afterEach(async () => {
+  await resetServerSettings();
+});
 
 test('P07 general settings save works with the compact segmented rows', async ({ context }) => {
   const page = await openWithSession(context, { path: '/settings' });

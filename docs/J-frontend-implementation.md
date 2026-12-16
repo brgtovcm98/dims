@@ -361,11 +361,12 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 | `client/write`, `client/sync`의 아웃박스·재적용·복구 | 단위(Vitest)와 IndexedDB 대체 구현(A 8절, 구현 선택은 M2) | F 8절 2, 13, 14, 16, 17, 20, 22, 23 |
 | `client/sync/contract.test.ts` — 클라이언트가 만드는 각 종류의 op payload가 서버 zod(`shared/schema/sync.ts`)를 통과하는 왕복 계약 | 단위(Vitest) | F 3·4절 payload·응답 표 |
 | `CardView` 정제·Shadow DOM·CSS 격리 | 브라우저 테스트(Playwright) | D 6절 HTML/CSS 정제, G 6절 |
-| 화면 시나리오 | E2E(Playwright) 360px·1280px | H 9절 1~17 |
+| 화면 시나리오 | E2E(Playwright) 세로 폰 360×800·데스크톱 1280×800 | H 9절 1~17 |
+| 가로 폰·태블릿 레이아웃 | E2E(Playwright) 가로 폰 844×390·태블릿 폭 768px 최소 시나리오(홈·학습·노트 목록 가로 넘침, 노트 상세 패널 전환) | H 2절, H 9절 |
 | 오프라인 | Playwright 네트워크 차단 | H 9절 8, 9 |
 | 키보드 학습 | Playwright | H 9절 10 |
 
-실행 명령은 M0에서 `package.json` 스크립트가 생기면 AGENTS.md에 적는다. 화면 변경은 dev 서버를 띄워 360px 폰·데스크톱 뷰포트에서 직접 확인하고, `(local)` 화면은 네트워크를 끊은 상태도 확인한다(CLAUDE.md).
+실행 명령은 M0에서 `package.json` 스크립트가 생기면 AGENTS.md에 적는다. 화면 변경은 dev 서버를 띄워 360px 폰·768px 태블릿·데스크톱 뷰포트에서 직접 확인하고, `(local)` 화면은 네트워크를 끊은 상태도 확인한다(CLAUDE.md).
 
 ## 13. 결정 기록
 

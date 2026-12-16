@@ -46,7 +46,7 @@ test('C4 study: header, remaining line, D07 help and completion card', async ({ 
   await expect(remaining).toContainText('복습');
 
   await page.getByRole('button', { name: '정답 보기', exact: true }).click();
-  await page.waitForTimeout(450);
+  await expect(page.getByRole('button', { name: /^쉬움/ })).toBeEnabled({ timeout: 10_000 });
 
   if (isPhone) {
     await openMoreMenu(page);

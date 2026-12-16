@@ -7,7 +7,9 @@ import { argon2id, hash } from 'argon2';
 /**
  * E2E 설정 (docs/A 8절, docs/H 9절, docs/J 12절).
  *
- * - 폰·데스크톱 두 뷰포트에서 Chromium으로 실행한다(H 9절: 360px·1280px).
+ * - 세로 폰(360×800)·데스크톱(1280×800)에서 전체 시나리오를 실행한다.
+ * - 가로 폰(844×390)과 태블릿 폭(768px)은 전용 최소 레이아웃 spec만
+ *   `testMatch`/`testIgnore`로 좁혀 실행해 기존 spec의 중복 실행을 막는다.
  * - `npm run build` 뒤 `node build`로 띄운 실제 앱을 대상으로 한다(docs/A M0, docs/G 2절).
  * - 서버는 이 실행 전용 임시 `DATA_DIR`로만 기동한다. 운영 `/data`를 열지 않는다.
  * - 서비스 워커 오프라인 새로고침(M6)과 폰 실기 사설 HTTPS는 여기서 검증하지 않는다.
@@ -55,6 +57,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
+      testIgnore: /responsive-(landscape|tablet)\.spec\.ts$/,
       use: {
         browserName: 'chromium',
         viewport: { width: 1280, height: 800 }
@@ -62,12 +65,34 @@ export default defineConfig({
     },
     {
       name: 'phone-chromium',
+      testIgnore: /responsive-(landscape|tablet)\.spec\.ts$/,
       use: {
         browserName: 'chromium',
         viewport: { width: 360, height: 800 },
         screen: { width: 360, height: 800 },
         hasTouch: true,
         isMobile: true
+      }
+    },
+    {
+      name: 'phone-landscape-chromium',
+      testMatch: /responsive-landscape\.spec\.ts$/,
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 844, height: 390 },
+        screen: { width: 844, height: 390 },
+        hasTouch: true,
+        isMobile: true
+      }
+    },
+    {
+      name: 'tablet-chromium',
+      testMatch: /responsive-tablet\.spec\.ts$/,
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 768, height: 1024 },
+        screen: { width: 768, height: 1024 },
+        hasTouch: true
       }
     }
   ],

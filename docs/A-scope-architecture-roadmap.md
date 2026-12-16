@@ -165,7 +165,7 @@ M2부터 폰으로 시험할 때는 Tailscale Serve 같은 사설 HTTPS 주소�
 - 단위(Vitest): `core` 전체. 스케줄러와 큐는 고정 시각(`now`)으로 재현 가능한 테스트를 쓴다. 기본·사용자 정의 카드 생성과 Markdown/클로즈/입력형 렌더링은 골든 테스트를 둔다.
 - 통합: `service` 계층을 임시 SQLite 파일로 테스트한다. 동기화는 기기 2대를 흉내 낸 시나리오 테스트를 둔다.
 - 클라이언트: 아웃박스·푸시·풀·복구 로직(`client`)은 Vitest에서 IndexedDB 대체 구현(예: `fake-indexeddb`)으로 단위 테스트한다. 어떤 구현을 개발 의존성으로 넣을지는 M2 시작 때 확정한다.
-- E2E(Playwright): 학습 한 사이클, AI 검토(`draft`·`pending_delete`), 임포트, 오프라인 전환(네트워크 차단) 시나리오를 폰·데스크톱 뷰포트에서 실행한다.
+- E2E(Playwright): 학습 한 사이클, AI 검토(`draft`·`pending_delete`), 임포트, 오프라인 전환(네트워크 차단) 시나리오를 세로 폰(360×800)·데스크톱(1280×800) 뷰포트에서 실행한다. 가로 폰(844×390)과 태블릿 폭(768px)은 홈·학습·노트 목록의 가로 넘침과 패널 전환을 확인하는 최소 시나리오만 전용 프로젝트로 실행한다. E2E는 `waitForTimeout` 같은 고정 대기 대신 조건 기반 대기(`expect`·`expect.poll`·로컬 사본/서버 상태 폴링)를 쓰고, 설정을 바꾸는 테스트는 앞뒤로 서버 설정을 초기화해 다른 테스트에 새지 않게 격리한다.
 - MCP: MCP Inspector로 수동 확인하고, 도구 핸들러는 `service` 단위 테스트로 덮는다.
 
 ## 9. 설계 개편 기록 (2026-12-14)
@@ -229,3 +229,4 @@ M2부터 폰으로 시험할 때는 Tailscale Serve 같은 사설 HTTPS 주소�
 | M6-S1 백업·정리·운영 API | 일간 백업은 현지 `dayKey` 날짜의 `srs-YYYYMMDD.db`, 같은 날짜 파일이 있으면 건너뜀, 보관은 최신 일간 14개와 최근 12개 완료 달력 월의 마지막 일간의 합집합(`pre-migrate-*.db` 제외). 톰스톤 정리는 새 백업 성공 직후 한 트랜잭션으로 `note_tag`→`card`→`note`→`deck`만 30일 기준 영구 삭제(추가 전용 표·미디어·세션·토큰·기기 보존), 30일 지난 임포트 원본 파일만 별도 삭제. 스케줄러는 앱 시작 시 한 번 등록하고 `core/time.nextLocalTime`으로 매일 `day_start_hour:30` 예약, daily 백업이 있고 24시간 초과면 시작 시 한 번 보충, 실패는 오류 메시지 없이 JSON 로그·상태로 남기고 계속 실행. `DATA_DIR/app.lock`으로 앱 중지를 확인하는 `scripts/restore-backup.mjs`는 SQLite·알려진 마이그레이션 이하 버전·`server_sync_state` 검사 뒤 기존 DB를 `srs.db.bak` 계열로 옮기고 새 `epoch`로 교체. `GET /api/v1/ops/status`는 경로 없이 백업·정리 시각과 크기·용량 바이트만 반환, `GET /api/v1/export`는 `format` `"dims-export"` `format_version: 1` JSON을 표별 스트림으로 내보내고 세션·토큰·기기·감사·임포트·서버 전용 표를 제외 | B, E, G, I |
 | M6-S2 Docker 인프라 | `Dockerfile`(node:24-slim 멀티스테이지·네이티브 빌드 도구는 빌드 단계만·비루트 사용자 10001·`/data` 볼륨·`/healthz` HEALTHCHECK·`scripts/`와 `drizzle/` 포함), `docker-compose.yml`(`app` 날짜 태그 `${APP_TAG}`, `cloudflared`는 `app` healthy 뒤 시작, 호스트 포트 비공개), `.env.example`·`.dockerignore` 추가. 실제 도메인·토큰·비밀번호 해시·rclone 값은 넣지 않는다 | G |
 | C2 업데이트 배너 Figma 정렬 | C2를 Figma `C2 / 앱 업데이트 배너`에 맞춤: 한 덩어리 문구 "새 버전이 준비되었습니다. 새로고침하여 업데이트하세요.", 미전송 시 " (미전송 N건 · 먼저 동기화 권장)"(미디어가 있으면 `미디어 M개`도 함께)과 [먼저 동기화](`app.syncNow()`, 배너 유지) 버튼 추가, [새로고침]은 미전송이 있어도 막지 않고 `SKIP_WAITING` 후 `controllerchange`에서 새로고침. 폰 360px에서 버튼 줄바꿈 시에도 44px 터치 영역 유지 | H, J |
+| M-11 E2E 위생 | E2E 뷰포트에 가로 폰(844×390)과 태블릿 폭(768px) 최소 레이아웃 프로젝트를 추가하고, 각 프로젝트는 전용 spec만 `testMatch`로 실행해 기존 spec의 중복 실행을 막는다. 가로 폰·태블릿 최소 시나리오는 홈·학습·노트 목록의 가로 넘침과 노트 목록의 카드/표·상세 패널 전환을 확인한다. E2E는 고정 대기(`waitForTimeout`) 대신 조건 기반 대기(`expect`·`expect.poll`·응답·로컬 사본/서버 상태 폴링)를 쓰고, 설정을 바꾸는 spec은 앞뒤로 서버 설정을 초기화해 격리한다 | A, H, J |

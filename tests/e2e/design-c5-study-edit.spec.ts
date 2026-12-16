@@ -33,7 +33,7 @@ test('C5 D06 study edit: E/panel and phone sheet save an edit and rerender the c
   await page.getByRole('button', { name: '정답 보기', exact: true }).click();
   await expect(cardArea).toContainText(front);
   await expect(cardArea).toContainText(back);
-  await page.waitForTimeout(450);
+  await expect(page.getByRole('button', { name: /^좋음/ })).toBeEnabled({ timeout: 10_000 });
 
   if (isPhone) {
     await page.getByRole('button', { name: '편집', exact: true }).click();
@@ -105,6 +105,7 @@ test('C5 D06 study edit: Space and 1 do not rate while the panel is open', async
   const logCountBefore = (await localRows(page, 'review_log')).length;
   await page.keyboard.press(' ');
   await page.keyboard.press('1');
+  // Negative assertion: observe that the ignored keys write no review log.
   await page.waitForTimeout(400);
   expect(await localRows(page, 'review_log')).toHaveLength(logCountBefore);
 

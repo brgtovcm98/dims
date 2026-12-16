@@ -6,6 +6,7 @@
  * walk the real login form. Nothing here touches the production `/data`.
  */
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { computeCards, extractSortText } from '../../src/lib/core/cardgen/index.js';
 import { uuidv7 } from '../../src/lib/core/ids/uuidv7.js';
@@ -23,11 +24,13 @@ import {
   noteType,
   noteTypeVersion,
   reviewLog,
-  serverSyncState
+  serverSyncState,
+  settings as settingsTable
 } from '../../src/lib/server/db/schema.js';
 import { nextServerSeq } from '../../src/lib/server/db/seq.js';
 import { addFromMcp, markPendingDelete } from '../../src/lib/server/service/notes/index.js';
 import { SYNC_PROTOCOL } from '../../src/lib/shared/limits.js';
+import { SETTINGS_DEFAULTS } from '../../src/lib/shared/settings.js';
 import type { NoteTypeDefinition } from '../../src/lib/shared/types.js';
 
 export { TEST_PASSWORD };
@@ -77,6 +80,56 @@ export async function serverEpoch(): Promise<string> {
     const row = db.select().from(serverSyncState).get();
     if (!row) throw new Error('server_sync_state is not initialized');
     return row.epoch;
+  });
+}
+
+export async function serverLastSeq(): Promise<number> {
+  return withDb((db) => {
+    const row = db.select().from(serverSyncState).get();
+    if (!row) throw new Error('server_sync_state is not initialized');
+    return row.lastSeq;
+  });
+}
+
+/**
+ * Restores the shared server settings row to its defaults. Specs that edit
+ * settings call this before/after each test so one test's saved values never
+ * leak into the next through the shared E2E SQLite file.
+ */
+export async function resetServerSettings(): Promise<void> {
+  await withDb((db) => {
+    db.transaction((tx) => {
+      const existing = tx
+        .select({ id: settingsTable.id })
+        .from(settingsTable)
+        .where(eq(settingsTable.id, 'singleton'))
+        .get();
+      if (!existing) return;
+      tx.update(settingsTable)
+        .set({
+          updatedAt: Date.now(),
+          serverSeq: nextServerSeq(tx),
+          timezone: SETTINGS_DEFAULTS.timezone,
+          dayStartHour: SETTINGS_DEFAULTS.dayStartHour,
+          theme: SETTINGS_DEFAULTS.theme,
+          mcpNotesAsDraft: true,
+          desiredRetention: SETTINGS_DEFAULTS.desiredRetention,
+          learningSteps: SETTINGS_DEFAULTS.learningSteps,
+          relearningSteps: SETTINGS_DEFAULTS.relearningSteps,
+          maximumInterval: SETTINGS_DEFAULTS.maximumInterval,
+          enableFuzz: true,
+          newPerDay: SETTINGS_DEFAULTS.newPerDay,
+          reviewsPerDay: SETTINGS_DEFAULTS.reviewsPerDay,
+          burySiblings: true,
+          leechThreshold: SETTINGS_DEFAULTS.leechThreshold,
+          leechAction: SETTINGS_DEFAULTS.leechAction,
+          model: SETTINGS_DEFAULTS.model,
+          weights: [],
+          weightsVersion: SETTINGS_DEFAULTS.weightsVersion
+        })
+        .where(eq(settingsTable.id, 'singleton'))
+        .run();
+    });
   });
 }
 
@@ -501,13 +554,17 @@ export async function openDeviceContext(
   // can seed the device id there and then enter the offline route group.
   await page.goto('/login');
   await seedLocalDevice(page, session.deviceId);
-  await primeServerEpoch(page, await serverEpoch());
+  const epoch = await serverEpoch();
+  await primeServerEpoch(page, epoch);
   await page.goto('/');
   await waitForLocalCopy(page);
-  // A first load can race the initial pull; a second navigation with the
-  // cursor already persisted renders home/study against the finished copy.
+  await waitForLocalPull(page, { deviceId: session.deviceId, epoch });
+  // A second navigation with the cursor already persisted renders home/study
+  // against the finished copy.
   await page.goto('/notes');
-  await page.waitForTimeout(1_500);
+  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
   await page.goto(options.path ?? '/');
   return { context, page, session };
 }
@@ -560,6 +617,29 @@ export async function waitForLocalCopy(page: Page): Promise<void> {
     undefined,
     { timeout: 20_000 }
   );
+}
+
+/**
+ * Waits until the initial pull has persisted the server cursor, epoch and
+ * device id in the local `sync_state` row. Replaces fixed post-navigation waits.
+ */
+export async function waitForLocalPull(
+  page: Page,
+  expected: { deviceId: string; epoch: string }
+): Promise<void> {
+  const targetSeq = await serverLastSeq();
+  await expect
+    .poll(
+      async () => {
+        const rows = await localRows<LocalSyncStateRow>(page, 'sync_state');
+        const row = rows.find((item) => item.id === 'singleton');
+        if (!row) return '';
+        const cursor = row.last_server_seq >= targetSeq ? 'done' : String(row.last_server_seq);
+        return `${row.device_id}|${row.server_epoch}|${cursor}`;
+      },
+      { timeout: 20_000 }
+    )
+    .toBe(`${expected.deviceId}|${expected.epoch}|done`);
 }
 
 /** First pull also sends `epoch`; empty epoch is rejected by the pull schema. */
@@ -727,8 +807,20 @@ export async function goOnline(context: BrowserContext, page: Page): Promise<voi
  * still poll the concrete row they expect.
  */
 export async function syncNowAndWait(page: Page): Promise<void> {
+  const pullResponse = page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      const url = new URL(response.url());
+      return (
+        request.method() === 'GET' &&
+        url.pathname === '/api/v1/sync/pull' &&
+        url.searchParams.get('counts') === '1'
+      );
+    },
+    { timeout: 30_000 }
+  );
   await syncNow(page);
-  await page.waitForTimeout(150);
+  await pullResponse;
   await expect
     .poll(
       async () => {
@@ -755,9 +847,22 @@ export async function chooseNoteType(page: Page, typeId: string): Promise<void> 
   await page.getByLabel('노트 유형').selectOption(typeId);
 }
 
+/**
+ * Waits for the editor's debounced preview/validation to catch up with the
+ * typed values (required-field warnings appear until the debounce runs).
+ */
+export async function waitForNoteSaveReady(page: Page): Promise<void> {
+  await expect(page.getByText('필수 값이 비어 있습니다')).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByText('카드가 0장이라 저장할 수 없습니다')).toHaveCount(0, {
+    timeout: 10_000
+  });
+}
+
 export async function saveNote(page: Page): Promise<void> {
+  await expect(page.getByText('저장되지 않은 변경')).toHaveCount(1, { timeout: 10_000 });
+  await waitForNoteSaveReady(page);
   await page.getByRole('button', { name: /^(노트 저장|변경 사항 저장|저장)$/ }).click();
-  await page.waitForTimeout(500);
+  await expect(page.getByText('저장되지 않은 변경')).toHaveCount(0, { timeout: 10_000 });
   await expect(page.getByText('저장했습니다', { exact: false })).toBeVisible({
     timeout: 10_000
   });
@@ -765,13 +870,15 @@ export async function saveNote(page: Page): Promise<void> {
 
 export async function revealAndRate(page: Page, rating: '다시' | '어려움' | '좋음' | '쉬움') {
   await page.getByRole('button', { name: '정답 보기', exact: true }).click();
-  await page.waitForTimeout(400);
-  await page.getByRole('button', { name: new RegExp(`^${rating}`) }).click();
+  const ratingButton = page.getByRole('button', { name: new RegExp(`^${rating}`) });
+  await expect(ratingButton).toBeEnabled({ timeout: 10_000 });
+  await ratingButton.click();
 }
 
 /**
  * Rates the visible card and waits for the next front or completion. The study
- * screen ignores ratings for 300ms after reveal, so a click can be dropped.
+ * screen disables rating controls for 300ms after reveal, so wait for enabled
+ * rather than sleeping through the guard.
  */
 export async function rateCurrent(
   page: Page,
@@ -788,29 +895,20 @@ export async function rateCurrent(
     .toBeGreaterThan(0);
   if ((await reveal.count()) > 0) {
     await reveal.click();
-    await page.waitForTimeout(450);
-  } else if ((await ratingButton.count()) > 0) {
-    // Navigation with a pointer can reveal the first card; honour the 300ms guard.
-    await page.waitForTimeout(450);
+  } else if ((await ratingButton.count()) === 0) {
+    throw new Error(`no study card to rate: "${rating}"`);
   }
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await page.getByRole('button', { name: new RegExp(`^${rating}`) }).click();
-    try {
-      await expect
-        .poll(
-          async () =>
-            (await page.getByRole('button', { name: '정답 보기', exact: true }).count()) +
-            (await page.getByRole('heading', { name: '오늘 학습 끝' }).count()),
-          { timeout: 4_000 }
-        )
-        .toBeGreaterThan(0);
-      return;
-    } catch {
-      await page.waitForTimeout(450);
-    }
-  }
-  throw new Error(`rating "${rating}" did not advance the study card`);
+  await expect(ratingButton).toBeEnabled({ timeout: 10_000 });
+  await ratingButton.click();
+  await expect
+    .poll(
+      async () =>
+        (await page.getByRole('button', { name: '정답 보기', exact: true }).count()) +
+        (await page.getByRole('heading', { name: '오늘 학습 끝' }).count()),
+      { timeout: 10_000 }
+    )
+    .toBeGreaterThan(0);
 }
 
 export async function openMoreMenu(page: Page): Promise<void> {
@@ -889,35 +987,47 @@ export async function selectWithKeyboard(
     timeout: 15_000
   });
   await tabTo(page, labelPattern);
+  const target = await page.evaluate((text) => {
+    const select = document.activeElement as HTMLSelectElement | null;
+    if (!select || select.tagName !== 'SELECT') return null;
+    const texts = Array.from(select.options).map((option) => option.textContent ?? '');
+    const targetIndex = texts.findIndex((option) => option.includes(text));
+    if (targetIndex < 0) return null;
+    const targetText = texts[targetIndex]!;
+    let prefix = targetText;
+    for (let length = 1; length <= targetText.length; length += 1) {
+      const candidate = targetText.slice(0, length).toLowerCase();
+      if (
+        texts.every(
+          (option, index) => index === targetIndex || !option.toLowerCase().startsWith(candidate)
+        )
+      ) {
+        prefix = targetText.slice(0, length);
+        break;
+      }
+    }
+    return {
+      alreadySelected: select.selectedOptions[0]?.textContent?.includes(text) ?? false,
+      prefix
+    };
+  }, optionText);
+  if (!target) {
+    throw new Error(`selectWithKeyboard: focused select does not contain ${optionText}`);
+  }
+  if (target.alreadySelected) return;
+
   const selectedText = () =>
     page.evaluate(
       () =>
         (document.activeElement as HTMLSelectElement | null)?.selectedOptions?.[0]?.textContent ??
         ''
     );
-
-  if ((await selectedText()).includes(optionText)) return;
-
-  await page.keyboard.type(optionText.slice(0, 12));
-  await page.waitForTimeout(100);
-  if ((await selectedText()).includes(optionText)) return;
-
-  for (let index = 0; index < 80; index += 1) {
-    await page.keyboard.press('ArrowDown');
-    await page.waitForTimeout(20);
-    if ((await selectedText()).includes(optionText)) return;
+  await page.keyboard.type(target.prefix);
+  try {
+    await expect
+      .poll(selectedText, { timeout: 2_000, intervals: [10, 20, 50] })
+      .toContain(optionText);
+  } catch {
+    throw new Error(`selectWithKeyboard: could not select ${optionText}`);
   }
-
-  await page.keyboard.press('End');
-  await page.waitForTimeout(50);
-  for (let index = 0; index < 80; index += 1) {
-    if ((await selectedText()).includes(optionText)) return;
-    await page.keyboard.press('ArrowUp');
-    await page.waitForTimeout(20);
-  }
-
-  await page.keyboard.type(optionText.slice(0, 12));
-  await page.waitForTimeout(100);
-  if ((await selectedText()).includes(optionText)) return;
-  throw new Error(`selectWithKeyboard: could not select ${optionText}`);
 }
