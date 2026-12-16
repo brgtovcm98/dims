@@ -84,6 +84,8 @@ B 6절 클라이언트 표와 동기화 대상 표를 Dexie 스키마로 선언�
 
 ### 저장소 구현 (`client/repo`)
 `core/repo.ts` 인터페이스를 Dexie로 구현한다. 읽기는 모두 `deleted_at`이 빈 행만 돌려주는 것이 기본이고, 동기화 코드만 삭제 행을 함께 다루는 내부 함수를 쓴다.
+- 큐 입력(`buildQueuesForTargets`)은 요청된 덱·그룹 대상에 필요한 활성 덱만 고른 뒤, `[deck_id+suspended+state+due_at]` 인덱스로 상태별 범위(New·Learning·Relearning 전체, Review는 오늘 끝 이전)를 읽어 삭제·보류·아직 매장된 카드를 거른다. 이어서 후보 카드가 참조하는 노트만 `bulkGet`으로 읽어 `QueueCardInput`·`QueueNoteInput`만 만든다(노트 `fields` 전체를 읽지 않는다). 카드 목록은 ID 오름차순으로 고정해 전체 스캔 때와 같은 결정적 입력을 유지한다.
+- 오늘 큐 미디어 `sha256` 수집(`collectTodayQueueMediaShas`)은 같은 큐 입력으로 오늘 큐 카드 ID를 모은 뒤 그 카드들이 참조하는 노트만 읽어 필드의 `/media/<sha256>`·`[sound:<sha256>]`을 큐 카드 순서대로 모은다. 미리 받기에서는 중단 신호(`AbortSignal`)와 제어 양보(`yieldTo`)를 받아 덱·노트·카드·스캔을 청크로 나눠 실행한다.
 
 ## 4. 화면 상태와 다시 읽기
 
@@ -169,7 +171,12 @@ F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라�
    - `last_server_seq`, `server_epoch`, `last_backup_at` 저장.
 3. `has_more`면 반복한다. 페이지를 받을 때마다 `SyncStatus.pullProgress`에 받은 `note`·`media` 행 수를 누적한다. 마지막 페이지에 `counts`가 있고 아웃박스가 비어 있으면 로컬 활성 행 수와 비교해 다르면 설정 기기 섹션에 경고를 남긴다. 로컬 활성 행 수는 `deleted_at` 인덱스로 삭제 행만 세어 전체 `count()`에서 빼고 행을 읽지 않는다(F 4절).
 4. 학습 화면이 열려 있으면 풀이 끝난 뒤 남은 큐를 다시 계산한다(보고 있는 카드 유지, F 4절).
-5. 풀이 끝나면 오늘 큐의 카드가 참조하는 미디어를 미리 받는다(F 2절).
+5. 풀이가 성공하면 동기화 결과를 바로 반환하고, 오늘 큐의 카드가 참조하는 미디어 미리 받기를 유휴 시점(`requestIdleCallback`, 대체 타이머)에 백그라운드로 예약한다(F 2절).
+
+### 미디어 미리 받기 (`sync/engine.ts`, `media/cache.ts`)
+- 성공한 동기화(풀·초기화 포함) 뒤 `prefetchMedia`와 `collectTodayQueueMediaShas`를 백그라운드로 실행한다. 동기화 결과·로그인 화면 이동은 미리 받기를 기다리지 않고, 수집·다운로드는 청크 사이에 제어를 양보해 홈 렌더·첫 입력을 막지 않는다.
+- 새 동기화, 이 기기 초기화, 기기 변경(D12)이 시작되면 예약된 작업을 취소하고 진행 중인 수집·다운로드를 중단한다. 캐시에 이미 있는 파일은 건너뛰므로 다음 성공 동기화에서 캐시에 없는 파일만 다시 받는다. 받은 파일이 있을 때만 `media_cache` 표 변경을 버스로 알린다.
+- 미디어 업로드 규칙(`uploaded = false`인 첨부를 1개씩 업로드)과 충돌하지 않도록 미리 받기는 `uploaded = 1` 캐시 행만 쓰고, 이미 있는 `media_cache` 행은 덮어쓰지 않는다(F 2·4절).
 
 ### 상태 코드 처리 (`sync/recovery.ts`)
 
@@ -223,7 +230,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 
 ### 학습 (P03) — `StudySession`
 - 진입 시 `requestSync('study')`를 기다리지 않고 로컬 큐로 시작한다.
-- 큐 계산: 대상 덱(또는 그룹의 덱 목록)의 카드를 `[deck_id+suspended+state+due_at]` 인덱스로 거른 뒤 `core/queue.build`에 넣는다. 홈의 활성 덱 8개 이상 일괄 요약은 표 1회 스캔 예외다(I 3절). 입력은 카드 ID 오름차순으로 고정한다. 오늘 로그 요약은 `review_log`의 `review_time ≥ dayStart`로 센다.
+- 큐 계산: 대상 덱(또는 그룹의 덱 목록)의 카드를 `[deck_id+suspended+state+due_at]` 인덱스로 거른 뒤 `core/queue.build`에 넣는다. 홈처럼 여러 덱·그룹을 한 번에 계산해도 대상 덱마다 같은 인덱스 범위로 후보 카드와 그 카드가 참조하는 노트만 읽고 표 전체 스캔은 하지 않는다(I 3절, J 3절). 입력은 카드 ID 오름차순으로 고정한다. 오늘 로그 요약은 `review_log`의 `review_time ≥ dayStart`로 센다.
 - 상태: `current`, `revealed`, `typedAnswer`, `undoStack`(최대 10, 같은 세션), `remaining`. 회전이나 화면 크기 변경에도 이 객체를 그대로 두므로 카드·공개 여부·입력값이 유지된다(H P03).
 - 평가 후 바로 다음 카드로 넘어간다. 토스트를 띄우지 않는다(거머리 제외).
 - 평가 버튼의 다음 간격은 카드가 바뀔 때 `previewIntervals`로 한 번 계산한다.
@@ -376,6 +383,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 | 화면 시나리오 | E2E(Playwright) 세로 폰 360×800·데스크톱 1280×800 | H 9절 1~17 |
 | 가로 폰·태블릿 레이아웃 | E2E(Playwright) 가로 폰 844×390·태블릿 폭 768px 최소 시나리오(홈·학습·노트 목록 가로 넘침, 노트 상세 패널 전환) | H 2절, H 9절 |
 | 오프라인 | Playwright 네트워크 차단 | H 9절 8, 9 |
+| 오늘 큐 미디어 미리 받기 | 단위(Vitest, 대량 데이터 포함) — 전체 스캔 기준과 결과 동치, 중단·재시도 | F 2·8절 |
 | 서비스 워커 두 빌드 업데이트(오프라인 셸, A→B 감지·`waiting`·C2, `SKIP_WAITING` 활성화, 캐시 교체, 자동 `skipWaiting` 없음, 로컬 사본·아웃박스 보존) | E2E(Playwright) `npm run test:e2e:sw` — 기본 `test:e2e` 제외 | J 11절, G 4절, H C2 |
 | 키보드 학습 | Playwright | H 9절 10 |
 
