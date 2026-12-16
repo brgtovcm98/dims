@@ -66,4 +66,27 @@ describe('NoteTable', () => {
     });
     expect(body).toContain('조건에 맞는 노트가 없습니다');
   });
+
+  it('renders only the virtual window and exposes aria-rowcount for thousands of rows', () => {
+    const many = Array.from({ length: 2000 }, (_, index) => ({
+      ...rows[0]!,
+      id: `note-${index}`,
+      sortText: `Note ${String(index).padStart(4, '0')}`,
+      subtitle: '',
+      tags: [],
+      leech: false,
+      suspended: false,
+      searchText: `note ${index}`
+    }));
+    const { body } = render(NoteTable, {
+      props: { rows: many, timezone: 'UTC', now: NOW }
+    });
+    const renderedRows = body.match(/data-note-row/g) ?? [];
+    expect(renderedRows.length).toBeGreaterThan(0);
+    expect(renderedRows.length).toBeLessThanOrEqual(20);
+    expect(body).toContain('aria-rowcount="2001"');
+    expect(body).toContain('aria-label="전체 선택"');
+    expect(body).toContain('aria-rowindex="2"');
+    expect(body).not.toContain('Note 1999');
+  });
 });

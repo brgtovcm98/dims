@@ -4,6 +4,7 @@ import {
   expectNoHorizontalOverflow,
   localRows,
   openWithSession,
+  revealNoteRow,
   seedDeck,
   seedNote,
   unique
@@ -27,16 +28,11 @@ test('C6 note list: one-line filter bar opens the remaining filters and uses car
     timeout: 20_000
   });
   if (isPhone) {
-    await expect(page.locator('ul.card-list li.note-card').filter({ hasText: front })).toBeVisible({
-      timeout: 20_000
-    });
     await expect(page.locator('table')).toHaveCount(0);
   } else {
-    await expect(page.locator('tbody tr').filter({ hasText: front })).toBeVisible({
-      timeout: 20_000
-    });
     await expect(page.locator('ul.card-list')).toHaveCount(0);
   }
+  await expect(await revealNoteRow(page, front)).toBeVisible();
 
   await page.getByRole('button', { name: /^필터/ }).click();
   const panel = page.getByRole('region', { name: '상세 필터' });
@@ -66,6 +62,7 @@ test('C6 bulk bar: suspends and moves one selected note through the D08 dialog',
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
     timeout: 20_000
   });
+  await revealNoteRow(page, front);
   const checkbox = page.getByRole('checkbox', { name: `${front} 선택` });
   await expect(checkbox).toBeVisible({ timeout: 20_000 });
   await checkbox.check();
@@ -101,13 +98,9 @@ test('C6 bulk bar: suspends and moves one selected note through the D08 dialog',
     .toBe(targetDeckId);
   await expect(page.getByText('덱을 옮겼습니다')).toBeVisible();
 
-  if (testInfo.project.name.includes('phone')) {
-    await expect(
-      page.locator('ul.card-list li.note-card').filter({ hasText: front })
-    ).toBeVisible();
-  } else {
-    const row = page.locator('tbody tr').filter({ hasText: front });
-    await expect(row).toBeVisible();
+  const row = await revealNoteRow(page, front);
+  await expect(row).toBeVisible();
+  if (!testInfo.project.name.includes('phone')) {
     await expect(row).toContainText('보류');
   }
   await expectNoHorizontalOverflow(page);
@@ -135,10 +128,8 @@ test('C6 unsaved edits ask before replacing the panel row or navigating away', a
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
     timeout: 20_000
   });
-  const rowA = page
-    .locator(isPhone ? 'ul.card-list li.note-card' : 'tbody tr')
-    .filter({ hasText: frontA });
-  await expect(rowA).toBeVisible({ timeout: 20_000 });
+  const rowA = await revealNoteRow(page, frontA);
+  await expect(rowA).toBeVisible();
   await rowA.getByRole('link', { name: frontA, exact: true }).click();
   const edited = unique('C6 unsaved edit');
 
@@ -169,7 +160,7 @@ test('C6 unsaved edits ask before replacing the panel row or navigating away', a
   const panelField = panel.locator('#field-front');
   await expect(panelField).toHaveValue(frontA);
   await panelField.fill(edited);
-  const rowB = page.locator('tbody tr').filter({ hasText: frontB });
+  const rowB = await revealNoteRow(page, frontB);
   await rowB.getByRole('link', { name: frontB, exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -203,8 +194,8 @@ test('C6 detail panel saves edits on desktop and phone opens the full-screen edi
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
     timeout: 20_000
   });
-  const item = page.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: front });
-  await expect(item).toBeVisible({ timeout: 20_000 });
+  const item = await revealNoteRow(page, front);
+  await expect(item).toBeVisible();
   await item.getByRole('link', { name: front, exact: true }).click();
 
   if (isPhone) {
@@ -318,6 +309,7 @@ test('C6 touch targets expose a 44px hit area on phone and desktop row menus', a
     expect(selectRect.height).toBeGreaterThanOrEqual(44);
     expect(selectRect.width).toBeGreaterThanOrEqual(44);
 
+    await revealNoteRow(page, front);
     await page.getByRole('checkbox', { name: `${front} 선택` }).check();
     const bulk = page.getByRole('region', { name: '선택한 노트 작업' });
     await expect(bulk).toBeVisible();

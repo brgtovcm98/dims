@@ -279,7 +279,7 @@ async function measureNoteSearch(
     return {
       ms: performance.now() - t0,
       countText: document.querySelector('.notes-screen p.count')?.textContent ?? '',
-      rows: document.querySelectorAll('.notes-screen .table-wrap tbody tr').length
+      rows: document.querySelectorAll('.notes-screen .table-wrap tbody tr[data-note-row]').length
     };
   }, query);
 }
@@ -290,16 +290,40 @@ async function measureScrollToBottom(page: Page): Promise<{
   rows: number;
 }> {
   return page.evaluate(async () => {
+    const scroller = document.querySelector<HTMLElement>('.notes-screen .table-wrap');
     const t0 = performance.now();
-    window.scrollTo(0, document.documentElement.scrollHeight);
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    else window.scrollTo(0, document.documentElement.scrollHeight);
     await new Promise<void>((resolveFrames) => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolveFrames()));
     });
     return {
       ms: performance.now() - t0,
-      height: document.documentElement.scrollHeight,
-      rows: document.querySelectorAll('.notes-screen .table-wrap tbody tr').length
+      height: scroller ? scroller.scrollHeight : document.documentElement.scrollHeight,
+      rows: document.querySelectorAll('.notes-screen .table-wrap tbody tr[data-note-row]').length
     };
+  });
+}
+
+async function measureScrollJumps(page: Page): Promise<{ maxMs: number; jumpsMs: number[] }> {
+  return page.evaluate(async () => {
+    const scroller = document.querySelector<HTMLElement>('.notes-screen .table-wrap');
+    if (!scroller) return { maxMs: 0, jumpsMs: [] };
+    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const targets = [0.25, 0.5, 0.75, 1, 0.1, 0.9];
+    const jumpsMs: number[] = [];
+    let maxMs = 0;
+    for (const fraction of targets) {
+      const t0 = performance.now();
+      scroller.scrollTop = max * fraction;
+      await new Promise<void>((resolveFrames) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolveFrames()));
+      });
+      const ms = performance.now() - t0;
+      jumpsMs.push(ms);
+      if (ms > maxMs) maxMs = ms;
+    }
+    return { maxMs, jumpsMs };
   });
 }
 
@@ -682,6 +706,8 @@ async function main(): Promise<void> {
     const noteInitialRuns: number[] = [];
     const noteSearchRuns: number[] = [];
     const noteScrollRuns: number[] = [];
+    const noteScrollJumpRuns: number[] = [];
+    let noteScrollJumpMeta: Record<string, unknown> = {};
     let noteDiff: CdpDiff | null = null;
     let noteSearchMeta: Record<string, unknown> = {};
     let noteScrollMeta: Record<string, unknown> = {};
@@ -695,6 +721,12 @@ async function main(): Promise<void> {
       const scroll = await measureScrollToBottom(warmPage);
       noteScrollRuns.push(scroll.ms);
       noteScrollMeta = { height: scroll.height, rows: scroll.rows };
+      const jumps = await measureScrollJumps(warmPage);
+      noteScrollJumpRuns.push(jumps.maxMs);
+      noteScrollJumpMeta = {
+        maxMs: round(jumps.maxMs),
+        jumpsMs: jumps.jumpsMs.map((ms) => round(ms))
+      };
       if (index === 0) {
         const profiled = await profileWithCdp(cdp, () =>
           measureNoteSearch(warmPage, seed.searchWord)
@@ -713,7 +745,7 @@ async function main(): Promise<void> {
         meta: {
           notes: DATASET.activeNotes,
           cdpSample: noteDiff,
-          note: 'all 45k notes/cards/tags read from IndexedDB and all rows rendered (no pagination)'
+          note: 'small tables + 45k notes read first, cards/tags streamed in chunks, virtual rows + overscan painted'
         }
       })
     );
@@ -723,13 +755,19 @@ async function main(): Promise<void> {
           query: seed.searchWord,
           ...noteSearchMeta,
           cpuProfileTop: noteSearchProfile,
-          note: 'input event → filtered rows painted; plainText/normalize over all notes'
+          note: 'input event → filtered virtual rows painted; lazy searchText over all notes'
         }
       })
     );
     metrics.push(
       metric('note_list_scroll_bottom', noteWarm.scrollMs, noteScrollRuns, {
-        meta: { ...noteScrollMeta, note: 'scroll to bottom + 2 frames; no page buttons exist' }
+        meta: { ...noteScrollMeta, note: 'scroll container to bottom + 2 frames' }
+      })
+    );
+    metrics.push(
+      metric('note_list_scroll_jump', null, noteScrollJumpRuns, {
+        targetMs: 100,
+        meta: { ...noteScrollJumpMeta, note: 'worst of 6 large scroll jumps + 2 frames' }
       })
     );
 

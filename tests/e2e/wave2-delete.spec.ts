@@ -6,6 +6,7 @@ import {
   localOutbox,
   localRows,
   openWithSession,
+  revealNoteRow,
   seedDeck,
   seedNote,
   serverCardRows,
@@ -84,9 +85,7 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
 
   await page.goto('/notes');
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
-  await expect(
-    page.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: p04Front })
-  ).toBeVisible();
+  await expect(await revealNoteRow(page, p04Front)).toBeVisible();
   await page.goto(`/notes/${p05.noteId}`);
   await expect(page.getByRole('heading', { name: '노트 편집' })).toBeVisible();
   await expect(page.locator('#field-front')).toHaveValue(p05Front);
@@ -106,6 +105,8 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
 
     await expect(page).toHaveURL(/\/notes$/);
     await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
+    await page.getByRole('searchbox', { name: '검색' }).fill(p05Front);
+    await expect(page.locator('.notes-screen p.count')).toHaveText(/^0 \/ \d+개$/);
     await expect(
       page.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: p05Front })
     ).toHaveCount(0);
@@ -124,6 +125,7 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
     await expect(dialog).toContainText('선택한 노트 1개');
     await dialog.getByRole('button', { name: '노트 삭제', exact: true }).click();
 
+    await expect(page.locator('.notes-screen p.count')).toHaveText(/^0 \/ \d+개$/);
     await expect(
       page.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: p04Front })
     ).toHaveCount(0);

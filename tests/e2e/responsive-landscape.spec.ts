@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   expectNoHorizontalOverflow,
   openWithSession,
+  revealNoteRow,
   seedDeck,
   seedNote,
   unique,
@@ -63,9 +64,7 @@ test('phone landscape 844×390: home, study and note list keep bottom tabs witho
     await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
       timeout: 20_000
     });
-    await expect(
-      page.locator('tbody tr, ul.card-list li.note-card').filter({ hasText: front })
-    ).toBeVisible({ timeout: 20_000 });
+    await expect(await revealNoteRow(page, front)).toBeVisible();
     await expect(page.locator('nav.bottom')).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });

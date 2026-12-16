@@ -8,6 +8,7 @@ import {
   openWithSession,
   prepareLogin,
   rateCurrent,
+  revealNoteRow,
   saveNote,
   seedCustomType,
   selectWithKeyboard,
@@ -170,7 +171,7 @@ test('scenario 2: four built-in note types render in study, including typed diff
   );
 });
 
-test('scenario 6: leech filter, edit and unsuspend', async ({ context }, testInfo) => {
+test('scenario 6: leech filter, edit and unsuspend', async ({ context }) => {
   const deckName = unique('S6 Deck');
   const sortText = unique('leech-note');
   const deckId = await seedDeck({ name: deckName });
@@ -182,16 +183,13 @@ test('scenario 6: leech filter, edit and unsuspend', async ({ context }, testInf
     cardOverrides: { suspended: true, lapses: 8 }
   });
 
-  const isPhone = testInfo.project.name.includes('phone');
   const page = await openWithSession(context, { path: '/notes' });
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: '필터', exact: true }).click();
   const leechOnly = page.getByRole('checkbox', { name: '거머리만' });
   await leechOnly.check();
-  const row = page
-    .locator(isPhone ? 'ul.card-list li.note-card' : 'tbody tr')
-    .filter({ hasText: sortText });
+  const row = await revealNoteRow(page, sortText);
   await expect(row).toBeVisible();
   await expect(row.getByText('보류', { exact: true })).toBeVisible();
 
@@ -210,6 +208,7 @@ test('scenario 6: leech filter, edit and unsuspend', async ({ context }, testInf
     await page.getByRole('checkbox', { name: '거머리만' }).check();
   }
 
+  await revealNoteRow(page, sortText);
   await page.getByRole('checkbox', { name: `${sortText} 선택` }).check();
   await page.getByRole('button', { name: '더보기 작업', exact: true }).click();
   await page.getByRole('button', { name: '보류 해제', exact: true }).click();

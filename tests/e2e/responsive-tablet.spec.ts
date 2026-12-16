@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   expectNoHorizontalOverflow,
   openWithSession,
+  revealNoteRow,
   seedDeck,
   seedNote,
   unique,
@@ -58,8 +59,8 @@ test('tablet 768px: home, study and note list avoid overflow and keep the detail
     });
     await expect(page.locator('table')).toBeVisible();
     await expect(page.locator('ul.card-list')).toHaveCount(0);
-    const row = page.locator('tbody tr').filter({ hasText: front });
-    await expect(row).toBeVisible({ timeout: 20_000 });
+    const row = await revealNoteRow(page, front);
+    await expect(row).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
     await row.getByRole('link', { name: front, exact: true }).click();
