@@ -147,6 +147,173 @@ describe('SyncEngine', () => {
     expect(await db.outbox.count()).toBe(0);
   });
 
+  it('completes a multi-page full pull from zero after a purge (F 8.25)', async () => {
+    const deckRow = (await db.deck.get('deck-1'))!;
+    const server = new FakeSyncServer({ now: () => NOW });
+    const page1 = {
+      epoch: 'epoch-1',
+      last_backup_at: null,
+      server_time: NOW,
+      next_since: 2_000,
+      has_more: true,
+      purged_through_seq: 5_000,
+      rows: {}
+    };
+    const page2 = {
+      epoch: 'epoch-1',
+      last_backup_at: null,
+      server_time: NOW,
+      next_since: 5_000,
+      has_more: false,
+      purged_through_seq: 5_000,
+      rows: {
+        deck: [{ ...deckRow, name: 'Server Deck', updated_at: NOW, server_seq: 4_500 }]
+      }
+    };
+    server.pull = async (params) => {
+      server.order.push('pull');
+      server.pulls.push(params);
+      if (params.since !== 0 && params.since < 5_000 && params.full_purge_seq !== 5_000) {
+        return { status: 410, body: null };
+      }
+      if (params.since === 0) return { status: 200, body: page1 };
+      if (params.since === 2_000) return { status: 200, body: page2 };
+      return { status: 200, body: { ...page2, next_since: params.since, rows: {} } };
+    };
+
+    const sync = engine(server);
+    const result = await sync.request('manual');
+
+    expect(result.state).toBe('idle');
+    expect(server.pulls).toHaveLength(2);
+    expect(server.pulls[0]?.full_purge_seq).toBeUndefined();
+    expect(server.pulls[1]).toMatchObject({ since: 2_000, full_purge_seq: 5_000 });
+    expect((await db.deck.get('deck-1'))?.name).toBe('Server Deck');
+    expect((await getSyncState(db)).last_server_seq).toBe(5_000);
+
+    // The following incremental sync does not send the full-pull marker and
+    // starts at the purge watermark returned as next_since.
+    const incremental = await sync.request('manual');
+    expect(incremental.state).toBe('idle');
+    expect(server.pulls).toHaveLength(3);
+    expect(server.pulls[2]?.since).toBe(5_000);
+    expect(server.pulls[2]?.full_purge_seq).toBeUndefined();
+  });
+
+  it('stops after one 410 recovery instead of looping (F 6절)', async () => {
+    await addNote('note-1');
+    const server = new FakeSyncServer({
+      now: () => NOW,
+      pullStatuses: [410, 410, 200]
+    });
+    const result = await engine(server).request('manual');
+
+    expect(result.state).toBe('error');
+    expect(server.pulls).toHaveLength(2);
+  });
+
+  it('continues reset local copy full pull past purged watermark (F 8.25)', async () => {
+    await addNote('note-local');
+    const server = new FakeSyncServer({ now: () => NOW });
+    const page1 = {
+      epoch: 'epoch-1',
+      last_backup_at: null,
+      server_time: NOW,
+      next_since: 2_000,
+      has_more: true,
+      purged_through_seq: 5_000,
+      rows: {}
+    };
+    const page2 = {
+      epoch: 'epoch-1',
+      last_backup_at: null,
+      server_time: NOW,
+      next_since: 5_000,
+      has_more: false,
+      purged_through_seq: 5_000,
+      rows: {}
+    };
+    server.pull = async (params) => {
+      server.order.push('pull');
+      server.pulls.push(params);
+      if (params.since !== 0 && params.since < 5_000 && params.full_purge_seq !== 5_000) {
+        return { status: 410, body: null };
+      }
+      if (params.since === 0) return { status: 200, body: page1 };
+      if (params.since === 2_000) return { status: 200, body: page2 };
+      return { status: 200, body: { ...page2, next_since: params.since } };
+    };
+
+    const result = await engine(server).resetLocalCopy();
+
+    expect(result.state).toBe('idle');
+    expect(server.pulls).toHaveLength(2);
+    expect(server.pulls[1]).toMatchObject({ since: 2_000, full_purge_seq: 5_000 });
+    expect(await db.note.get('note-local')).toBeUndefined();
+    expect((await getSyncState(db)).last_server_seq).toBe(5_000);
+  });
+
+  it('retries reset local copy once on mid-pull 410 and stops on a second 410', async () => {
+    await addNote('note-local');
+    const server = new FakeSyncServer({ now: () => NOW });
+    const page1 = (purged: number) => ({
+      epoch: 'epoch-1',
+      last_backup_at: null,
+      server_time: NOW,
+      next_since: 2_000,
+      has_more: true,
+      purged_through_seq: purged,
+      rows: {}
+    });
+    const page2 = {
+      epoch: 'epoch-1',
+      last_backup_at: null,
+      server_time: NOW,
+      next_since: 6_000,
+      has_more: false,
+      purged_through_seq: 6_000,
+      rows: {}
+    };
+    let currentWatermark = 5_000;
+    let advanceOnNextPage = true;
+    server.pull = async (params) => {
+      server.order.push('pull');
+      server.pulls.push(params);
+      if (params.since === 0) {
+        const body = page1(currentWatermark);
+        if (advanceOnNextPage && server.pulls.length === 1) currentWatermark = 6_000;
+        return { status: 200, body };
+      }
+      if (params.full_purge_seq !== currentWatermark) {
+        return { status: 410, body: null };
+      }
+      return { status: 200, body: page2 };
+    };
+
+    const result = await engine(server).resetLocalCopy();
+    expect(result.state).toBe('idle');
+    expect(server.pulls).toHaveLength(4);
+    expect(server.pulls[1]?.full_purge_seq).toBe(5_000);
+    expect(server.pulls[3]?.full_purge_seq).toBe(6_000);
+    expect(await db.note.get('note-local')).toBeUndefined();
+    expect((await getSyncState(db)).last_server_seq).toBe(6_000);
+
+    // A second 410 during the retry stops without a third attempt.
+    advanceOnNextPage = false;
+    const failing = new FakeSyncServer({ now: () => NOW });
+    failing.pull = async (params) => {
+      failing.order.push('pull');
+      failing.pulls.push(params);
+      if (params.since === 0) {
+        return { status: 200, body: page1(currentWatermark) };
+      }
+      return { status: 410, body: null };
+    };
+    const failed = await engine(failing).resetLocalCopy();
+    expect(failed.state).toBe('error');
+    expect(failing.pulls).toHaveLength(4);
+  });
+
   it('detects a counts mismatch only when the outbox is empty', async () => {
     await addNote('note-1');
     await db.note.delete('note-1');

@@ -13,13 +13,23 @@ describe('http pull query contract', () => {
 
     await transport.pull({ since: 0, epoch: '', protocol: SYNC_PROTOCOL, counts: false });
     await transport.pull({ since: 12, epoch: 'epoch-1', protocol: SYNC_PROTOCOL, counts: false });
+    await transport.pull({
+      since: 12,
+      epoch: 'epoch-1',
+      protocol: SYNC_PROTOCOL,
+      counts: false,
+      full_purge_seq: 345
+    });
 
     const first = new URL(urls[0]!, 'http://localhost').searchParams;
     const second = new URL(urls[1]!, 'http://localhost').searchParams;
+    const third = new URL(urls[2]!, 'http://localhost').searchParams;
 
     expect(first.has('epoch')).toBe(false);
     expect(pullQuerySchema.parse(Object.fromEntries(first)).epoch).toBeUndefined();
     expect(second.get('epoch')).toBe('epoch-1');
     expect(pullQuerySchema.parse(Object.fromEntries(second)).epoch).toBe('epoch-1');
+    expect(third.get('full_purge_seq')).toBe('345');
+    expect(pullQuerySchema.parse(Object.fromEntries(third)).full_purge_seq).toBe(345);
   });
 });

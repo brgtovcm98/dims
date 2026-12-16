@@ -255,41 +255,59 @@ export class SyncEngine {
     const pages: PullPage[] = [];
     try {
       const state = await getSyncState(this.db);
-      let since = 0;
-      let epoch = state.server_epoch || 'reset';
-      for (let pageIndex = 0; pageIndex < 1000; pageIndex += 1) {
-        const page = await this.transport.pull({
-          since,
-          epoch,
-          protocol: SYNC_PROTOCOL,
-          counts: true
-        });
-        if (page.status === 401) {
-          errors.push('reset pull: HTTP 401');
-          return await this.failResetBeforeClear('auth_required', errors, previousPaused);
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        pages.length = 0;
+        let since = 0;
+        let epoch = state.server_epoch;
+        let fullPurgeSeq: number | undefined;
+        let restart = false;
+        for (let pageIndex = 0; pageIndex < 1000; pageIndex += 1) {
+          const page = await this.transport.pull({
+            since,
+            epoch,
+            protocol: SYNC_PROTOCOL,
+            counts: true,
+            ...(since > 0 && fullPurgeSeq !== undefined ? { full_purge_seq: fullPurgeSeq } : {})
+          });
+          if (page.status === 401) {
+            errors.push('reset pull: HTTP 401');
+            return await this.failResetBeforeClear('auth_required', errors, previousPaused);
+          }
+          if (page.status === 403) {
+            errors.push('reset pull: HTTP 403');
+            return await this.failResetBeforeClear('device_revoked', errors, previousPaused);
+          }
+          if (page.status === 426) {
+            errors.push('reset pull: HTTP 426');
+            return await this.failResetBeforeClear('upgrade_required', errors, previousPaused);
+          }
+          if (page.status === 410) {
+            if (attempt === 0) {
+              restart = true;
+              break;
+            }
+            errors.push('reset pull: HTTP 410');
+            return await this.failResetBeforeClear('error', errors, previousPaused);
+          }
+          if (page.status !== 200 || !page.body) {
+            errors.push(`reset pull: HTTP ${page.status}`);
+            return await this.failResetBeforeClear('error', errors, previousPaused);
+          }
+          const body = page.body;
+          pages.push(body);
+          if (fullPurgeSeq === undefined && body.purged_through_seq !== undefined) {
+            fullPurgeSeq = body.purged_through_seq;
+          }
+          epoch = body.epoch || epoch;
+          const nextSince = Math.max(body.next_since ?? 0, 0);
+          if (body.has_more && nextSince <= since) {
+            errors.push('reset pull: cursor did not advance');
+            return await this.failResetBeforeClear('error', errors, previousPaused);
+          }
+          since = Math.max(since, nextSince);
+          if (!body.has_more) break;
         }
-        if (page.status === 403) {
-          errors.push('reset pull: HTTP 403');
-          return await this.failResetBeforeClear('device_revoked', errors, previousPaused);
-        }
-        if (page.status === 426) {
-          errors.push('reset pull: HTTP 426');
-          return await this.failResetBeforeClear('upgrade_required', errors, previousPaused);
-        }
-        if (page.status !== 200 || !page.body) {
-          errors.push(`reset pull: HTTP ${page.status}`);
-          return await this.failResetBeforeClear('error', errors, previousPaused);
-        }
-        const body = page.body;
-        pages.push(body);
-        epoch = body.epoch || epoch;
-        const nextSince = Math.max(body.next_since ?? 0, 0);
-        if (body.has_more && nextSince <= since) {
-          errors.push('reset pull: cursor did not advance');
-          return await this.failResetBeforeClear('error', errors, previousPaused);
-        }
-        since = Math.max(since, nextSince);
-        if (!body.has_more) break;
+        if (!restart) break;
       }
     } catch (error) {
       errors.push(error instanceof Error ? error.message : 'reset pull failed');
@@ -451,13 +469,19 @@ export class SyncEngine {
       // only computes counts on the last page (`has_more = false`), so a
       // multi-page sync would otherwise never receive them.
       this.update({ pullProgress: { notes: 0, media: 0 } });
+      let fullPull = false;
+      let fullPurgeSeq: number | undefined;
       for (let pageIndex = 0; pageIndex < 1000; pageIndex += 1) {
         const state = await getSyncState(this.db);
+        if (pageIndex === 0) fullPull = state.last_server_seq === 0;
         const page = await this.transport.pull({
           since: state.last_server_seq,
           epoch: state.server_epoch,
           protocol: SYNC_PROTOCOL,
-          counts
+          counts,
+          ...(fullPull && state.last_server_seq > 0 && fullPurgeSeq !== undefined
+            ? { full_purge_seq: fullPurgeSeq }
+            : {})
         });
 
         if (page.status === 401) {
@@ -511,6 +535,9 @@ export class SyncEngine {
         }
 
         const body = page.body;
+        if (fullPull && fullPurgeSeq === undefined && body.purged_through_seq !== undefined) {
+          fullPurgeSeq = body.purged_through_seq;
+        }
         const progress = this.status.pullProgress ?? { notes: 0, media: 0 };
         this.update({
           pullProgress: {

@@ -27,19 +27,29 @@ export function errorBody(
     : { error: { code, message, details } };
 }
 
+function errorResponse(
+  status: number,
+  code: DomainErrorCode,
+  message: string,
+  details?: Record<string, unknown>
+): Response {
+  return Response.json(errorBody(code, message, details), {
+    status,
+    headers: { 'Cache-Control': 'no-store' }
+  });
+}
+
 export function fail(
   code: DomainErrorCode,
   message: string,
   details?: Record<string, unknown>
 ): Response {
-  return Response.json(errorBody(code, message, details), { status: DOMAIN_ERROR_STATUS[code] });
+  return errorResponse(DOMAIN_ERROR_STATUS[code], code, message, details);
 }
 
 export function toErrorResponse(error: unknown): Response {
   if (isDomainError(error)) {
-    return Response.json(errorBody(error.code, error.message, error.details), {
-      status: error.status
-    });
+    return errorResponse(error.status, error.code, error.message, error.details);
   }
 
   if (error instanceof ZodError) {
