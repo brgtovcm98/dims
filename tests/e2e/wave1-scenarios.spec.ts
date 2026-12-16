@@ -37,6 +37,19 @@ function statusButton(page: import('@playwright/test').Page) {
   return page.locator('button.status').first();
 }
 
+async function setMoreMenuWithKeyboard(
+  page: import('@playwright/test').Page,
+  open: boolean
+): Promise<void> {
+  await tabTo(page, /더보기/);
+  const details = page.locator('details.more');
+  const isOpen = await details.evaluate((element) => (element as HTMLDetailsElement).open);
+  if (isOpen !== open) await page.keyboard.press('Enter');
+  await expect
+    .poll(() => details.evaluate((element) => (element as HTMLDetailsElement).open))
+    .toBe(open);
+}
+
 test('scenario 1: login, create a deck and note, study one cycle with all ratings', async ({
   page
 }) => {
@@ -418,8 +431,7 @@ test('scenario 10: the scenario 1 flow works with keyboard only', async ({ page 
       })
       .toBe(reviewsBefore + 1);
     await expect(ratingButton).toHaveCount(0, { timeout: 10_000 });
-    await tabTo(page, /더보기/);
-    await page.keyboard.press('Enter');
+    await setMoreMenuWithKeyboard(page, true);
     await tabTo(page, /되돌리기/);
     const undosBefore = (await localRows<{ id: string }>(page, 'review_undo')).length;
     await page.keyboard.press('Enter');
@@ -428,12 +440,14 @@ test('scenario 10: the scenario 1 flow works with keyboard only', async ({ page 
         timeout: 10_000
       })
       .toBe(undosBefore + 1);
-    await tabTo(page, /더보기/);
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: '정답 보기', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '정답 보기', exact: true })).toBeVisible({
+      timeout: 10_000
+    });
+    await setMoreMenuWithKeyboard(page, false);
   }
 
   await tabTo(page, /정답 보기/);
+  await expect(page.getByRole('button', { name: '정답 보기', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: /^쉬움/ })).toBeEnabled({ timeout: 10_000 });
   await tabTo(page, /^쉬움/);

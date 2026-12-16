@@ -987,39 +987,47 @@ export async function selectWithKeyboard(
     timeout: 15_000
   });
   await tabTo(page, labelPattern);
+  const target = await page.evaluate((text) => {
+    const select = document.activeElement as HTMLSelectElement | null;
+    if (!select || select.tagName !== 'SELECT') return null;
+    const texts = Array.from(select.options).map((option) => option.textContent ?? '');
+    const targetIndex = texts.findIndex((option) => option.includes(text));
+    if (targetIndex < 0) return null;
+    const targetText = texts[targetIndex]!;
+    let prefix = targetText;
+    for (let length = 1; length <= targetText.length; length += 1) {
+      const candidate = targetText.slice(0, length).toLowerCase();
+      if (
+        texts.every(
+          (option, index) => index === targetIndex || !option.toLowerCase().startsWith(candidate)
+        )
+      ) {
+        prefix = targetText.slice(0, length);
+        break;
+      }
+    }
+    return {
+      alreadySelected: select.selectedOptions[0]?.textContent?.includes(text) ?? false,
+      prefix
+    };
+  }, optionText);
+  if (!target) {
+    throw new Error(`selectWithKeyboard: focused select does not contain ${optionText}`);
+  }
+  if (target.alreadySelected) return;
+
   const selectedText = () =>
     page.evaluate(
       () =>
         (document.activeElement as HTMLSelectElement | null)?.selectedOptions?.[0]?.textContent ??
         ''
     );
-
-  const waitSelected = async (timeout = 1_000): Promise<boolean> => {
-    try {
-      await expect.poll(selectedText, { timeout, intervals: [20, 20, 50] }).toContain(optionText);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  if ((await selectedText()).includes(optionText)) return;
-
-  await page.keyboard.type(optionText.slice(0, 12));
-  if (await waitSelected()) return;
-
-  for (let index = 0; index < 80; index += 1) {
-    await page.keyboard.press('ArrowDown');
-    if ((await selectedText()).includes(optionText)) return;
+  await page.keyboard.type(target.prefix);
+  try {
+    await expect
+      .poll(selectedText, { timeout: 2_000, intervals: [10, 20, 50] })
+      .toContain(optionText);
+  } catch {
+    throw new Error(`selectWithKeyboard: could not select ${optionText}`);
   }
-
-  await page.keyboard.press('End');
-  if (await waitSelected()) return;
-  for (let index = 0; index < 80; index += 1) {
-    if ((await selectedText()).includes(optionText)) return;
-    await page.keyboard.press('ArrowUp');
-  }
-
-  await page.keyboard.type(optionText.slice(0, 12));
-  if (await waitSelected(2_000)) return;
-  throw new Error(`selectWithKeyboard: could not select ${optionText}`);
 }
