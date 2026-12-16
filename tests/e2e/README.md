@@ -19,4 +19,21 @@ spec은 `resetServerSettings()`로 앞뒤에서 서버 설정을 초기화한다
 
 CI 실패 시 `playwright-report/`와 `test-results/`를 아티팩트로 저장한다.
 사설 HTTPS에서의 `crypto.subtle` 동작은 실제 휴대전화에서 확인한다. 서비스 워커를 사용한
-오프라인 새로고침은 M6에서 검증한다.
+오프라인 새로고침은 `m6-pwa.spec.ts`에서 검증한다.
+
+## 서비스 워커 두 빌드 업데이트 E2E (`npm run test:e2e:sw`)
+
+기본 `npm run test:e2e`와 분리된 `playwright.sw.config.ts`로 `sw-update.spec.ts`만 실행한다.
+`npm run test:e2e:sw`는 미리 빌드된 산출물에 의존하지 않고, `DIMS_BUILD_VERSION` 환경변수로
+버전 이름을 고정한 빌드 두 개(버전 A·B)를 만들어 각각 임시 디렉터리에 복사한다. 그 뒤 실행 전용
+임시 `DATA_DIR`와 별도 주소(기본 `http://127.0.0.1:4202`, `E2E_PORT`로 변경)에서 `node` 서버를
+A 빌드로 띄우고, 테스트 중간에 같은 주소의 서버를 B 빌드로 교체한다. 끝나면 서버 프로세스와
+임시 빌드·`DATA_DIR`를 정리한다.
+
+검증 내용: A 설치·프리캐시, 오프라인에서 캐시한 `(local)` 셸 진입, B 서버 전환 뒤
+`registration.update()`로 B 감지, `waiting` 상태와 C2 배너, [새로고침] 클릭 전까지 controller가
+A 그대로이고 자동 `skipWaiting`이 없음, 클릭 뒤 `SKIP_WAITING`→`controllerchange`→새 버전 활성,
+옛 `dims-shell-<A>` 캐시 삭제와 `dims-shell-<B>` 존재, 미전송 아웃박스와 IndexedDB 로컬 사본
+보존. 기본 `playwright.config.ts` 프로젝트는 이 spec을 `testIgnore`로 제외한다. 루트
+`npm run build`는 기본 타임스탬프 버전을 그대로 쓰고, `DIMS_BUILD_VERSION`이 없으면 동작이 바뀌지
+않는다.

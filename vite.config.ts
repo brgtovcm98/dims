@@ -82,10 +82,14 @@ function securityHeadersPlugin(dev: boolean): Plugin {
 
 export default defineConfig(({ command }) => {
   const dev = command === 'serve';
+  const buildVersion = process.env.DIMS_BUILD_VERSION?.trim();
   return {
     plugins: [
       securityHeadersPlugin(dev),
       sveltekit({
+        // Fixed only for tests that compare two builds (J 11절); production
+        // keeps SvelteKit's default timestamp version.
+        ...(buildVersion ? { version: { name: buildVersion } } : {}),
         adapter: securityHeadersAdapter(),
         // The service worker serves one cached shell for nested (local) paths;
         // root-relative build asset URLs keep the shell portable (J 11절).

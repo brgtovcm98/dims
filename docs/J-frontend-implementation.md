@@ -354,6 +354,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 - 활성화(`activate`): 현재 `dims-shell-<version>`이 아닌 `dims-shell-*` 캐시를 지운다. `clients.claim()`이나 자동 `skipWaiting()`은 하지 않는다.
 - 갱신: 새 워커가 `waiting`이면 C2를 띄우고, 사용자가 [새로고침]을 누르면 `{ type: 'SKIP_WAITING' }` 메시지 → 워커가 `skipWaiting()` → `controllerchange`에서 한 번 새로고침([먼저 동기화]는 `app.syncNow()`만 호출하고 배너를 유지). 자동으로 `skipWaiting`하지 않는다(학습 중 새로고침 방지).
 - 설치 안내(D09)와 지속 저장 요청(`navigator.storage.persist()`)은 설치 직후와 설정 기기 섹션에서 한다(F 7절).
+- 빌드 버전(`$app/env`의 `version`, `dims-shell-<version>`)은 `vite.config.ts`의 `sveltekit({ version: { name } })` 기본값(빌드 시각)을 쓰되, 테스트에서 두 빌드를 구분해야 할 때는 `DIMS_BUILD_VERSION` 환경변수로만 이름을 고정한다(미설정 시 기본 동작 유지).
 - 웹 매니페스트는 `static/manifest.webmanifest`, 아이콘은 `static/icons/`의 192·512 PNG와 maskable 192·512 PNG 정적 파일이다(생성 스크립트를 두지 않는다). 이름·짧은 이름은 `Dims`, `display: standalone`, `start_url`·`scope`는 `/`, 배경·테마 색은 토큰 값(밝게 `--dims-canvas`/`--dims-paper` 계열)을 쓴다. `app.html`에서 매니페스트를 연결하고 밝게·어둡게 `theme-color` 메타를 둔다.
 
 ## 12. 테스트 배치
@@ -366,6 +367,7 @@ Figma 변수 모음 `Dims · UI`(밝게·어둡게 두 모드)를 CSS 변수로 
 | 화면 시나리오 | E2E(Playwright) 세로 폰 360×800·데스크톱 1280×800 | H 9절 1~17 |
 | 가로 폰·태블릿 레이아웃 | E2E(Playwright) 가로 폰 844×390·태블릿 폭 768px 최소 시나리오(홈·학습·노트 목록 가로 넘침, 노트 상세 패널 전환) | H 2절, H 9절 |
 | 오프라인 | Playwright 네트워크 차단 | H 9절 8, 9 |
+| 서비스 워커 두 빌드 업데이트(오프라인 셸, A→B 감지·`waiting`·C2, `SKIP_WAITING` 활성화, 캐시 교체, 자동 `skipWaiting` 없음, 로컬 사본·아웃박스 보존) | E2E(Playwright) `npm run test:e2e:sw` — 기본 `test:e2e` 제외 | J 11절, G 4절, H C2 |
 | 키보드 학습 | Playwright | H 9절 10 |
 
 실행 명령은 M0에서 `package.json` 스크립트가 생기면 AGENTS.md에 적는다. 화면 변경은 dev 서버를 띄워 360px 폰·768px 태블릿·데스크톱 뷰포트에서 직접 확인하고, `(local)` 화면은 네트워크를 끊은 상태도 확인한다(CLAUDE.md).
