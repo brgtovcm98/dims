@@ -2,6 +2,8 @@
   import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import Icon from './Icon.svelte';
+  import MenuItem from './MenuItem.svelte';
+  import MenuPanel from './MenuPanel.svelte';
   import { hrefSuffix } from '../paths.js';
 
   let { groupName, onrename }: { groupName: string; onrename: () => void } = $props();
@@ -95,36 +97,36 @@
     <Icon name="more" />
   </button>
   {#if open}
-    <div
-      class="menu-pop"
-      id={menuId}
-      role="menu"
-      aria-label={`${groupName} 그룹 메뉴`}
-      tabindex="-1"
-      bind:this={menu}
-      onkeydown={onMenuKeydown}
-    >
-      <a
-        class="menu-item"
-        role="menuitem"
-        href={resolve(`/(local)/study/group${hrefSuffix({ query: { name: groupName } })}`)}
-        onclick={() => void hideMenu(false)}
+    <div class="menu-pop" bind:this={menu}>
+      <MenuPanel
+        border="line"
+        id={menuId}
+        role="menu"
+        aria-label={`${groupName} 그룹 메뉴`}
+        tabindex={-1}
+        onkeydown={onMenuKeydown}
       >
-        <Icon name="play" />
-        <span>그룹 학습</span>
-      </a>
-      <button
-        type="button"
-        class="menu-item"
-        role="menuitem"
-        onclick={() => {
-          void hideMenu(false);
-          onrename();
-        }}
-      >
-        <Icon name="pencil" />
-        <span>그룹 이름 변경</span>
-      </button>
+        <MenuItem
+          role="menuitem"
+          bold
+          href={resolve(`/(local)/study/group${hrefSuffix({ query: { name: groupName } })}`)}
+          onclick={() => void hideMenu(false)}
+        >
+          <Icon name="play" />
+          <span>그룹 학습</span>
+        </MenuItem>
+        <MenuItem
+          role="menuitem"
+          bold
+          onclick={() => {
+            void hideMenu(false);
+            onrename();
+          }}
+        >
+          <Icon name="pencil" />
+          <span>그룹 이름 변경</span>
+        </MenuItem>
+      </MenuPanel>
     </div>
   {/if}
 </div>
@@ -158,40 +160,5 @@
     top: calc(100% + 4px);
     z-index: 30;
     min-width: 176px;
-    padding: 6px;
-    background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    box-shadow: var(--dims-shadow-popover);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .menu-item {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    width: 100%;
-    min-height: 40px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink);
-    text-align: left;
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .menu-item:hover,
-  .menu-item:focus-visible {
-    background: var(--dims-soft);
-  }
-
-  .menu-item :global(svg) {
-    color: var(--dims-ink-muted);
-    flex: 0 0 auto;
   }
 </style>
