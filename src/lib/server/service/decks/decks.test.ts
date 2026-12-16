@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { deck } from '../../db/schema.js';
 import { createTestDatabase, type TestDatabase } from '../../db/testing.js';
 import type { ServiceContext } from '../context.js';
-import { create, deckNameExists, resolveDeckNameConflict } from './index.js';
+import { getQueue } from '../study/queue.js';
+import { insertCard, insertNote } from '../study/testing.js';
+import { create, deckNameExists, listWithCounts, resolveDeckNameConflict } from './index.js';
 
 const NOW = 1_700_000_100_000;
 
@@ -65,5 +67,42 @@ describe('resolveDeckNameConflict', () => {
 
     current.db.update(deck).set({ deletedAt: NOW }).where(eq(deck.id, 'deck-1')).run();
     expect(resolveDeckNameConflict(current.db, 'G', 'Deck')).toBe('Deck');
+  });
+});
+
+describe('decks.listWithCounts', () => {
+  it('matches per-target getQueue counts for the page decks and every group', () => {
+    create(ctx, { id: 'deck-1', groupName: 'G', name: 'One' });
+    create(ctx, { id: 'deck-2', groupName: 'G', name: 'Two' });
+    create(ctx, { id: 'deck-3', name: 'Three' });
+    insertNote(current.db, { id: 'note-1', deckId: 'deck-1' });
+    insertNote(current.db, { id: 'note-2', deckId: 'deck-2' });
+    insertNote(current.db, { id: 'note-3', deckId: 'deck-3' });
+    insertCard(current.db, { id: 'card-1', noteId: 'note-1', deckId: 'deck-1' });
+    insertCard(current.db, { id: 'card-2', noteId: 'note-2', deckId: 'deck-2' });
+    insertCard(current.db, { id: 'card-3', noteId: 'note-3', deckId: 'deck-3' });
+
+    const result = listWithCounts(ctx, { limit: 2 });
+    expect(result.decks.map((item) => item.id)).toEqual(['deck-1', 'deck-2']);
+    expect(result.next_cursor).toBe('deck-2');
+
+    const studyCtx = {
+      db: current.db,
+      now: ctx.now,
+      deviceId: ctx.deviceId ?? '',
+      deviceSeq: 0
+    };
+    const expectedCounts = (target: { deckId: string } | { groupName: string }) => {
+      const queue = getQueue(studyCtx, target);
+      return {
+        new: queue.counts.new,
+        learning: queue.counts.learningToday + queue.counts.dayLearning,
+        review: queue.counts.reviews
+      };
+    };
+    expect(result.decks[0]!.counts).toEqual(expectedCounts({ deckId: 'deck-1' }));
+    expect(result.decks[1]!.counts).toEqual(expectedCounts({ deckId: 'deck-2' }));
+    expect(result.groups).toEqual([{ name: 'G', counts: expectedCounts({ groupName: 'G' }) }]);
+    expect(result.groups[0]!.counts.new).toBe(2);
   });
 });

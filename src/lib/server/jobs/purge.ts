@@ -63,8 +63,11 @@ export function runPurgeJob(input: {
         )
         .returning({ id: note.id, serverSeq: note.serverSeq })
         .all();
-      for (const row of deletedNotes) {
-        tx.run(sql`DELETE FROM note_fts WHERE note_id = ${row.id}`);
+      if (deletedNotes.length > 0) {
+        // `note_id` is UNINDEXED in the FTS5 table, so a per-note DELETE scans
+        // the whole table each time. Delete the id set in one statement.
+        const ids = JSON.stringify(deletedNotes.map((row) => row.id));
+        tx.run(sql`DELETE FROM note_fts WHERE note_id IN (SELECT value FROM json_each(${ids}))`);
       }
       const deletedDecks = tx
         .delete(deck)

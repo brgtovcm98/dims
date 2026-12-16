@@ -470,4 +470,50 @@ describe('tombstone purge job (B 1·4절, G 3절, I 8절)', () => {
     expect(db.db.select().from(deck).where(eq(deck.id, 'deck-active')).get()).toBeDefined();
     expect(db.sqlite.prepare('SELECT note_id FROM note_fts').all()).toEqual([]);
   });
+
+  it('bulk-deletes FTS rows for many purged notes and keeps active notes indexed', () => {
+    const db = setup();
+    const dataDir = db.dir;
+    insertDeck(db, 'deck-old', OLD, 40);
+    insertDeck(db, 'deck-active', null, 10);
+    const insertFts = db.sqlite.prepare('INSERT INTO note_fts (note_id, body) VALUES (?, ?)');
+
+    for (let index = 0; index < 500; index += 1) {
+      const id = `note-old-${String(index).padStart(3, '0')}`;
+      insertNote(db, id, 'deck-old', 'deleted', OLD, 100 + index);
+      insertFts.run(id, `old body ${index}`);
+    }
+    for (let index = 0; index < 3; index += 1) {
+      const id = `note-active-${index}`;
+      insertNote(db, id, 'deck-active', 'active', null, 2000 + index);
+      insertFts.run(id, `keep body ${index}`);
+    }
+
+    const result = runPurgeJob({ db, dataDir, now: NOW });
+
+    expect(result.purged).toEqual({ note_tag: 0, card: 0, note: 500, deck: 1 });
+    expect(result.max_purged_seq).toBe(599);
+    expect(result.purged_through_seq).toBe(599);
+    expect(
+      db.db
+        .select()
+        .from(note)
+        .all()
+        .map((row) => row.id)
+        .sort()
+    ).toEqual(['note-active-0', 'note-active-1', 'note-active-2']);
+    const ftsIds = (
+      db.sqlite.prepare('SELECT note_id FROM note_fts ORDER BY note_id').all() as Array<{
+        note_id: string;
+      }>
+    ).map((row) => row.note_id);
+    expect(ftsIds).toEqual(['note-active-0', 'note-active-1', 'note-active-2']);
+    expect(
+      db.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM note_fts WHERE note_id IN (SELECT id FROM note WHERE id LIKE 'note-old-%')"
+        )
+        .get()
+    ).toEqual({ count: 0 });
+  });
 });

@@ -28,7 +28,8 @@ import {
   EMPTY_FILTERS
 } from '../../src/lib/ui/notes/model.js';
 import { searchNotes } from '../../src/lib/server/service/search/index.js';
-import { getQueue } from '../../src/lib/server/service/study/index.js';
+import { listWithCounts } from '../../src/lib/server/service/decks/index.js';
+import { getQueue, getStats } from '../../src/lib/server/service/study/index.js';
 import { buildQueue } from '../../src/lib/core/queue/build.js';
 import { dayStart, nextDayStart } from '../../src/lib/core/time/day.js';
 import {
@@ -698,7 +699,41 @@ async function runServiceMeasurements(seedDir: string): Promise<Metric[]> {
         meta: {
           decks: deckDeckIds.length,
           groups: groupNames.length,
-          note: 'sequential per-target calls; home uses batch buildQueues on client'
+          note: 'sequential per-target getQueue calls (not a production path; home uses client batch buildQueues)'
+        }
+      })
+    );
+
+    const statsWarmup = timedSync(() => getStats(ctx)).ms;
+    const statsRuns: number[] = [];
+    const statsWarm = getStats(ctx);
+    for (let index = 0; index < RUNS; index += 1) {
+      statsRuns.push(timedSync(() => getStats(ctx)).ms);
+    }
+    metrics.push(
+      metric('mcp_get_stats', statsWarmup, statsRuns, {
+        targetMs: 300,
+        meta: {
+          decks: statsWarm.decks.length,
+          groups: statsWarm.groups.length,
+          engine: 'service getStats (MCP get_stats)'
+        }
+      })
+    );
+
+    const listDecksWarmup = timedSync(() => listWithCounts(ctx, { limit: 20 })).ms;
+    const listDecksRuns: number[] = [];
+    const listDecksWarm = listWithCounts(ctx, { limit: 20 });
+    for (let index = 0; index < RUNS; index += 1) {
+      listDecksRuns.push(timedSync(() => listWithCounts(ctx, { limit: 20 })).ms);
+    }
+    metrics.push(
+      metric('mcp_list_decks', listDecksWarmup, listDecksRuns, {
+        meta: {
+          decks: listDecksWarm.decks.length,
+          groups: listDecksWarm.groups.length,
+          limit: 20,
+          engine: 'service listWithCounts (MCP list_decks)'
         }
       })
     );
