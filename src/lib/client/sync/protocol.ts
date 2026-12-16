@@ -45,6 +45,8 @@ export interface PullParams {
   epoch: string;
   protocol: number;
   counts: boolean;
+  /** Full-pull continuation watermark (F 4절); omitted on incremental pulls. */
+  full_purge_seq?: number;
 }
 
 /** `POST /api/v1/media` response: the stored media row summary (I 5절). */

@@ -5,7 +5,7 @@ import { media, serverSyncState } from '../../db/schema.js';
 import { pullSync } from './pull.js';
 import { pushSync } from './push.js';
 import type { SyncOp } from '../../../shared/schema/sync.js';
-import { SYNC_PROTOCOL } from '../../../shared/limits.js';
+import { SYNC_PROTOCOL, SYNC_PULL_MAX_ROWS } from '../../../shared/limits.js';
 import { SERVER_SYNC_STATE_ID } from '../../db/seq.js';
 import {
   ctxFor,
@@ -42,17 +42,21 @@ async function push(db: TestDatabase, ops: SyncOp[]) {
 
 function pull(
   db: TestDatabase,
-  query: { since?: number; epoch?: string; counts?: boolean; protocol?: number }
+  query: {
+    since?: number;
+    epoch?: string;
+    counts?: boolean;
+    protocol?: number;
+    full_purge_seq?: number;
+  }
 ) {
-  return pullSync(
-    { ...ctxFor(db, 'device-1'), lastBackupAt: SYNC_NOW - 1_000 },
-    {
-      protocol: query.protocol ?? SYNC_PROTOCOL,
-      since: query.since ?? 0,
-      ...(query.epoch === undefined ? {} : { epoch: query.epoch }),
-      counts: query.counts ?? false
-    }
-  );
+  return pullSync({ ...ctxFor(db, 'device-1'), lastBackupAt: SYNC_NOW - 1_000 }, {
+    protocol: query.protocol ?? SYNC_PROTOCOL,
+    since: query.since ?? 0,
+    ...(query.epoch === undefined ? {} : { epoch: query.epoch }),
+    counts: query.counts ?? false,
+    ...(query.full_purge_seq === undefined ? {} : { full_purge_seq: query.full_purge_seq })
+  } as Parameters<typeof pullSync>[1]);
 }
 
 function expectDomainError(fn: () => unknown, code: string): void {
@@ -183,6 +187,140 @@ describe('sync pull scenarios (F 8절, server side)', () => {
     expect(full.counts).toEqual({ deck: 1, note: 0, card: 0, note_tag: 0 });
     const deckRow = (full.rows.deck[0] ?? {}) as { id?: string };
     expect(deckRow.id).toBe('deck-1');
+  });
+
+  it('continues a full pull from zero past purged_through_seq across pages (F 8.25)', () => {
+    const db = setup();
+    const startSeq = 100_000;
+    const rowCount = SYNC_PULL_MAX_ROWS + 5;
+    for (let index = 1; index <= rowCount; index += 1) {
+      db.db
+        .insert(media)
+        .values({
+          sha256: `sha-${index}`,
+          originalFilename: `file-${index}`,
+          mime: 'image/png',
+          size: 1,
+          createdAt: SYNC_NOW,
+          updatedAt: SYNC_NOW,
+          deletedAt: null,
+          deviceId: 'device-1',
+          serverSeq: startSeq + index
+        })
+        .run();
+    }
+    const purgedThroughSeq = startSeq + 10_000;
+    db.db
+      .update(serverSyncState)
+      .set({ purgedThroughSeq })
+      .where(eq(serverSyncState.id, SERVER_SYNC_STATE_ID))
+      .run();
+
+    const first = pull(db, { since: 0 });
+    const firstMedia = first.rows.media?.length ?? 0;
+    expect(first.has_more).toBe(true);
+    expect(first.next_since).toBeGreaterThan(startSeq);
+    expect(first.next_since).toBeLessThan(purgedThroughSeq);
+    expect(first.purged_through_seq).toBe(purgedThroughSeq);
+    expect(firstMedia).toBeGreaterThan(0);
+
+    // An old incremental cursor (or a continuation without the matching
+    // watermark, or with a stale epoch) is still rejected with 410.
+    expectDomainError(() => pull(db, { since: first.next_since }), 'gone');
+    expectDomainError(
+      () => pull(db, { since: first.next_since, full_purge_seq: purgedThroughSeq - 1 }),
+      'gone'
+    );
+    expectDomainError(
+      () =>
+        pull(db, {
+          since: first.next_since,
+          epoch: 'other-epoch',
+          full_purge_seq: purgedThroughSeq
+        }),
+      'gone'
+    );
+
+    const second = pull(db, {
+      since: first.next_since,
+      full_purge_seq: first.purged_through_seq,
+      counts: true
+    });
+    expect(second.has_more).toBe(false);
+    expect(second.rows.media).toHaveLength(rowCount - firstMedia);
+    expect(second.next_since).toBe(purgedThroughSeq);
+    expect(second.purged_through_seq).toBe(purgedThroughSeq);
+    expect(second.counts).toEqual({ deck: 0, note: 0, card: 0, note_tag: 0 });
+
+    // The next incremental pull starts at or above the purge watermark.
+    const incremental = pull(db, { since: second.next_since, epoch: second.epoch });
+    expect(incremental.has_more).toBe(false);
+    expect(incremental.rows.media).toHaveLength(0);
+  });
+
+  it('forces a restart when purge advances during a full pull (F 8.25)', () => {
+    const db = setup();
+    const startSeq = 200_000;
+    for (let index = 1; index <= SYNC_PULL_MAX_ROWS + 1; index += 1) {
+      db.db
+        .insert(media)
+        .values({
+          sha256: `mid-sha-${index}`,
+          originalFilename: `mid-${index}`,
+          mime: 'image/png',
+          size: 1,
+          createdAt: SYNC_NOW,
+          updatedAt: SYNC_NOW,
+          deletedAt: null,
+          deviceId: 'device-1',
+          serverSeq: startSeq + index
+        })
+        .run();
+    }
+    const firstWatermark = startSeq + 10_000;
+    db.db
+      .update(serverSyncState)
+      .set({ purgedThroughSeq: firstWatermark })
+      .where(eq(serverSyncState.id, SERVER_SYNC_STATE_ID))
+      .run();
+
+    const first = pull(db, { since: 0 });
+    expect(first.has_more).toBe(true);
+    expect(first.purged_through_seq).toBe(firstWatermark);
+
+    const nextWatermark = firstWatermark + 25;
+    db.db
+      .update(serverSyncState)
+      .set({ purgedThroughSeq: nextWatermark })
+      .where(eq(serverSyncState.id, SERVER_SYNC_STATE_ID))
+      .run();
+
+    expectDomainError(
+      () =>
+        pull(db, {
+          since: first.next_since,
+          epoch: first.epoch,
+          full_purge_seq: first.purged_through_seq
+        }),
+      'gone'
+    );
+
+    const restarted = pull(db, { since: 0 });
+    expect(restarted.has_more).toBe(true);
+    expect(restarted.purged_through_seq).toBe(nextWatermark);
+    expect(restarted.next_since).toBe(first.next_since);
+    const restartedMedia = restarted.rows.media?.length ?? 0;
+    const second = pull(db, {
+      since: restarted.next_since,
+      epoch: restarted.epoch,
+      full_purge_seq: restarted.purged_through_seq
+    });
+    expect(second.has_more).toBe(false);
+    expect(second.rows.media).toHaveLength(SYNC_PULL_MAX_ROWS + 1 - restartedMedia);
+    expect(second.next_since).toBe(nextWatermark);
+    const incremental = pull(db, { since: second.next_since, epoch: second.epoch });
+    expect(incremental.has_more).toBe(false);
+    expect(incremental.rows.media).toHaveLength(0);
   });
 
   it('always includes epoch and last_backup_at', () => {

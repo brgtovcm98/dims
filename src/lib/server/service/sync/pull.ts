@@ -4,7 +4,10 @@
  * One read transaction returns up to 2,000 changed rows across all synced
  * tables, ordered by `server_seq` (soft-deleted rows included). A non-zero
  * `since` is rejected with `410` when tombstones were purged or the server was
- * restored from a backup (epoch changed). Active-row counts for the client's
+ * restored from a backup (epoch changed). Subsequent pages of a full pull that
+ * started at `since=0` pass the first page's `purged_through_seq` back as
+ * `full_purge_seq`; a matching watermark is allowed, but a purge advancing
+ * mid-pull changes it and forces a restart. Active-row counts for the client's
  * mismatch check are counted in the same transaction on the last page.
  */
 import { count, eq, gt, isNull } from 'drizzle-orm';
@@ -244,7 +247,7 @@ export function pullSync(ctx: PullContext, query: PullQuery): PullResponse {
     if (query.epoch !== undefined && query.epoch !== state.epoch) {
       throw new DomainError('gone', 'Server epoch changed', { epoch: state.epoch });
     }
-    if (query.since < state.purgedThroughSeq) {
+    if (query.since < state.purgedThroughSeq && query.full_purge_seq !== state.purgedThroughSeq) {
       throw new DomainError('gone', 'Requested cursor is older than purged tombstones', {
         purged_through_seq: state.purgedThroughSeq
       });
@@ -408,12 +411,14 @@ export function pullSync(ctx: PullContext, query: PullQuery): PullResponse {
       rows[entry.table].push(entry.row);
     }
 
-    const nextSince = page.length > 0 ? page[page.length - 1].serverSeq : query.since;
+    const pageLastSeq = page.length > 0 ? page[page.length - 1].serverSeq : query.since;
+    const nextSince = hasMore ? pageLastSeq : Math.max(pageLastSeq, state.purgedThroughSeq);
     tx.update(device).set({ lastServerSeq: nextSince }).where(eq(device.id, ctx.deviceId)).run();
     const counts = query.counts && !hasMore ? activeCounts(tx) : undefined;
 
     return {
       epoch: state.epoch,
+      purged_through_seq: state.purgedThroughSeq,
       last_backup_at: ctx.lastBackupAt,
       server_time: ctx.now,
       next_since: nextSince,

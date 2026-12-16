@@ -66,7 +66,13 @@ export const pullQuerySchema = z.object({
   counts: z
     .union([z.literal('1'), z.literal('0')])
     .optional()
-    .transform((value) => value === '1')
+    .transform((value) => value === '1'),
+  /**
+   * Full-pull continuation marker (F 4절): the `purged_through_seq` returned
+   * on the first page of a pull that started at `since=0`. Only sent on
+   * subsequent pages of that full pull; absent on incremental pulls.
+   */
+  full_purge_seq: z.coerce.number().int().min(0).optional()
 });
 
 export type PullQuery = z.infer<typeof pullQuerySchema>;
@@ -300,6 +306,8 @@ export interface SyncCounts {
 
 export interface PullResponse {
   epoch: string;
+  /** Current `server_sync_state.purged_through_seq` (F 4절). */
+  purged_through_seq?: number;
   last_backup_at: number | null;
   server_time: number;
   next_since: number;

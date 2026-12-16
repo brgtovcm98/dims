@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { DomainError } from '../service/errors.js';
+import { fail, toErrorResponse } from './errors.js';
+
+describe('server error responses (E 2절)', () => {
+  it('marks error responses no-store, including 410 gone', async () => {
+    const zodError = (() => {
+      try {
+        z.string().parse(1);
+      } catch (error) {
+        return error;
+      }
+      throw new Error('expected zod failure');
+    })();
+
+    const responses = [
+      fail('gone', 'Requested cursor is older than purged tombstones'),
+      toErrorResponse(new DomainError('gone', 'Requested cursor is older than purged tombstones')),
+      toErrorResponse(new DomainError('invalid_input', 'bad', { reason: 'test' }, 422)),
+      toErrorResponse(zodError),
+      toErrorResponse(new Error('boom'))
+    ];
+
+    for (const response of responses) {
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+    expect(responses[0]?.status).toBe(410);
+    expect(responses[1]?.status).toBe(410);
+    expect(responses[2]?.status).toBe(422);
+    expect(responses[3]?.status).toBe(400);
+    expect(responses[4]?.status).toBe(500);
+  });
+});

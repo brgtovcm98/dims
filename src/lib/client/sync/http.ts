@@ -40,6 +40,9 @@ export function createHttpTransport(fetchImpl: typeof fetch = fetch, baseUrl = '
       });
       if (params.epoch) query.set('epoch', params.epoch);
       if (params.counts) query.set('counts', '1');
+      if (params.full_purge_seq !== undefined) {
+        query.set('full_purge_seq', String(params.full_purge_seq));
+      }
       const response = await fetchImpl(`${baseUrl}${BASE}/sync/pull?${query.toString()}`, {
         credentials: 'same-origin'
       });

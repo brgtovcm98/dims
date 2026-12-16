@@ -171,7 +171,7 @@ deck (group_name, name) 1─N note (deck_id, notetype, version_id)
 ### server_sync_state (서버 전용, 단일 행)
 | 열 | 설명 |
 |---|---|
-| id(`singleton`), last_seq, purged_through_seq, epoch | `last_seq`: 마지막으로 부여한 `server_seq`(1절). `purged_through_seq`: 정리 작업이 영구 삭제한 행 가운데 가장 큰 `server_seq`(지운 행이 없으면 이전 값 유지, 같은 트랜잭션에서 갱신). 이보다 작은 `since`로 온 풀은 삭제를 놓치므로 410으로 거부한다. `epoch`: 무작위 값. 백업 복원 명령이 새 값으로 바꾼다. 풀 응답에 넣어 기기가 복원을 알아차리게 한다 (F 문서 4절 풀). 이 표의 행 자체는 풀로 보내지 않는다 |
+| id(`singleton`), last_seq, purged_through_seq, epoch | `last_seq`: 마지막으로 부여한 `server_seq`(1절). `purged_through_seq`: 정리 작업이 영구 삭제한 행 가운데 가장 큰 `server_seq`(지운 행이 없으면 이전 값 유지, 같은 트랜잭션에서 갱신). 이보다 작은 `since`로 온 풀은 삭제를 놓치므로 410으로 거부하되, `since=0`에서 시작한 전체 풀의 후속 페이지가 현재 `purged_through_seq`를 `full_purge_seq`로 보내면 허용한다(F 문서 4절). `epoch`: 무작위 값. 백업 복원 명령이 새 값으로 바꾼다. 풀 응답에 넣어 기기가 복원을 알아차리게 한다 (F 문서 4절 풀). 이 표의 행 자체는 풀로 보내지 않는다 |
 
 ### note_fts (서버 전용, 파생 표)
 | 열 | 설명 |

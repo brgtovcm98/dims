@@ -79,7 +79,10 @@ function serverTransport(database: TestDatabase, deviceId: string): SyncTranspor
             protocol: params.protocol,
             since: params.since,
             ...(params.epoch ? { epoch: params.epoch } : {}),
-            counts: params.counts
+            counts: params.counts,
+            ...(params.full_purge_seq === undefined
+              ? {}
+              : { full_purge_seq: params.full_purge_seq })
           }
         );
         return { status: 200, body };
