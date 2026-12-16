@@ -41,8 +41,9 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(noteFilters).toMatch(/\.filter-area\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s);
     expect(noteFilters).toMatch(/\.filters\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s);
     expect(noteFilters).toMatch(
-      /input,\s*select\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
+      /input\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
+    expect(noteFilters).toContain("import Select from '../components/Select.svelte';");
     expect(noteFilters).toMatch(
       /\.filter-chips\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/s
     );
@@ -82,8 +83,9 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
       /\.form-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(200px,\s*100%\),\s*1fr\)\);/s
     );
     expect(noteEditor).toMatch(
-      /select,\s*input,\s*textarea\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
+      /input,\s*textarea\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
+    expect(noteEditor).toContain("import Select from '../components/Select.svelte';");
     expect(settings).toMatch(
       /select\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
@@ -134,11 +136,12 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(noteFilters).toMatch(
       /\.filter-chips button::after\s*\{[^}]*width:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
     );
+    expect(noteFilters).toMatch(/\.select-chip\s*\{[^}]*padding:\s*9px 0;/s);
     expect(noteFilters).toMatch(
-      /\.filter-chips select\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+      /\.filter-chips :global\(\.chip-select select\)\s*\{[^}]*height:\s*26px;[^}]*padding:\s*4px 8px;[^}]*border-radius:\s*999px;/s
     );
     expect(noteFilters).toMatch(
-      /\.filter-panel \.panel-field select,\s*\.filter-panel \.check\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+      /\.filter-panel \.check\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
     );
     const noteTable = read('notes/NoteTable.svelte');
     expect(noteTable).toMatch(

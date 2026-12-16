@@ -35,6 +35,7 @@
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import CardView from '../components/CardView.svelte';
   import Icon from '../components/Icon.svelte';
+  import Select from '../components/Select.svelte';
   import TextField from '../components/TextField.svelte';
   import NoteTypeFieldTable from './NoteTypeFieldTable.svelte';
   import BlockTemplateEditor from './BlockTemplateEditor.svelte';
@@ -834,9 +835,9 @@
         </div>
         <label class="start-method">
           <span>시작 방식</span>
-          <select bind:value={startMethod} aria-label="시작 방식">
+          <Select size="standard" bind:value={startMethod} aria-label="시작 방식">
             <option value="blank">직접 구성</option>
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -1027,11 +1028,11 @@
   <TextField label="필드 이름" bind:value={newFieldName} error={addError} maxlength={80} />
   <label class="dialog-field">
     <span>형식</span>
-    <select bind:value={newFieldKind}>
+    <Select size="standard" bind:value={newFieldKind}>
       <option value="markdown">텍스트</option>
       <option value="image">이미지</option>
       <option value="audio">오디오</option>
-    </select>
+    </Select>
   </label>
   <label class="dialog-check">
     <input type="checkbox" bind:checked={newFieldRequired} />
@@ -1343,18 +1344,6 @@
     color: var(--dims-ink-muted);
   }
 
-  .dialog-field select {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    min-height: var(--dims-field-h);
-    padding: 0 10px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-  }
-
   .dialog-check {
     display: flex;
     align-items: center;
@@ -1511,16 +1500,6 @@
     font-size: var(--dims-text-xs);
     font-weight: 600;
     color: var(--dims-ink-muted);
-  }
-
-  .start-method select {
-    min-height: var(--dims-field-h);
-    padding: 0 12px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    font-size: var(--dims-text-md);
   }
 
   .fields-title {

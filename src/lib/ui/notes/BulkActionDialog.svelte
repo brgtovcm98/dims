@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from '../components/ConfirmDialog.svelte';
+  import Select from '../components/Select.svelte';
 
   let {
     open,
@@ -52,12 +53,12 @@
 
     <div class="field">
       <label for="bulk-deck">대상 덱</label>
-      <select id="bulk-deck" bind:value={deckId}>
+      <Select size="standard" id="bulk-deck" bind:value={deckId}>
         <option value="">변경 안 함</option>
         {#each decks as deck (deck.id)}
           <option value={deck.id}>{deck.label}</option>
         {/each}
-      </select>
+      </Select>
       <small>이동하지 않으려면 변경 안 함을 유지하세요.</small>
     </div>
 
@@ -100,7 +101,6 @@
     font-weight: 600;
   }
 
-  .field select,
   .field input {
     width: 100%;
     min-width: 0;
