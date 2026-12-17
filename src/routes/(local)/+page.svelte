@@ -166,7 +166,9 @@
             description="새 덱을 만들어 학습을 시작하거나, 기존 CSV/TSV 파일로 노트를 한꺼번에 가져올 수 있습니다."
           >
             {#snippet action()}
-              <Button variant="primary" onclick={openCreateDeck}>덱 만들기</Button>
+              <Button variant="primary" onclick={openCreateDeck}>
+                <Icon name="plus" /> 덱 만들기
+              </Button>
               <a class="secondary-link" href={resolve('/(online)/import')}>CSV 임포트</a>
             {/snippet}
           </EmptyState>
