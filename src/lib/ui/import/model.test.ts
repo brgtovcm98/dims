@@ -3,22 +3,44 @@ import { BUILTIN_NOTE_TYPES } from '#lib/core/notetype/index.js';
 import type { DeckRow, NoteTypeRow, NoteTypeVersionRow, OutboxRow } from '#lib/client/db/tables.js';
 import { IMPORT_MAX_BYTES, IMPORT_MAX_COLUMNS, IMPORT_MAX_ROWS } from '#lib/shared/limits.js';
 import type { NoteTypeDefinition } from '#lib/shared/types.js';
-import { ImportApiError, type ColumnMap, type ImportColumn } from './contract.js';
+import {
+  ImportApiError,
+  type ColumnMap,
+  type ImportColumn,
+  type PreviewResult,
+  type PreviewRow,
+  type RunResult
+} from './contract.js';
 import {
   autoMapColumns,
   buildLocalImportOptions,
+  cloneColumnMaps,
   conflictCurrentVersionId,
+  decodeDelimiterChoice,
+  errorPreviewRows,
+  fieldNameMap,
   IMPORT_ERROR_MESSAGES,
   IMPORT_LIMIT_LABELS,
+  IMPORT_STEPS,
   importErrorMessage,
   importRequiredFieldIds,
+  isErrorField,
   isMappingValidationError,
+  isRetryableUploadError,
   isVersionConflict,
+  mappingForUpload,
   normalizeSuggestedMapping,
   notesNavigationMessage,
   openNotesAfterPull,
   parseCommonTags,
+  parseMappingValue,
+  previewErrorSentence,
+  previewErrorShort,
+  previewFieldLabel,
+  previewStatusLabel,
+  previewWarningText,
   syncStateMessage,
+  totalResultRows,
   transitionImportStep,
   validateLocalFile,
   validateMapping
@@ -557,5 +579,138 @@ describe('import error messages and local checks', () => {
     expect(offline.message).toContain('오프라인');
     expect(offline.message).toContain('아직 동기화되지 않아 노트가 안 보일 수 있습니다');
     expect(offlineNotices).toHaveLength(1);
+  });
+});
+
+describe('import screen view helpers', () => {
+  it('exposes the fixed four-step labels and decodes delimiter choices', () => {
+    expect(IMPORT_STEPS.map((step) => step.label)).toEqual([
+      '파일 선택',
+      '설정',
+      '미리보기',
+      '결과'
+    ]);
+    expect(decodeDelimiterChoice('tab')).toBe('tab');
+    expect(decodeDelimiterChoice('pipe')).toBe('pipe');
+    expect(decodeDelimiterChoice('unknown')).toBe('auto');
+  });
+
+  it('clones column maps without sharing row objects', () => {
+    const source: ColumnMap[] = [
+      { kind: 'field', field_id: 'front' },
+      { kind: 'tags' },
+      { kind: 'ignore' }
+    ];
+    const cloned = cloneColumnMaps(source);
+    expect(cloned).toEqual(source);
+    expect(cloned[0]).not.toBe(source[0]);
+    expect(cloned[1]).not.toBe(source[1]);
+    expect(cloned[2]).not.toBe(source[2]);
+  });
+
+  it('picks server suggested mapping only when type and version match', () => {
+    const definition = basicDefinition();
+    const cols = columns(['front', 'back']);
+    const response = {
+      notetype_id: 'basic',
+      version_id: 'basic@1',
+      columns: cols,
+      suggested_mapping: [{ kind: 'ignore' as const }, { kind: 'field' as const, field_id: 'back' }]
+    };
+    expect(mappingForUpload(response, 'basic', 'basic@1', definition)).toEqual(
+      response.suggested_mapping
+    );
+    expect(mappingForUpload(response, 'basic', 'basic@2', definition)).toEqual(
+      autoMapColumns({ columns: cols, definition, typeId: 'basic' })
+    );
+    expect(mappingForUpload(response, 'basic', 'basic@1', null)).toEqual([
+      { kind: 'ignore' },
+      { kind: 'ignore' }
+    ]);
+  });
+
+  it('parses mapping select values against the current definition', () => {
+    const definition = basicDefinition();
+    expect(parseMappingValue('tags', definition)).toEqual({ kind: 'tags' });
+    expect(parseMappingValue('ignore', definition)).toEqual({ kind: 'ignore' });
+    expect(parseMappingValue('field:front', definition)).toEqual({
+      kind: 'field',
+      field_id: 'front'
+    });
+    expect(parseMappingValue('field:missing', definition)).toEqual({ kind: 'ignore' });
+    expect(parseMappingValue('something', null)).toEqual({ kind: 'ignore' });
+  });
+
+  it('classifies retryable upload failures', () => {
+    expect(isRetryableUploadError(new ImportApiError({ status: 0, message: 'offline' }))).toBe(
+      true
+    );
+    expect(isRetryableUploadError(new ImportApiError({ status: 503, message: 'server' }))).toBe(
+      true
+    );
+    expect(isRetryableUploadError(new ImportApiError({ status: 413, message: 'too large' }))).toBe(
+      false
+    );
+    expect(isRetryableUploadError(new Error('plain'))).toBe(false);
+    expect(isRetryableUploadError(null)).toBe(false);
+  });
+
+  it('formats preview row status, errors, warnings and counts', () => {
+    const names = fieldNameMap(basicDefinition());
+    const errorRow: PreviewRow = {
+      row_number: 3,
+      fields: { front: '', back: '' },
+      tags: [],
+      action: 'error',
+      cards: 0,
+      warnings: [],
+      errors: [
+        { field_id: 'front', reason: 'required' },
+        { field_id: null, reason: 'other' }
+      ]
+    };
+    const addRow: PreviewRow = {
+      row_number: 2,
+      fields: { front: 'a', back: 'b' },
+      tags: [],
+      action: 'add',
+      cards: 1,
+      warnings: [],
+      errors: []
+    };
+    const skipRow: PreviewRow = { ...addRow, row_number: 4, action: 'skip', cards: 0 };
+
+    expect(previewFieldLabel(null, names)).toBe('행');
+    expect(previewFieldLabel('front', names)).toBe('앞면');
+    expect(previewFieldLabel('unknown', names)).toBe('unknown');
+    expect(previewErrorShort(errorRow.errors[0]!, names)).toBe('앞면 누락');
+    expect(previewErrorShort(errorRow.errors[1]!, names)).toBe('행 오류');
+    expect(previewErrorShort({ field_id: 'back', reason: 'no_cards' }, names)).toBe(
+      '생성 카드 없음'
+    );
+    expect(previewErrorSentence(errorRow.errors[0]!, names)).toBe('앞면에 값이 없습니다.');
+    expect(previewErrorSentence({ field_id: 'back', reason: 'no_cards' }, names)).toBe(
+      '생성되는 카드가 없습니다.'
+    );
+    expect(previewErrorSentence(errorRow.errors[1]!, names)).toBe('행 값을 확인해 주세요.');
+    expect(previewStatusLabel(addRow, names)).toBe('추가');
+    expect(previewStatusLabel(skipRow, names)).toBe('중복 · 건너뜀');
+    expect(previewStatusLabel(errorRow, names)).toBe('오류 · 앞면 누락, 행 오류');
+    expect(previewStatusLabel({ ...errorRow, errors: [] }, names)).toBe('오류');
+    expect(previewWarningText('missing_columns:2')).toBe('열 2개 부족');
+    expect(previewWarningText('extra_columns:3')).toBe('열 3개 무시');
+    expect(previewWarningText('other:1')).toBe('형식 경고');
+    expect(isErrorField(errorRow, 'front')).toBe(true);
+    expect(isErrorField(errorRow, 'back')).toBe(false);
+    expect(isErrorField(addRow, 'front')).toBe(false);
+
+    const preview = { rows: [addRow, errorRow, skipRow] } as PreviewResult;
+    expect(errorPreviewRows(preview)).toEqual([errorRow]);
+    expect(errorPreviewRows(null)).toEqual([]);
+    const result = {
+      summary: { notes_added: 2, cards_created: 2, skipped: 1, errors: 3 }
+    } as RunResult;
+    expect(totalResultRows(result)).toBe(6);
+    expect(totalResultRows(null)).toBe(0);
   });
 });
