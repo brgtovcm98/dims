@@ -2,7 +2,9 @@
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import Radio from '../components/Radio.svelte';
   import Select from '../components/Select.svelte';
+  import Switch from '../components/Switch.svelte';
   import TextField from '../components/TextField.svelte';
   import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
@@ -167,8 +169,9 @@
             <div class="segmented" role="radiogroup" aria-labelledby="frequency-label">
               {#each RETENTION_LEVELS as level (level.id)}
                 <label class="segment" title={level.hint}>
-                  <input
-                    type="radio"
+                  <Radio
+                    variant="overlay"
+                    class="segment-radio"
                     name="frequency"
                     value={level.id}
                     bind:group={form.frequency}
@@ -282,15 +285,15 @@
             </div>
             <div class="checks">
               <label class="check">
-                <input type="checkbox" bind:checked={form.enableFuzz} />
+                <Switch bind:checked={form.enableFuzz} />
                 <span>간격 흩뜨리기(Fuzz)</span>
               </label>
               <label class="check">
-                <input type="checkbox" bind:checked={form.burySiblings} />
+                <Switch bind:checked={form.burySiblings} />
                 <span>형제 카드 자동 매장</span>
               </label>
               <label class="check">
-                <input type="checkbox" bind:checked={form.mcpNotesAsDraft} />
+                <Switch bind:checked={form.mcpNotesAsDraft} />
                 <span>MCP로 만든 노트를 초안(draft)으로 두기</span>
               </label>
             </div>
@@ -361,8 +364,9 @@
             <div class="segmented" role="radiogroup" aria-labelledby="theme-label">
               {#each THEME_OPTIONS as option (option.id)}
                 <label class="segment">
-                  <input
-                    type="radio"
+                  <Radio
+                    variant="overlay"
+                    class="segment-radio"
                     name="theme"
                     value={option.id}
                     checked={app.theme === option.id}
@@ -519,14 +523,8 @@
     cursor: pointer;
   }
 
-  .segment input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
+  .segment :global(.segment-radio) {
+    border-radius: var(--dims-radius-sm);
   }
 
   .segment span {
@@ -535,14 +533,14 @@
     pointer-events: none;
   }
 
-  .segment:has(input:checked) {
+  .segment:has(:global(.radio-input:checked)) {
     background: var(--dims-paper);
     color: var(--dims-ink);
     font-weight: 650;
     box-shadow: var(--dims-shadow-control);
   }
 
-  .segment:has(input:focus-visible) {
+  .segment:has(:global(.radio-input:focus-visible)) {
     outline: var(--dims-focus-ring) solid var(--dims-focus);
     outline-offset: var(--dims-focus-offset);
   }
@@ -674,13 +672,9 @@
 
   .check {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--dims-space-1);
     font-size: var(--dims-text-sm);
-  }
-
-  .check input {
-    margin-top: 3px;
   }
 
   .small {

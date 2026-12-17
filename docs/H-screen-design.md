@@ -62,6 +62,7 @@ F 문서 1절을 화면 단위로 옮겼다.
 - 키보드만으로 학습이 가능해야 한다(A 문서 4절). 단축키는 학습 화면에만 둔다(G 문서 1절).
 - 버튼에는 텍스트 라벨을 붙이고, 글자와 배경의 대비는 4.5:1 이상으로 한다.
 - 폰의 터치 대상은 최소 44×44px 히트 영역을 둔다(`--dims-field-h`). 시각 모양을 유지해야 하는 칩·표 행 메뉴·탭 등은 `::after` 등으로 히트 영역만 확장할 수 있다.
+- 체크박스·라디오·스위치는 공용 컴포넌트(`Checkbox`·`Radio`·`Switch`)와 `tokens.css`의 `--dims-check-*`·`--dims-switch-*` 토큰으로 통일한다. 모양은 Figma 기준으로 체크박스는 16×16(노트 목록 표)과 18×18(노트 유형 필드 표·임포트 설정 등) 두 크기, 반경 4px, 밝게 배경 `--dims-paper`(흰색)와 테두리 `--dims-check-border`(`#d4d4d8`), 체크 시 검정 채움(`--dims-check-checked-bg`)과 흰 체크(`--dims-check-mark`), 라디오는 노트 유형 정렬 기준의 18×18 원형(같은 채움·점 색), 설정 고급의 스위치는 Toggle On/Off 40×22px이다. 체크 표시는 공용 `Icon`으로 그리고, 다크 테마·hover·비활성·`:focus-visible` 포커스 링을 포함한다. 네이티브 체크박스·라디오 입력을 유지해 키보드·접근성·폼·`bind:checked`/`group`·`indeterminate`·`disabled`·라벨 연결·`name`/`value` 동작을 그대로 두며, 스위치는 네이티브 체크박스 위에 `role="switch"`와 `aria-checked`를 준다. 폰 44px 터치 영역은 각 호출 지점의 기존 `label` 래퍼·`::after`·분할 버튼 방식으로 유지한다.
 - 테마는 시스템 설정을 따르고 수동으로 전환할 수 있다.
 - 대화상자·모달은 열릴 때 포커스를 안에 가두고, 닫히면 이전 포커스로 돌아간다. 위험 동작(삭제·초기화 등)을 확인하는 창의 초기 포커스는 확인 버튼이 아니라 취소(또는 안전한 요소)에 두고, 일반 확인창은 주 동작 버튼에 둔다.
 
@@ -237,6 +238,9 @@ Figma · 카드 템플릿: [블록 방식](https://www.figma.com/design/bUNVFiow
 | `TagInput` | `NoteEditor`, D08, P06 | 자동 완성, `::` 계층 |
 | `Select` | 네이티브 선택 요소 전 화면, `DeckPicker` | 소형 34·표준 44(폰에서도 44) 네이티브 `<select>` + 공용 chevron(16px) |
 | `DeckPicker` | `NoteEditor`, D08, P06 | 공용 `Select`의 변형(그룹별 `optgroup`, 옵션 문구 `그룹 / 덱`; `group_name`이 없는 덱은 `optgroup` 없이 옵션 문구를 덱 이름만 표시하고 트리거도 같은 문구를 쓴다) |
+| `Checkbox` | P04 표·카드 목록·필터·AI 검토, D03, P06, P07, P09 | 네이티브 `<input type="checkbox">` 기반 16/18 두 크기(반경 4·체크 시 검정 채움+흰 `Icon check`·`indeterminate` 가로선), `bind:checked`·`disabled`·`aria-*` 유지 |
+| `Radio` | P09 정렬 기준, P07 분할 버튼(복습 빈도·화면 테마) | 네이티브 `<input type="radio">` 기반 18/16 원형. `bind:group`·`checked`·`disabled`·`aria-*` 유지, 분할 버튼은 `variant="overlay"`로 라벨이 모양을 그린다 |
+| `Switch` | P07 고급 학습의 on/off 3항목 | 네이티브 체크박스 위에 `role="switch"`·`aria-checked`, Toggle On/Off 40×22, `bind:checked`·`disabled`·`aria-*` 유지 |
 | `ConfirmDialog` | D02, D04, D05, D12, P09(템플릿 방식 전환, 새 버전 저장) | 대상 수와 결과를 보여 주는 확인창 |
 | `Toast` | C5 | 거머리 카드 보류 시 편집 동작 포함 |
 | `StatusBar` | C1~C3 | 동기화 상태·시계 오차 표시 |

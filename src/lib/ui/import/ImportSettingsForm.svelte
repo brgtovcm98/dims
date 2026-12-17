@@ -1,5 +1,6 @@
 <script lang="ts">
   import AlertBanner from '../components/AlertBanner.svelte';
+  import Checkbox from '../components/Checkbox.svelte';
   import DeckPicker from '../components/DeckPicker.svelte';
   import Select from '../components/Select.svelte';
   import TextField from '../components/TextField.svelte';
@@ -100,8 +101,8 @@
         />
       </div>
       <label class="check header-check">
-        <input
-          type="checkbox"
+        <Checkbox
+          size={18}
           checked={flow.hasHeader}
           disabled={flow.refreshing || flow.uploading}
           onchange={(event) => flow.onHeaderChange(event)}
@@ -204,9 +205,7 @@
     padding-top: 18px;
   }
 
-  .check input {
-    width: 20px;
-    height: 20px;
+  .check :global(.checkbox) {
     flex: 0 0 auto;
   }
 
