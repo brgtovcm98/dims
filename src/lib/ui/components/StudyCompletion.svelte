@@ -82,9 +82,9 @@
   }
 
   h1 {
-    font-size: 1.5rem;
-    font-weight: 700;
-    line-height: 1.35;
+    font-size: var(--dims-text-26);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: var(--dims-leading-snug);
     color: var(--dims-ink);
   }
 

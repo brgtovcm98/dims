@@ -17,7 +17,7 @@ body {
   font-size: var(--dims-text-md);
   line-height: 1.5;
   color: var(--dims-ink);
-  background: var(--dims-canvas);
+  background: var(--dims-paper);
   -webkit-font-smoothing: antialiased;
 }
 

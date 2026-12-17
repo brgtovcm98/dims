@@ -302,7 +302,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--dims-space-3);
-    padding: var(--dims-space-4);
+    padding: 40px 36px 36px;
     background: var(--dims-paper);
     border: 1px solid var(--dims-line);
     border-radius: var(--dims-radius-lg);
@@ -312,7 +312,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--dims-space-1);
+    gap: 12px;
     text-align: center;
   }
 
@@ -359,7 +359,9 @@
   }
 
   .brand-sub {
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-regular);
+    line-height: var(--dims-leading-normal);
     color: var(--dims-ink-muted);
   }
 
@@ -553,6 +555,7 @@
       flex-direction: row;
       align-items: center;
       gap: var(--dims-space-3);
+      padding: var(--dims-space-4);
     }
 
     .brand-desktop {

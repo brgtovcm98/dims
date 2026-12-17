@@ -97,12 +97,14 @@ describe('design tokens', () => {
     expect(css).toContain('--dims-leading-tight: 1.25');
     expect(css).toContain('--dims-leading-snug: 1.35');
     expect(css).toContain('--dims-leading-normal: 1.5');
+    expect(css).toContain('--dims-leading-metric: 1.2;');
     expect(css).toContain('--dims-font-weight-bold: 700');
     expect(css).toContain('--dims-field-inline-h: 38px');
     expect(css).toContain('--dims-field-pad-x: 12px');
     expect(css).toContain('--dims-field-box-radius: 12px');
     expect(css).toContain('--dims-field-box-header-h: 48px');
     expect(css).toContain('--dims-radius-card: 12px;');
+    expect(css).toContain('--dims-radius-summary: 16px;');
     expect(css).toContain('--dims-page-w: 936px;');
     expect(css).toContain('--dims-page-pad-x: 60px;');
     expect(css).toContain('--dims-table-header-h: 48px;');
@@ -113,7 +115,7 @@ describe('design tokens', () => {
     expect(css).toContain('--dims-table-cell-pad-x: 12px;');
     expect(css).toContain('--dims-table-cell-pad-y: 8px;');
     expect(css).toContain('--dims-table-header-font-size: 13px;');
-    expect(css).toContain('--dims-table-header-font-weight: 600;');
+    expect(css).toContain('--dims-table-header-font-weight: 500;');
     expect(css).toContain('--dims-table-header-line-height: 1.45;');
     expect(css).toContain('--dims-table-header-bg: var(--dims-canvas);');
     expect(css).toContain('--dims-table-header-color: var(--dims-ink-muted);');

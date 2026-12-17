@@ -305,7 +305,7 @@
     gap: 1rem;
     width: min(808px, 100%);
     margin: 0 auto;
-    padding: 2.625rem 0 2rem;
+    padding: 74px 0 2rem;
     min-width: 0;
   }
 

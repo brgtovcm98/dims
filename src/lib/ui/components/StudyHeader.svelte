@@ -95,7 +95,7 @@
     min-height: 80px;
     padding: 0 var(--dims-space-5);
     border-bottom: 1px solid var(--dims-line);
-    background: var(--dims-canvas);
+    background: var(--dims-paper);
   }
 
   .header-left {

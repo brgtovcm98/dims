@@ -198,15 +198,16 @@
   }
 
   .sidebar .title {
-    color: inherit;
+    color: var(--dims-ink);
     font-size: var(--dims-text-sm);
-    font-weight: 600;
+    font-weight: var(--dims-font-weight-medium);
     line-height: 1.3;
   }
 
   .meta {
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
+    font-weight: var(--dims-font-weight-regular);
     line-height: 1.3;
     white-space: nowrap;
     overflow: hidden;
