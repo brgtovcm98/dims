@@ -11,7 +11,7 @@
     title,
     description,
     chip,
-    wide = false,
+    variant = 'dialog',
     confirmLabel = '확인',
     cancelLabel = '취소',
     showCancel = true,
@@ -30,7 +30,7 @@
     title: string;
     description?: string;
     chip?: string;
-    wide?: boolean;
+    variant?: 'dialog' | 'help';
     confirmLabel?: string;
     cancelLabel?: string;
     showCancel?: boolean;
@@ -62,10 +62,10 @@
 </script>
 
 {#if open}
-  <div class="overlay" role="presentation">
+  <div class="overlay" class:help={variant === 'help'} role="presentation">
     <div
       class="dialog"
-      class:wide
+      class:help={variant === 'help'}
       role="dialog"
       aria-modal="true"
       aria-labelledby="dialog-title"
@@ -82,7 +82,7 @@
           <span class="chip">{chip}</span>
         </div>
       {/if}
-      <div class="head">
+      <div class="head" class:has-close={showClose}>
         <h2 id="dialog-title">{title}</h2>
         {#if showClose}
           <button
@@ -133,25 +133,31 @@
     display: grid;
     place-items: center;
     padding: var(--dims-space-2);
-    background: var(--dims-scrim);
+    background: var(--dims-dialog-scrim);
+  }
+
+  .overlay.help {
+    background: var(--dims-dialog-scrim-help);
   }
 
   .dialog {
-    width: min(440px, 100%);
+    width: min(var(--dims-dialog-width), 100%);
     max-height: min(80vh, 640px);
     overflow: auto;
+    padding: 0;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-dialog-radius);
     background: var(--dims-paper);
-    border-radius: var(--dims-radius);
-    box-shadow: var(--dims-shadow-popover);
-    padding: var(--dims-space-3);
+    box-shadow: var(--dims-shadow-dialog);
     display: flex;
     flex-direction: column;
     gap: 0;
   }
 
-  .dialog.wide {
-    width: min(528px, 100%);
-    padding: 0;
+  .dialog.help {
+    width: min(var(--dims-dialog-width-help), 100%);
+    padding: 28px;
+    gap: var(--dims-space-2);
   }
 
   .head {
@@ -159,22 +165,20 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--dims-space-1);
+    padding: var(--dims-dialog-header-padding-top) var(--dims-dialog-header-padding-right) 0
+      var(--dims-dialog-padding-x);
+  }
+
+  .head.has-close {
+    align-items: center;
+    padding-top: var(--dims-dialog-header-padding-top-close);
   }
 
   .head h2 {
-    font-size: var(--dims-text-lg);
-    line-height: 1.35;
+    color: var(--dims-ink);
+    font-size: var(--dims-dialog-title-size);
+    line-height: var(--dims-dialog-title-line-height);
     font-weight: 700;
-  }
-
-  .wide .head {
-    align-items: center;
-    padding: var(--dims-space-3) var(--dims-space-3) 0 var(--dims-space-4);
-  }
-
-  .wide .head h2 {
-    font-size: var(--dims-text-xl);
-    line-height: 1.25;
   }
 
   .close {
@@ -197,22 +201,18 @@
   .body {
     display: flex;
     flex-direction: column;
-    gap: var(--dims-space-2);
+    gap: var(--dims-dialog-body-gap);
     margin-top: var(--dims-space-2);
-  }
-
-  .wide .body {
-    padding: var(--dims-space-2) var(--dims-space-4) var(--dims-space-3);
-    gap: var(--dims-space-3);
+    padding: 0 var(--dims-dialog-padding-x) var(--dims-space-3);
   }
 
   .chip-row {
     display: flex;
-    padding-bottom: var(--dims-space-1);
+    padding: var(--dims-dialog-header-padding-top) var(--dims-dialog-padding-x) 0;
   }
 
-  .wide .chip-row {
-    padding: var(--dims-space-3) var(--dims-space-3) 0 var(--dims-space-4);
+  .chip-row + .head {
+    padding-top: var(--dims-space-2);
   }
 
   .chip {
@@ -220,9 +220,10 @@
     padding: 4px 10px;
     border-radius: 999px;
     background: var(--dims-soft);
-    color: var(--dims-ink-muted);
+    color: var(--dims-ink);
     font-size: var(--dims-text-xs);
-    font-weight: 600;
+    font-weight: 700;
+    line-height: 1.45;
   }
 
   .description {
@@ -240,13 +241,29 @@
     display: flex;
     justify-content: flex-end;
     gap: var(--dims-space-1);
-    margin-top: var(--dims-space-1);
+    margin-top: 0;
+    padding: var(--dims-dialog-footer-padding-y) var(--dims-dialog-padding-x);
+    border-top: 1px solid var(--dims-line);
   }
 
-  .wide .actions {
+  .help .chip-row,
+  .help .head,
+  .help .body,
+  .help .actions {
+    padding: 0;
     margin-top: 0;
-    padding: 20px var(--dims-space-4);
-    border-top: 1px solid var(--dims-line);
+  }
+
+  .help .body {
+    gap: var(--dims-space-2);
+  }
+
+  .help .head h2 {
+    font-size: var(--dims-dialog-title-size-help);
+  }
+
+  .help .actions {
+    border-top: 0;
   }
 
   @media (max-width: 767px) {
@@ -258,35 +275,41 @@
     .dialog {
       width: 100%;
       max-height: 88vh;
-      border-radius: var(--dims-radius) var(--dims-radius) 0 0;
-      padding: var(--dims-space-2);
-      padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
+      border-radius: var(--dims-dialog-radius) var(--dims-dialog-radius) 0 0;
     }
 
-    .dialog.wide {
-      padding: 0;
+    .dialog.help {
+      padding: var(--dims-space-2);
+      padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
     }
 
     .chip-row {
-      padding-bottom: var(--dims-space-1);
-    }
-
-    .wide .chip-row {
       padding: var(--dims-space-2) var(--dims-space-2) 0;
     }
 
-    .wide .head {
+    .head {
       padding: var(--dims-space-2) var(--dims-space-2) 0;
     }
 
-    .wide .body {
-      padding: var(--dims-space-2) var(--dims-space-2) var(--dims-space-3);
+    .head.has-close {
+      padding-top: var(--dims-space-2);
+    }
+
+    .body {
+      padding: 0 var(--dims-space-2) var(--dims-space-3);
       gap: var(--dims-space-2);
     }
 
-    .wide .actions {
+    .actions {
       padding: var(--dims-space-2);
       padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
+    }
+
+    .help .chip-row,
+    .help .head,
+    .help .body,
+    .help .actions {
+      padding: 0;
     }
   }
 
@@ -298,34 +321,40 @@
   :global(html[data-device='phone']) .dialog {
     width: 100%;
     max-height: 88vh;
-    border-radius: var(--dims-radius) var(--dims-radius) 0 0;
-    padding: var(--dims-space-2);
-    padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
+    border-radius: var(--dims-dialog-radius) var(--dims-dialog-radius) 0 0;
   }
 
-  :global(html[data-device='phone']) .dialog.wide {
-    padding: 0;
+  :global(html[data-device='phone']) .dialog.help {
+    padding: var(--dims-space-2);
+    padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
   }
 
   :global(html[data-device='phone']) .chip-row {
-    padding-bottom: var(--dims-space-1);
-  }
-
-  :global(html[data-device='phone']) .wide .chip-row {
     padding: var(--dims-space-2) var(--dims-space-2) 0;
   }
 
-  :global(html[data-device='phone']) .wide .head {
+  :global(html[data-device='phone']) .head {
     padding: var(--dims-space-2) var(--dims-space-2) 0;
   }
 
-  :global(html[data-device='phone']) .wide .body {
-    padding: var(--dims-space-2) var(--dims-space-2) var(--dims-space-3);
+  :global(html[data-device='phone']) .head.has-close {
+    padding-top: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .body {
+    padding: 0 var(--dims-space-2) var(--dims-space-3);
     gap: var(--dims-space-2);
   }
 
-  :global(html[data-device='phone']) .wide .actions {
+  :global(html[data-device='phone']) .actions {
     padding: var(--dims-space-2);
     padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
+  }
+
+  :global(html[data-device='phone']) .help .chip-row,
+  :global(html[data-device='phone']) .help .head,
+  :global(html[data-device='phone']) .help .body,
+  :global(html[data-device='phone']) .help .actions {
+    padding: 0;
   }
 </style>

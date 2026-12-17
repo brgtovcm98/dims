@@ -66,7 +66,6 @@
 
 <ConfirmDialog
   {open}
-  wide
   showClose
   closeLabel="닫기"
   title={deck ? '덱 수정' : '덱 만들기'}

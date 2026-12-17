@@ -233,18 +233,19 @@
     display: grid;
     place-items: center;
     padding: var(--dims-space-2);
-    background: color-mix(in srgb, var(--dims-ink) 48%, transparent);
+    background: var(--dims-dialog-scrim);
   }
 
   .dialog {
-    width: min(520px, 100%);
+    width: min(var(--dims-dialog-width-help), 100%);
     max-height: min(86vh, 640px);
     overflow: auto;
-    padding: var(--dims-space-3);
-    border-radius: var(--dims-radius);
+    padding: var(--dims-space-4);
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-dialog-radius);
     background: var(--dims-paper);
     color: var(--dims-body);
-    box-shadow: var(--dims-shadow-popover);
+    box-shadow: var(--dims-shadow-dialog);
     display: flex;
     flex-direction: column;
     gap: var(--dims-space-2);
@@ -253,7 +254,9 @@
   h2 {
     margin: 0;
     color: var(--dims-ink);
-    font-size: var(--dims-text-lg);
+    font-size: var(--dims-dialog-title-size);
+    font-weight: 700;
+    line-height: var(--dims-dialog-title-line-height);
   }
 
   .description {
@@ -363,6 +366,8 @@
     display: flex;
     justify-content: flex-end;
     gap: var(--dims-space-1);
+    padding-top: var(--dims-dialog-footer-padding-y);
+    border-top: 1px solid var(--dims-line);
   }
 
   @media (max-width: 767px) {
@@ -374,7 +379,7 @@
     .dialog {
       width: 100%;
       max-height: 90vh;
-      border-radius: var(--dims-radius) var(--dims-radius) 0 0;
+      border-radius: var(--dims-dialog-radius) var(--dims-dialog-radius) 0 0;
       padding: var(--dims-space-2);
       padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
     }
@@ -397,7 +402,7 @@
   :global(html[data-device='phone']) .dialog {
     width: 100%;
     max-height: 90vh;
-    border-radius: var(--dims-radius) var(--dims-radius) 0 0;
+    border-radius: var(--dims-dialog-radius) var(--dims-dialog-radius) 0 0;
     padding: var(--dims-space-2);
     padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
   }

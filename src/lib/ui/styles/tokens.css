@@ -42,6 +42,8 @@
   --dims-on-primary: #ffffff;
   --dims-on-danger: #ffffff;
   --dims-scrim: rgb(11 11 12 / 48%);
+  --dims-dialog-scrim: rgb(0 0 0 / 24%);
+  --dims-dialog-scrim-help: rgb(0 0 0 / 45%);
 
   /* Measurements */
   --dims-space-1: 8px;
@@ -70,6 +72,20 @@
   --dims-select-font-weight: 500;
   --dims-select-line-height: 1.45;
   --dims-select-chevron-size: 16px;
+  --dims-dialog-width: 528px;
+  --dims-dialog-width-help: 520px;
+  --dims-dialog-width-narrow: 480px;
+  --dims-dialog-radius: 16px;
+  --dims-dialog-padding-x: 32px;
+  --dims-dialog-header-padding-top: 32px;
+  --dims-dialog-header-padding-top-close: 24px;
+  --dims-dialog-header-padding-right: 24px;
+  --dims-dialog-body-gap: 24px;
+  --dims-dialog-footer-padding-y: 22px;
+  --dims-dialog-title-size: 22px;
+  --dims-dialog-title-size-help: 20px;
+  --dims-dialog-title-line-height: 1.35;
+  --dims-dialog-section-radius: 12px;
   --dims-menu-panel-radius: 12px;
   --dims-menu-panel-padding: 6px;
   --dims-menu-panel-gap: 2px;
@@ -100,6 +116,7 @@
   --dims-text-hero: 32px;
 
   --dims-shadow-popover: 0 8px 20px rgb(20 20 20 / 10%);
+  --dims-shadow-dialog: 0 16px 36px rgb(0 0 0 / 16%);
   --dims-shadow-control: 0 1px 2px rgb(20 20 20 / 10%);
   --dims-shadow-panel: -8px 0 24px rgb(20 20 20 / 12%);
 }
@@ -132,8 +149,11 @@
   --dims-on-primary: #111113;
   --dims-on-danger: #111113;
   --dims-scrim: rgb(11 11 12 / 48%);
+  --dims-dialog-scrim: rgb(0 0 0 / 24%);
+  --dims-dialog-scrim-help: rgb(0 0 0 / 45%);
 
   --dims-shadow-popover: 0 8px 20px rgb(20 20 20 / 10%);
+  --dims-shadow-dialog: 0 16px 36px rgb(0 0 0 / 16%);
   --dims-shadow-control: 0 1px 2px rgb(0 0 0 / 45%);
   --dims-shadow-panel: -8px 0 24px rgb(0 0 0 / 45%);
 }

@@ -43,7 +43,6 @@
   title="일괄 덱 이동 · 태그 편집"
   confirmLabel={`${count}개 노트에 적용`}
   cancelLabel="취소"
-  wide
   {busy}
   confirmDisabled={!canApply}
   onconfirm={() => onapply({ deckId, addTags, removeTags })}
