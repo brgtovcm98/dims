@@ -3,7 +3,7 @@
   import type { HTMLSelectAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
 
-  type SelectSize = 'compact' | 'standard';
+  type SelectSize = 'compact' | 'filter' | 'standard';
 
   interface Props extends Omit<
     HTMLSelectAttributes,
@@ -68,6 +68,12 @@
     font-size: var(--dims-select-compact-font-size);
   }
 
+  .filter select {
+    height: var(--dims-field-filter-h);
+    padding: 0 var(--dims-select-standard-pad-x);
+    font-size: var(--dims-select-standard-font-size);
+  }
+
   .standard select {
     height: var(--dims-select-standard-h);
     padding: 0 var(--dims-select-standard-pad-x);
@@ -96,6 +102,10 @@
   /* The wrapper reserves the chevron width so select padding stays 10/12px. */
   .compact .select-chevron {
     right: var(--dims-select-compact-pad-x);
+  }
+
+  .filter .select-chevron {
+    right: var(--dims-select-standard-pad-x);
   }
 
   .standard .select-chevron {

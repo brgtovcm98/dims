@@ -166,9 +166,7 @@
             description="새 덱을 만들어 학습을 시작하거나, 기존 CSV/TSV 파일로 노트를 한꺼번에 가져올 수 있습니다."
           >
             {#snippet action()}
-              <Button variant="primary" onclick={openCreateDeck}>
-                <Icon name="plus" /> 덱 만들기
-              </Button>
+              <Button variant="primary" onclick={openCreateDeck}>덱 만들기</Button>
               <a class="secondary-link" href={resolve('/(online)/import')}>CSV 임포트</a>
             {/snippet}
           </EmptyState>
@@ -231,7 +229,7 @@
     min-height: 128px;
     margin-bottom: var(--dims-space-4);
     background: var(--dims-tint);
-    border-radius: var(--dims-radius-card);
+    border-radius: var(--dims-radius-summary);
   }
 
   .today-head {
@@ -252,8 +250,9 @@
   .today-date {
     margin: 0;
     color: var(--dims-ink-muted);
-    font-size: var(--dims-text-sm);
-    line-height: 1.5;
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-regular);
+    line-height: var(--dims-leading-normal);
   }
 
   .date-compact {
@@ -261,13 +260,23 @@
   }
 
   .metric {
+    position: relative;
     display: flex;
     flex-direction: column;
     justify-content: center;
     gap: var(--dims-space-1);
     min-width: 0;
     padding: 20px var(--dims-space-4);
-    border-left: 1px solid var(--dims-line);
+  }
+
+  .metric::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 33px;
+    width: 1px;
+    height: 62px;
+    background: var(--dims-border-control);
   }
 
   .metric-label {
@@ -275,7 +284,8 @@
     align-items: center;
     gap: 7px;
     color: var(--dims-body);
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
     line-height: 1.5;
   }
 
@@ -293,21 +303,17 @@
   }
 
   .metric-value strong {
-    font-size: var(--dims-text-hero);
-    line-height: 1.1;
-    font-weight: 700;
+    font-size: var(--dims-text-28);
+    line-height: var(--dims-leading-metric);
+    font-weight: var(--dims-font-weight-bold);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
-  }
-
-  .metric-value.time strong {
-    font-size: var(--dims-text-xl);
   }
 
   .unit {
     color: var(--dims-ink);
     font-size: var(--dims-text-md);
-    font-weight: 600;
+    font-weight: var(--dims-font-weight-medium);
   }
 
   .section-head {
@@ -331,18 +337,28 @@
     border-radius: var(--dims-radius-card);
   }
 
+  :global(.empty-card .action .btn) {
+    min-width: 102px;
+  }
+
+  .empty-card .secondary-link {
+    min-width: 105px;
+  }
+
   .secondary-link {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: var(--dims-button-h);
-    padding: 0 var(--dims-space-2);
+    padding: 0 var(--dims-button-pad-x);
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-button-radius);
     background: var(--dims-paper);
     color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
+    font-size: var(--dims-button-font-size);
+    font-weight: var(--dims-button-font-weight);
+    line-height: var(--dims-button-line-height);
+    letter-spacing: var(--dims-button-letter-spacing);
   }
 
   .secondary-link:hover {
@@ -384,6 +400,11 @@
 
     .metric {
       padding: var(--dims-space-3) var(--dims-space-4);
+      border-left: 1px solid var(--dims-line);
+    }
+
+    .metric::before {
+      display: none;
     }
 
     .today-head + .metric + .metric {
@@ -438,6 +459,10 @@
     .metric {
       gap: 6px;
       padding: 10px 10px var(--dims-space-2);
+    }
+
+    .metric::before {
+      display: none;
     }
 
     .today-head + .metric {
@@ -530,6 +555,10 @@
   :global(html[data-device='phone']) .metric {
     gap: 6px;
     padding: 10px 10px var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .metric::before {
+    display: none;
   }
 
   :global(html[data-device='phone']) .today-head + .metric {

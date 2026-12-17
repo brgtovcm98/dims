@@ -37,9 +37,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--dims-space-1);
+    gap: 0;
     text-align: center;
-    padding: var(--dims-space-5) var(--dims-space-2);
+    padding: 64px var(--dims-space-2);
   }
 
   .icon-badge {
@@ -47,20 +47,34 @@
     place-items: center;
     width: 48px;
     height: 48px;
-    margin-bottom: var(--dims-space-1);
+    margin-bottom: var(--dims-space-2);
     border-radius: 50%;
     background: var(--dims-soft);
     color: var(--dims-ink-muted);
   }
 
+  h3 {
+    font-size: var(--dims-text-lg);
+    line-height: var(--dims-leading-snug);
+    font-weight: var(--dims-font-weight-bold);
+    color: var(--dims-ink);
+  }
+
   p {
     max-width: 560px;
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-regular);
+    line-height: var(--dims-leading-normal);
+  }
+
+  h3 + p {
+    margin-top: 6px;
   }
 
   .action {
     display: flex;
-    gap: var(--dims-space-1);
-    margin-top: var(--dims-space-1);
+    align-items: center;
+    gap: 10px;
+    margin-top: var(--dims-space-2);
   }
 </style>

@@ -274,7 +274,7 @@
     flex-direction: column;
     justify-content: center;
     gap: 1rem;
-    min-height: 15rem;
+    min-height: 480px;
     padding: 3rem;
     background: var(--dims-paper);
     border: 1px solid var(--dims-line);

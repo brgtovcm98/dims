@@ -68,7 +68,7 @@
         <span class="sr-only">그룹·덱</span>
         <Select
           class="chip-select"
-          size="standard"
+          size="filter"
           value={filters.deck}
           onchange={(event) => update('deck', event.currentTarget.value)}
         >
@@ -83,7 +83,7 @@
         <span class="sr-only">노트 유형</span>
         <Select
           class="chip-select"
-          size="standard"
+          size="filter"
           value={filters.notetype}
           onchange={(event) => update('notetype', event.currentTarget.value)}
         >
@@ -98,7 +98,7 @@
         <span class="sr-only">태그</span>
         <Select
           class="chip-select"
-          size="standard"
+          size="filter"
           value={filters.tag}
           onchange={(event) => update('tag', event.currentTarget.value)}
         >
@@ -312,7 +312,9 @@
 
   .filter-button {
     flex: 0 0 auto;
-    min-width: 92px;
+    min-width: 127px;
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
   }
 
   .filter-chevron {

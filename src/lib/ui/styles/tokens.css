@@ -154,6 +154,7 @@
   --dims-leading-tight: 1.25;
   --dims-leading-snug: 1.35;
   --dims-leading-normal: 1.5;
+  --dims-leading-metric: 1.2;
   --dims-font-weight-regular: 400;
   --dims-font-weight-medium: 500;
   --dims-font-weight-semibold: 600;
@@ -177,6 +178,7 @@
 
   /* Card & Table (H 2절, J 10절) */
   --dims-radius-card: 12px;
+  --dims-radius-summary: 16px;
   --dims-page-w: 936px;
   --dims-page-pad-x: 60px;
   --dims-table-header-h: 48px;
@@ -187,7 +189,7 @@
   --dims-table-cell-pad-x: 12px;
   --dims-table-cell-pad-y: 8px;
   --dims-table-header-font-size: 13px;
-  --dims-table-header-font-weight: 600;
+  --dims-table-header-font-weight: 500;
   --dims-table-header-line-height: 1.45;
   --dims-table-header-bg: var(--dims-canvas);
   --dims-table-header-color: var(--dims-ink-muted);
