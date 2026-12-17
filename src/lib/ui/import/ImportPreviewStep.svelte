@@ -165,7 +165,7 @@
     max-width: 100%;
     overflow-x: auto;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
   }
 
@@ -210,7 +210,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0;
     min-width: 0;
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-soft);
     padding: var(--dims-space-2) 0;
   }

@@ -130,7 +130,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0;
     min-width: 0;
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-soft);
     padding: var(--dims-space-2) 0;
   }
@@ -192,7 +192,7 @@
     padding: var(--dims-space-2);
     background: var(--dims-paper);
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
   }
 
   .result-stack {

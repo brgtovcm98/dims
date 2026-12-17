@@ -208,7 +208,7 @@
     box-sizing: border-box;
     overflow: hidden;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius-lg);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     color: var(--dims-body);
   }

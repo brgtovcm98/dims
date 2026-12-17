@@ -199,8 +199,8 @@
   }
 
   .global-banner {
-    padding: var(--dims-space-2) var(--dims-space-4) 0;
-    max-width: 1120px;
+    padding: var(--dims-space-2) var(--dims-page-pad-x) 0;
+    max-width: calc(var(--dims-page-w) + var(--dims-page-pad-x) * 2);
     width: 100%;
     margin: 0 auto;
     display: flex;
@@ -233,6 +233,12 @@
 
   .banner-button:hover {
     background: var(--dims-soft);
+  }
+
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .global-banner {
+      padding: var(--dims-space-2) var(--dims-space-3) 0;
+    }
   }
 
   @media (max-width: 767px) {

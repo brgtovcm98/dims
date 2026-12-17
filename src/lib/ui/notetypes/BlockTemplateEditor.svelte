@@ -572,7 +572,7 @@
   .face-column {
     background: var(--dims-paper);
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-lg);
+    border-radius: var(--dims-radius-card);
   }
 
   .face-head h3 {

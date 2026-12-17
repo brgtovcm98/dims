@@ -708,7 +708,9 @@
     gap: var(--dims-space-2);
     min-width: 0;
     max-width: 100%;
-    padding: var(--dims-space-4) var(--dims-space-3) var(--dims-space-3);
+    width: min(100%, calc(var(--dims-page-w) + var(--dims-page-pad-x) * 2));
+    margin: 0 auto;
+    padding: 42px var(--dims-page-pad-x) var(--dims-space-3);
     color: var(--dims-body);
   }
 
@@ -893,6 +895,12 @@
     border-left: 1px solid var(--dims-line);
     box-shadow: var(--dims-shadow-panel);
     z-index: 35;
+  }
+
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .notes-screen {
+      padding: 32px var(--dims-space-3) var(--dims-space-3);
+    }
   }
 
   @media (max-width: 767px) {

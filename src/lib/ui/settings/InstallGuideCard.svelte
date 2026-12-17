@@ -69,7 +69,7 @@
     gap: var(--dims-space-2);
     padding: var(--dims-space-3);
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     min-width: 0;
   }

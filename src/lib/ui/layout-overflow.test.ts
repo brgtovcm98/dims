@@ -213,7 +213,9 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(importScreen).toMatch(
       /\.import-screen\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*min-width:\s*0;/s
     );
-    expect(importScreen).toMatch(/\.import-screen\s*\{[^}]*max-width:\s*1120px;/s);
+    expect(importScreen).toMatch(
+      /\.import-screen\s*\{[^}]*max-width:\s*calc\(var\(--dims-page-w\) \+ var\(--dims-page-pad-x\) \* 2\);/s
+    );
     expect(selectComponent).toMatch(
       /\.select-field\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
@@ -563,6 +565,102 @@ describe('Figma typography scale and input specs (H 2절, J 10절)', () => {
     );
     expect(noteEditor).toMatch(
       /:global\(html\[data-device='phone'\]\) \.field\.block textarea\s*\{[^}]*font-size:\s*var\(--dims-text-14\);/s
+    );
+  });
+
+  it('uses shared page width, card radius and table tokens (H 2절, J 10절)', () => {
+    const deckTable = read('components/DeckTable.svelte');
+    const noteTable = read('notes/NoteTable.svelte');
+    const notePreview = read('notes/NoteEditorPreview.svelte');
+    const virtual = read('notes/virtual.ts');
+
+    expect(tokensCss).toContain('--dims-radius-card: 12px;');
+    expect(tokensCss).toContain('--dims-page-w: 936px;');
+    expect(tokensCss).toContain('--dims-page-pad-x: 60px;');
+    expect(tokensCss).toContain('--dims-table-header-h: 48px;');
+    expect(tokensCss).toContain('--dims-table-header-h-compact: 44px;');
+    expect(tokensCss).toContain('--dims-table-row-h: 64px;');
+    expect(tokensCss).toContain('--dims-table-row-h-compact: 56px;');
+    expect(tokensCss).toContain('--dims-table-row-h-note: 84px;');
+    expect(tokensCss).toContain('--dims-table-cell-pad-x: 12px;');
+    expect(tokensCss).toContain('--dims-table-cell-pad-y: 8px;');
+    expect(tokensCss).toContain('--dims-table-header-font-size: 13px;');
+    expect(tokensCss).toContain('--dims-table-header-font-weight: 600;');
+    expect(tokensCss).toContain('--dims-table-header-line-height: 1.45;');
+
+    expect(baseCss).toMatch(
+      /\.dims-page\s*\{[^}]*max-width:\s*calc\(var\(--dims-page-w\) \+ var\(--dims-page-pad-x\) \* 2\);[^}]*\}/s
+    );
+    expect(baseCss).toMatch(
+      /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.dims-page\s*\{[^}]*padding:\s*32px var\(--dims-space-3\) var\(--dims-space-4\);/s
+    );
+    expect(baseCss).toMatch(/\.dims-card\s*\{[^}]*border-radius:\s*var\(--dims-radius-card\);/s);
+    for (const source of [
+      homePage,
+      noteList,
+      noteTypeList,
+      importScreen,
+      noteEditor,
+      noteTypeEditor
+    ]) {
+      expect(source).toContain('var(--dims-page-pad-x)');
+    }
+    expect(settings).toContain('class="dims-page settings-page"');
+    expect(homePage).toMatch(
+      /\.home-page\s*\{[^}]*max-width:\s*calc\(var\(--dims-page-w\) \+ var\(--dims-page-pad-x\) \* 2\);/s
+    );
+    expect(homePage).toMatch(/\.today-card\s*\{[^}]*border-radius:\s*var\(--dims-radius-card\);/s);
+    expect(noteList).toMatch(
+      /\.notes-screen\s*\{[^}]*width:\s*min\(100%,\s*calc\(var\(--dims-page-w\) \+ var\(--dims-page-pad-x\) \* 2\)\);/s
+    );
+    expect(importScreen).toContain('var(--dims-page-pad-x)');
+    expect(noteTypeList).toContain('var(--dims-page-pad-x)');
+    expect(noteEditor).toMatch(
+      /\.editor:not\(\.panel\)\s*\{[^}]*max-width:\s*calc\(var\(--dims-page-w\) \+ var\(--dims-page-pad-x\) \* 2\);/s
+    );
+    expect(noteTypeEditor).toMatch(
+      /\.editor-page\s*\{[^}]*max-width:\s*calc\(var\(--dims-page-w\) \+ var\(--dims-page-pad-x\) \* 2\);/s
+    );
+
+    expect(deckTable).toMatch(/\.deck-table\s*\{[^}]*border-radius:\s*var\(--dims-radius-card\);/s);
+    expect(deckTable).toMatch(
+      /\.deck-table thead th\s*\{[^}]*height:\s*var\(--dims-table-header-h\);[^}]*font-size:\s*var\(--dims-table-header-font-size\);[^}]*font-weight:\s*var\(--dims-table-header-font-weight\);[^}]*background:\s*var\(--dims-table-header-bg\);[^}]*border-bottom:\s*var\(--dims-table-divider-width\) solid var\(--dims-table-divider-color\);/s
+    );
+    expect(deckTable).toMatch(/\.deck-row > \*\s*\{[^}]*height:\s*var\(--dims-table-row-h\);/s);
+
+    expect(noteTable).toMatch(/\.table-wrap\s*\{[^}]*border-radius:\s*var\(--dims-radius-card\);/s);
+    expect(noteTable).toMatch(/table\s*\{[^}]*min-width:\s*936px;/s);
+    expect(noteTable).toMatch(
+      /thead th\s*\{[^}]*height:\s*var\(--dims-table-header-h\);[^}]*background:\s*var\(--dims-table-header-bg\);[^}]*font-size:\s*var\(--dims-table-header-font-size\);[^}]*font-weight:\s*var\(--dims-table-header-font-weight\);/s
+    );
+    expect(noteTable).toMatch(
+      /tbody tr\[data-note-row\]\s*\{[^}]*height:\s*var\(--note-row-height,\s*var\(--dims-table-row-h-note\)\);/s
+    );
+    expect(noteTable).toMatch(
+      /th,\s*td\s*\{[^}]*padding:\s*var\(--dims-table-cell-pad-y\) var\(--dims-table-cell-pad-x\);[^}]*border-bottom:\s*var\(--dims-table-divider-width\) solid var\(--dims-table-divider-color\);/s
+    );
+    expect(virtual).toContain('export const NOTE_TABLE_ROW_HEIGHT = 84;');
+
+    expect(noteTypeFieldTable).toMatch(
+      /th\s*\{[^}]*height:\s*var\(--dims-table-header-h-compact\);[^}]*background:\s*var\(--dims-table-header-bg\);[^}]*font-size:\s*var\(--dims-table-header-font-size\);/s
+    );
+    expect(noteTypeFieldTable).toMatch(
+      /@media \(min-width: 768px\)[\s\S]*tbody tr\s*\{[^}]*height:\s*var\(--dims-table-row-h-compact\);/s
+    );
+    expect(noteTypeFieldTable).toContain('<div class="field-table-wrap dims-card">');
+
+    expect(noteTypeList).toMatch(
+      /\.type-icon\s*\{[^}]*border-radius:\s*var\(--dims-radius-card\);/s
+    );
+    expect(generalSettings).toMatch(/\.card\s*\{[^}]*border-radius:\s*var\(--dims-radius-card\);/s);
+    expect(notePreview).toMatch(
+      /\.preview-card\s*\{[^}]*border-radius:\s*var\(--dims-radius-card\);/s
+    );
+    expect(notePreview).toMatch(
+      /\.generated-panel\s*\{[^}]*border-radius:\s*var\(--dims-radius-card\);/s
+    );
+    expect(notePreview).toMatch(
+      /\.preview-panel\s*\{[^}]*border-radius:\s*var\(--dims-radius-lg\);/s
     );
   });
 });

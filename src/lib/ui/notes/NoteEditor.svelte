@@ -1183,14 +1183,14 @@
     gap: var(--dims-space-3);
     min-width: 0;
     max-width: 100%;
-    padding: 42px 60px var(--dims-space-4);
+    padding: 42px var(--dims-page-pad-x) var(--dims-space-4);
     width: 100%;
     margin: 0 auto;
     color: var(--dims-body);
   }
 
   .editor:not(.panel) {
-    max-width: 1056px;
+    max-width: calc(var(--dims-page-w) + var(--dims-page-pad-x) * 2);
   }
 
   .editor.panel {

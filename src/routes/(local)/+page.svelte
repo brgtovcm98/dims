@@ -220,9 +220,9 @@
 <style>
   .home-page {
     width: 100%;
-    max-width: 1056px;
+    max-width: calc(var(--dims-page-w) + var(--dims-page-pad-x) * 2);
     margin: 0 auto;
-    padding: 44px 60px var(--dims-space-4);
+    padding: 44px var(--dims-page-pad-x) var(--dims-space-4);
   }
 
   .today-card {
@@ -231,7 +231,7 @@
     min-height: 128px;
     margin-bottom: var(--dims-space-4);
     background: var(--dims-tint);
-    border-radius: var(--dims-radius-lg);
+    border-radius: var(--dims-radius-card);
   }
 
   .today-head {
@@ -328,7 +328,7 @@
   .empty-card {
     background: var(--dims-paper);
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
   }
 
   .secondary-link {

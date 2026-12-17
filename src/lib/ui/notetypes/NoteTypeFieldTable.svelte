@@ -230,18 +230,28 @@
 
   th,
   td {
-    padding: var(--dims-space-1) 0.75rem;
-    border-bottom: 1px solid var(--dims-line);
+    padding: var(--dims-table-cell-pad-y) var(--dims-table-cell-pad-x);
+    border-bottom: var(--dims-table-divider-width) solid var(--dims-table-divider-color);
     text-align: left;
     vertical-align: middle;
   }
 
   th {
-    background: var(--dims-soft);
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
+    height: var(--dims-table-header-h-compact);
+    padding-top: 0;
+    padding-bottom: 0;
+    background: var(--dims-table-header-bg);
+    color: var(--dims-table-header-color);
+    font-size: var(--dims-table-header-font-size);
+    font-weight: var(--dims-table-header-font-weight);
+    line-height: var(--dims-table-header-line-height);
     white-space: nowrap;
+  }
+
+  @media (min-width: 768px) {
+    tbody tr {
+      height: var(--dims-table-row-h-compact);
+    }
   }
 
   tbody tr:last-child td {
@@ -390,6 +400,7 @@
     }
 
     th {
+      height: auto;
       font-size: var(--dims-text-xs);
       white-space: normal;
       line-height: 1.3;
@@ -441,6 +452,7 @@
   }
 
   :global(html[data-device='phone']) th {
+    height: auto;
     font-size: var(--dims-text-xs);
     white-space: normal;
     line-height: 1.3;
