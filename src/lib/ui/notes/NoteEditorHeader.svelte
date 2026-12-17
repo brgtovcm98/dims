@@ -240,7 +240,8 @@
   }
 
   .editor-header.panel h1 {
-    font-size: var(--dims-text-26);
+    font-size: var(--dims-text-22);
+    line-height: var(--dims-leading-snug);
   }
 
   .dirty {
@@ -420,9 +421,11 @@
 
   .study-head-cancel {
     justify-self: start;
-    min-height: 36px;
-    padding: 0 4px;
+    min-width: var(--dims-field-h);
+    min-height: var(--dims-field-h);
+    padding: 0 var(--dims-space-1);
     border: 0;
+    border-radius: var(--dims-radius);
     background: transparent;
     color: var(--dims-ink-muted);
     font: inherit;

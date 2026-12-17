@@ -45,7 +45,7 @@
   <label class="template-select">
     <span class="visually-hidden">템플릿 선택</span>
     <Select
-      size="standard"
+      size="filter"
       aria-label="템플릿 선택"
       value={activeTemplateId}
       disabled={readonly || definition.templates.length === 0}

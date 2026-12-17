@@ -567,6 +567,7 @@
     display: flex;
     align-items: center;
     gap: var(--dims-space-2);
+    min-height: 104px;
     padding: var(--dims-space-2);
     min-width: 0;
   }
@@ -597,8 +598,8 @@
   }
 
   .title-line h3 {
-    font-size: var(--dims-text-md);
-    font-weight: 650;
+    font-size: var(--dims-text-16);
+    font-weight: var(--dims-font-weight-bold);
     color: var(--dims-ink);
   }
 
@@ -870,6 +871,7 @@
     }
 
     .type-card {
+      min-height: 0;
       padding: var(--dims-space-2);
       gap: var(--dims-space-1);
       align-items: flex-start;
@@ -1008,6 +1010,7 @@
   }
 
   :global(html[data-device='phone']) .type-card {
+    min-height: 0;
     padding: var(--dims-space-2);
     gap: var(--dims-space-1);
     align-items: flex-start;

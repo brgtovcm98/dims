@@ -1289,13 +1289,13 @@
     gap: 4px;
     min-width: 0;
     color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    line-height: 1.4;
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: var(--dims-leading-normal);
   }
 
   .field.block .field-label {
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
   }
 
   .required-mark {

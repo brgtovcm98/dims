@@ -26,6 +26,12 @@
     justify-content: flex-start;
   }
 
+  h2 {
+    font-size: var(--dims-text-16);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: 1.4;
+  }
+
   .link-button {
     display: inline-flex;
     align-items: center;

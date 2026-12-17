@@ -492,7 +492,7 @@ describe('Figma typography scale and input specs (H 2절, J 10절)', () => {
       /:global\(html\[data-device='phone'\]\) \.mobile-title\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
     );
     expect(noteTypeEditorHeader).toMatch(
-      /\.title-wrap h1\s*\{[^}]*font-size:\s*var\(--dims-text-26\);[^}]*line-height:\s*var\(--dims-leading-tight\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+      /\.title-wrap h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
     );
     expect(noteTypeEditorHeader).toMatch(
       /@media \(max-width: 767px\)[\s\S]*\.title-wrap h1\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
@@ -781,5 +781,102 @@ describe('Figma tabs, badges, toast and navigation (H 2절, J 10절)', () => {
     expect(appNav).not.toContain('border-top: 1px solid var(--dims-border)');
     expect(appNav).not.toContain('border-right: 1px solid var(--dims-border)');
     expect(importScreen).not.toContain('background: var(--dims-border)');
+  });
+});
+
+describe('design final B: detail, import, settings, note types and phone fixes (H 2절, J 10절)', () => {
+  it('defines the shared tint surface token and Select filter variant', () => {
+    expect(tokensCss).toContain('--dims-surface-tint: #f9f9fa;');
+    expect(tokensCss).toMatch(/:root\[data-theme='dark'\][\s\S]*--dims-surface-tint:\s*#18181b;/);
+    const select = read('components/Select.svelte');
+    expect(select).toContain("type SelectSize = 'compact' | 'standard' | 'filter';");
+    expect(select).toMatch(
+      /\.filter select\s*\{[^}]*height:\s*var\(--dims-field-filter-h\);[^}]*padding:\s*0 var\(--dims-select-standard-pad-x\);[^}]*font-size:\s*var\(--dims-select-standard-font-size\);/s
+    );
+    expect(select).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.filter select\s*\{[^}]*height:\s*var\(--dims-field-h\);/s
+    );
+    expect(select).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.filter select\s*\{[^}]*height:\s*var\(--dims-field-h\);/s
+    );
+    expect(read('notetypes/BlockTemplateToolbar.svelte')).toMatch(
+      /<Select[\s\S]*?size="filter"[\s\S]*?aria-label="템플릿 선택"/
+    );
+  });
+
+  it('aligns detail, editor, panel titles and field labels', () => {
+    expect(noteEditorHeader).toMatch(
+      /\.editor-header\.panel h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+    expect(noteEditor).toMatch(
+      /\.field-label\s*\{[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);[^}]*line-height:\s*var\(--dims-leading-normal\);/s
+    );
+    expect(read('notes/NoteEditorPreview.svelte')).toMatch(
+      /\.panel-title\s*\{[^}]*font-size:\s*var\(--dims-text-md\);[^}]*font-weight:\s*700;[^}]*line-height:\s*1\.45;/s
+    );
+  });
+
+  it('matches the P06 import bands, dropzone and result title sizes', () => {
+    expect(importScreen).toMatch(
+      /\.steps\s*\{[^}]*height:\s*70px;[^}]*background:\s*var\(--dims-surface-tint\);/s
+    );
+    expect(importScreen).toMatch(/\.steps li\s*\{[^}]*font-size:\s*var\(--dims-text-14\);/s);
+    expect(read('import/ImportFileStep.svelte')).toMatch(
+      /\.dropzone\s*\{[^}]*min-height:\s*284px;[^}]*background:\s*var\(--dims-surface-tint\);/s
+    );
+    for (const file of ['import/ImportPreviewStep.svelte', 'import/ImportResultStep.svelte']) {
+      expect(read(file)).toMatch(
+        /\.totals\s*\{[^}]*height:\s*92px;[^}]*background:\s*var\(--dims-surface-tint\);/s
+      );
+    }
+    expect(read('import/ImportResultStep.svelte')).toMatch(
+      /\.result-hero h2\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+  });
+
+  it('aligns P07 section titles, row labels and the devices summary tint', () => {
+    expect(generalSettingsSection).toMatch(
+      /\.section-intro h2\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(generalSettingsSection).toMatch(
+      /\.row-desc strong\s*\{[^}]*font-size:\s*var\(--dims-text-14\);/s
+    );
+    expect(devicesSection).toMatch(
+      /\.section-intro h2\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(devicesSection).toMatch(
+      /\.device-summary\s*\{[^}]*background:\s*var\(--dims-surface-tint\);/s
+    );
+  });
+
+  it('keeps P09 card, field table usage and template select specs', () => {
+    expect(noteTypeList).toMatch(
+      /\.type-card\s*\{[^}]*min-height:\s*104px;[^}]*padding:\s*var\(--dims-space-2\);/s
+    );
+    expect(noteTypeList).toMatch(
+      /\.title-line h3\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(noteTypeFieldTable).toMatch(
+      /<div class="name-cell">[\s\S]*?\{#if usage\}<span class="field-usage[^>]*>[\s\S]*?<\/div>\s*<\/td>/s
+    );
+    expect(noteTypeFieldTable).toMatch(
+      /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*th:nth-child\(3\),[\s\S]*width:\s*104px;/s
+    );
+  });
+
+  it('keeps phone touch targets and deck table row height honest', () => {
+    expect(homePage).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.section-head :global\(\.btn\)\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+    expect(homePage).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.section-head :global\(\.btn\)\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+    const deckTable = read('components/DeckTable.svelte');
+    expect(deckTable).toMatch(
+      /\.deck-table \.group-row > \*,\s*\.deck-table \.deck-row > \*\s*\{[^}]*height:\s*50px;[^}]*padding-top:\s*0;[^}]*padding-bottom:\s*0;/s
+    );
+    expect(noteEditorHeader).toMatch(
+      /\.study-head-cancel\s*\{[^}]*min-width:\s*var\(--dims-field-h\);[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
   });
 });

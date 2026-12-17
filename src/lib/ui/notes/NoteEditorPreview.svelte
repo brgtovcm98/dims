@@ -166,8 +166,9 @@
     align-items: center;
     gap: var(--dims-space-1);
     color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-md);
     font-weight: 700;
+    line-height: 1.45;
   }
 
   .panel-title :global(svg) {

@@ -515,7 +515,9 @@
   h2 {
     margin: 0;
     color: var(--dims-ink);
-    font-size: var(--dims-text-md);
+    font-size: var(--dims-text-16);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: 1.4;
   }
 
   .section-head {

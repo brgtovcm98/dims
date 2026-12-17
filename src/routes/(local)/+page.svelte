@@ -481,11 +481,11 @@
     }
 
     .section-head :global(.btn) {
-      min-height: var(--dims-button-h);
+      min-height: var(--dims-field-h);
     }
 
     .secondary-link {
-      min-height: var(--dims-button-h);
+      min-height: var(--dims-field-h);
     }
   }
 
@@ -573,11 +573,11 @@
   }
 
   :global(html[data-device='phone']) .section-head :global(.btn) {
-    min-height: var(--dims-button-h);
+    min-height: var(--dims-field-h);
   }
 
   :global(html[data-device='phone']) .secondary-link {
-    min-height: var(--dims-button-h);
+    min-height: var(--dims-field-h);
   }
 
   @media (max-width: 359px) {

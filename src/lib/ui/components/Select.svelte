@@ -3,7 +3,7 @@
   import type { HTMLSelectAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
 
-  type SelectSize = 'compact' | 'standard';
+  type SelectSize = 'compact' | 'standard' | 'filter';
 
   interface Props extends Omit<
     HTMLSelectAttributes,
@@ -74,6 +74,12 @@
     font-size: var(--dims-select-standard-font-size);
   }
 
+  .filter select {
+    height: var(--dims-field-filter-h);
+    padding: 0 var(--dims-select-standard-pad-x);
+    font-size: var(--dims-select-standard-font-size);
+  }
+
   select:disabled {
     background: var(--dims-soft);
     color: var(--dims-ink-muted);
@@ -102,9 +108,23 @@
     right: var(--dims-select-standard-pad-x);
   }
 
+  .filter .select-chevron {
+    right: var(--dims-select-standard-pad-x);
+  }
+
+  @media (max-width: 767px) {
+    .filter select {
+      height: var(--dims-field-h);
+    }
+  }
+
   .select-chevron :global(svg) {
     display: block;
     width: var(--dims-select-chevron-size);
     height: var(--dims-select-chevron-size);
+  }
+
+  :global(html[data-device='phone']) .filter select {
+    height: var(--dims-field-h);
   }
 </style>

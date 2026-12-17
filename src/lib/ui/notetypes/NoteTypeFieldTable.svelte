@@ -118,8 +118,8 @@
                   </button>
                 {/if}
               {/if}
+              {#if usage}<span class="field-usage muted small" title={usage}>{usage}</span>{/if}
             </div>
-            {#if usage}<span class="field-usage muted small">{usage}</span>{/if}
           </td>
           <td>
             {#if !readOnly}
@@ -283,6 +283,44 @@
     width: 56px;
   }
 
+  @media (min-width: 768px) and (max-width: 1023px) {
+    th:nth-child(1),
+    td:nth-child(1) {
+      width: 40px;
+    }
+
+    th:nth-child(3),
+    td:nth-child(3) {
+      width: 104px;
+    }
+
+    th:nth-child(4),
+    td:nth-child(4) {
+      width: 56px;
+    }
+
+    th:nth-child(5),
+    td:nth-child(5) {
+      width: 56px;
+    }
+
+    th:nth-child(6),
+    td:nth-child(6) {
+      width: 44px;
+    }
+
+    .field-name,
+    .field-usage {
+      white-space: nowrap;
+    }
+
+    .field-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
   .order-head,
   .order-cell {
     text-align: center;
@@ -305,6 +343,7 @@
   .pencil-button {
     display: inline-grid;
     place-items: center;
+    flex: 0 0 auto;
     width: 28px;
     height: 28px;
     border: 0;
@@ -343,8 +382,13 @@
   }
 
   .field-usage {
-    display: block;
-    margin-top: 2px;
+    min-width: 0;
+    margin-left: var(--dims-space-1);
+    font-size: var(--dims-text-xs);
+    line-height: 1.4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .menu-cell {
