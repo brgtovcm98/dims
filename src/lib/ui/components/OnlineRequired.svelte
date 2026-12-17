@@ -136,14 +136,15 @@
       align-items: center;
       justify-content: space-between;
       gap: var(--dims-space-1);
-      min-height: 35px;
-      padding: var(--dims-space-1) 12px;
-      border: 1px solid color-mix(in srgb, var(--dims-learning) 30%, var(--dims-border));
-      border-radius: var(--dims-radius);
-      background: var(--dims-surface-warning);
-      color: var(--dims-learning);
-      font-size: var(--dims-text-xs);
-      font-weight: 600;
+      min-height: var(--dims-banner-min-h);
+      padding: var(--dims-banner-pad-y) var(--dims-banner-pad-x);
+      border: 1px solid var(--dims-banner-warning-border);
+      border-radius: var(--dims-banner-radius);
+      background: var(--dims-banner-warning-bg);
+      color: var(--dims-banner-warning-color);
+      font-size: var(--dims-banner-font-size);
+      font-weight: var(--dims-banner-font-weight);
+      line-height: var(--dims-banner-line-height);
     }
 
     .strip-left {
@@ -160,7 +161,9 @@
     }
 
     .strip-age {
-      font-weight: 500;
+      font-size: var(--dims-banner-action-font-size);
+      font-weight: var(--dims-banner-action-font-weight);
+      line-height: var(--dims-banner-action-line-height);
     }
 
     .center {
@@ -204,14 +207,15 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--dims-space-1);
-    min-height: 35px;
-    padding: var(--dims-space-1) 12px;
-    border: 1px solid color-mix(in srgb, var(--dims-learning) 30%, var(--dims-border));
-    border-radius: var(--dims-radius);
-    background: var(--dims-surface-warning);
-    color: var(--dims-learning);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
+    min-height: var(--dims-banner-min-h);
+    padding: var(--dims-banner-pad-y) var(--dims-banner-pad-x);
+    border: 1px solid var(--dims-banner-warning-border);
+    border-radius: var(--dims-banner-radius);
+    background: var(--dims-banner-warning-bg);
+    color: var(--dims-banner-warning-color);
+    font-size: var(--dims-banner-font-size);
+    font-weight: var(--dims-banner-font-weight);
+    line-height: var(--dims-banner-line-height);
   }
 
   :global(html[data-device='phone']) .strip-left {
@@ -228,7 +232,9 @@
   }
 
   :global(html[data-device='phone']) .strip-age {
-    font-weight: 500;
+    font-size: var(--dims-banner-action-font-size);
+    font-weight: var(--dims-banner-action-font-weight);
+    line-height: var(--dims-banner-action-line-height);
   }
 
   :global(html[data-device='phone']) .center {

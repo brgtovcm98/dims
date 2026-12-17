@@ -70,6 +70,32 @@ describe('design tokens', () => {
     expect(css).toContain('--dims-danger: #f26b79');
   });
 
+  it('defines the Figma Alert Banner 3-tone tokens (light and dark)', () => {
+    expect(css).toContain('--dims-banner-min-h: 38px;');
+    expect(css).toContain('--dims-banner-pad-x: 14px;');
+    expect(css).toContain('--dims-banner-pad-y: 8px;');
+    expect(css).toContain('--dims-banner-radius: 8px;');
+    expect(css).toContain('--dims-banner-font-size: 13px;');
+    expect(css).toContain('--dims-banner-font-weight: 500;');
+    expect(css).toContain('--dims-banner-line-height: 1.45;');
+    expect(css).toContain('--dims-banner-action-font-size: 12px;');
+    expect(css).toContain('--dims-banner-action-font-weight: 700;');
+    expect(css).toContain('--dims-banner-action-line-height: 1.45;');
+    for (const [token, light, dark] of [
+      ['--dims-banner-neutral-bg', '#f4f4f5', '#1c1c1f'],
+      ['--dims-banner-neutral-border', '#d4d4d8', '#3f3f46'],
+      ['--dims-banner-neutral-color', '#141414', '#f4f4f5'],
+      ['--dims-banner-warning-bg', '#fdf6ec', '#2a2013'],
+      ['--dims-banner-warning-border', '#f2d9b1', '#745c47'],
+      ['--dims-banner-warning-color', '#9a560b', '#f0a14a'],
+      ['--dims-banner-action-bg', '#141414', '#f4f4f5'],
+      ['--dims-banner-action-color', '#ffffff', '#111113']
+    ] as const) {
+      expect(themeColor('light', token), `light ${token}`).toBe(light);
+      expect(themeColor('dark', token), `dark ${token}`).toBe(dark);
+    }
+  });
+
   it('keeps the documented measurements', () => {
     expect(css).toContain('--dims-space-1: 8px');
     expect(css).toContain('--dims-radius: 8px');
@@ -189,7 +215,10 @@ describe('design token contrast', () => {
       ['--dims-learning', '--dims-surface-warning'],
       ['--dims-review', '--dims-surface-success'],
       ['--dims-danger', '--dims-surface-alert'],
-      ['--dims-check-mark', '--dims-check-checked-bg']
+      ['--dims-check-mark', '--dims-check-checked-bg'],
+      ['--dims-banner-neutral-color', '--dims-banner-neutral-bg'],
+      ['--dims-banner-warning-color', '--dims-banner-warning-bg'],
+      ['--dims-banner-action-color', '--dims-banner-action-bg']
     ] as const;
 
     for (const theme of ['light', 'dark'] as const) {

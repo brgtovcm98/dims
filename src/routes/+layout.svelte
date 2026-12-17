@@ -210,8 +210,9 @@
 
   .banner-link {
     color: inherit;
-    font-size: var(--dims-text-xs);
-    font-weight: 650;
+    font-size: var(--dims-banner-action-font-size);
+    font-weight: var(--dims-banner-action-font-weight);
+    line-height: var(--dims-banner-action-line-height);
     white-space: nowrap;
   }
 
@@ -220,19 +221,25 @@
   }
 
   .banner-button {
-    min-height: 32px;
-    padding: 0 10px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    font-size: var(--dims-text-xs);
-    font-weight: 650;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    font-size: var(--dims-banner-action-font-size);
+    font-weight: var(--dims-banner-action-font-weight);
+    line-height: var(--dims-banner-action-line-height);
     white-space: nowrap;
+    cursor: pointer;
   }
 
-  .banner-button:hover {
-    background: var(--dims-soft);
+  .banner-button:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+
+  .banner-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   @media (min-width: 768px) and (max-width: 1023px) {
@@ -245,21 +252,9 @@
     .global-banner {
       padding: var(--dims-space-2) var(--dims-space-2) 0;
     }
-
-    .banner-button {
-      min-height: 44px;
-      min-width: 44px;
-      padding: 0 12px;
-    }
   }
 
   :global(html[data-device='phone']) .global-banner {
     padding: var(--dims-space-2) var(--dims-space-2) 0;
-  }
-
-  :global(html[data-device='phone']) .banner-button {
-    min-height: 44px;
-    min-width: 44px;
-    padding: 0 12px;
   }
 </style>

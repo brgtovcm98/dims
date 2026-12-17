@@ -1008,3 +1008,47 @@ describe('Figma design final A (H 2절, J 10절)', () => {
     );
   });
 });
+
+describe('Figma Alert Banner tones (H 2절, J 10절)', () => {
+  const alertBanner = read('components/AlertBanner.svelte');
+  const onlineRequired = read('components/OnlineRequired.svelte');
+  const layout = read('../../routes/+layout.svelte');
+
+  it('uses the banner tokens for geometry, typography and 3 tones without color-mix borders', () => {
+    expect(alertBanner).not.toContain('color-mix');
+    expect(onlineRequired).not.toContain('color-mix');
+    expect(alertBanner).toMatch(
+      /\.banner\s*\{[^}]*min-height:\s*var\(--dims-banner-min-h\);[^}]*padding:\s*var\(--dims-banner-pad-y\) var\(--dims-banner-pad-x\);[^}]*border-radius:\s*var\(--dims-banner-radius\);[^}]*font-size:\s*var\(--dims-banner-font-size\);[^}]*font-weight:\s*var\(--dims-banner-font-weight\);[^}]*line-height:\s*var\(--dims-banner-line-height\);/s
+    );
+    expect(alertBanner).toMatch(
+      /\.banner\.warning,\s*\.banner\.alert\s*\{[^}]*background:\s*var\(--dims-banner-warning-bg\);[^}]*border-color:\s*var\(--dims-banner-warning-border\);[^}]*color:\s*var\(--dims-banner-warning-color\);/s
+    );
+    expect(alertBanner).toMatch(
+      /\.banner\.neutral,\s*\.banner\.success\s*\{[^}]*background:\s*var\(--dims-banner-neutral-bg\);[^}]*border-color:\s*var\(--dims-banner-neutral-border\);[^}]*color:\s*var\(--dims-banner-neutral-color\);/s
+    );
+    expect(alertBanner).toMatch(
+      /\.banner\.action\s*\{[^}]*background:\s*var\(--dims-banner-action-bg\);[^}]*border:\s*0;[^}]*color:\s*var\(--dims-banner-action-color\);/s
+    );
+    expect(alertBanner).toContain("role={tone === 'alert' ? 'alert' : 'status'}");
+    expect(alertBanner).toMatch(
+      /font-size:\s*var\(--dims-banner-action-font-size\);[^}]*font-weight:\s*var\(--dims-banner-action-font-weight\);[^}]*line-height:\s*var\(--dims-banner-action-line-height\);/s
+    );
+    expect(alertBanner).toContain('flex-wrap: wrap;');
+    expect(alertBanner).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.banner-action :global\(button\)::after/s
+    );
+  });
+
+  it('aligns the C7 mobile offline strip and layout banner actions with the warning tone', () => {
+    expect(onlineRequired).toMatch(
+      /\.offline-strip\s*\{[^}]*min-height:\s*var\(--dims-banner-min-h\);[^}]*padding:\s*var\(--dims-banner-pad-y\) var\(--dims-banner-pad-x\);[^}]*border:\s*1px solid var\(--dims-banner-warning-border\);[^}]*border-radius:\s*var\(--dims-banner-radius\);[^}]*background:\s*var\(--dims-banner-warning-bg\);[^}]*color:\s*var\(--dims-banner-warning-color\);[^}]*font-size:\s*var\(--dims-banner-font-size\);[^}]*font-weight:\s*var\(--dims-banner-font-weight\);[^}]*line-height:\s*var\(--dims-banner-line-height\);/s
+    );
+    expect(onlineRequired).toContain('role="status" aria-live="polite"');
+    expect(layout).toMatch(
+      /\.banner-link\s*\{[^}]*font-size:\s*var\(--dims-banner-action-font-size\);[^}]*font-weight:\s*var\(--dims-banner-action-font-weight\);[^}]*line-height:\s*var\(--dims-banner-action-line-height\);/s
+    );
+    expect(layout).toMatch(
+      /\.banner-button\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent;[^}]*font-size:\s*var\(--dims-banner-action-font-size\);[^}]*font-weight:\s*var\(--dims-banner-action-font-weight\);[^}]*line-height:\s*var\(--dims-banner-action-line-height\);/s
+    );
+  });
+});
