@@ -1502,7 +1502,7 @@
     padding-bottom: calc(84px + env(safe-area-inset-bottom));
     gap: var(--dims-space-2);
   }
-  .mobile-tabs {
+  :global(html[data-device='phone']) .mobile-tabs {
     display: block;
   }
 
