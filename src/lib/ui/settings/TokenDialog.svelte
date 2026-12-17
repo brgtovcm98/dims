@@ -268,21 +268,24 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: var(--dims-leading-normal);
+    color: var(--dims-ink);
   }
 
   .field input {
+    height: var(--dims-field-h);
     min-height: var(--dims-field-h);
-    padding: 0 12px;
-    border: 1px solid var(--dims-border);
+    padding: 0 var(--dims-field-pad-x);
+    border: 1px solid var(--dims-border-control);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
-    color: var(--dims-body);
+    color: var(--dims-ink);
     font: inherit;
-    font-size: var(--dims-text-md);
-    font-weight: 400;
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: var(--dims-leading-normal);
   }
 
   .field input[aria-invalid='true'] {
@@ -300,9 +303,10 @@
 
   .scopes legend {
     padding: 0 0 6px;
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: var(--dims-leading-normal);
+    color: var(--dims-ink);
   }
 
   .check {

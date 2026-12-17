@@ -62,6 +62,11 @@
   --dims-sync-icon: 52px;
   --dims-field-filter-h: 42px;
   --dims-field-compact-h: 34px;
+  --dims-field-inline-h: 38px;
+  --dims-field-pad-x: 12px;
+  --dims-field-box-radius: 12px;
+  --dims-field-box-header-h: 48px;
+  --dims-border-control: #d4d4d8;
   --dims-select-compact-h: 34px;
   --dims-select-standard-h: 44px;
   --dims-select-compact-pad-x: 10px;
@@ -140,6 +145,19 @@
   --dims-text-lg: 18px;
   --dims-text-xl: 24px;
   --dims-text-hero: 32px;
+  --dims-text-14: 14px;
+  --dims-text-16: 16px;
+  --dims-text-20: 20px;
+  --dims-text-22: 22px;
+  --dims-text-26: 26px;
+  --dims-text-28: 28px;
+  --dims-leading-tight: 1.25;
+  --dims-leading-snug: 1.35;
+  --dims-leading-normal: 1.5;
+  --dims-font-weight-regular: 400;
+  --dims-font-weight-medium: 500;
+  --dims-font-weight-semibold: 600;
+  --dims-font-weight-bold: 700;
 
   --dims-shadow-popover: 0 8px 20px rgb(20 20 20 / 10%);
   --dims-shadow-dialog: 0 16px 36px rgb(0 0 0 / 16%);
@@ -178,6 +196,7 @@
   --dims-line: #27272a;
   --dims-border-danger: #5c2a32;
   --dims-focus: #f4f4f5;
+  --dims-border-control: #3f3f46;
   --dims-menu-panel-border-color: #3f3f46;
   --dims-check-bg: #141416;
   --dims-check-bg-hover: #1c1c1f;

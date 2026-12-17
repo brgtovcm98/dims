@@ -121,14 +121,16 @@
   }
 
   label {
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: var(--dims-leading-normal);
+    color: var(--dims-ink);
   }
 
   .label-suffix {
     margin-left: 4px;
-    font-weight: 400;
+    font-size: var(--dims-text-sm);
+    font-weight: var(--dims-font-weight-regular);
     color: var(--dims-ink-muted);
   }
 
@@ -138,7 +140,7 @@
     align-items: center;
     height: var(--dims-select-standard-h);
     padding: 0 var(--dims-select-standard-pad-x);
-    border: 1px solid var(--dims-border);
+    border: 1px solid var(--dims-border-control);
     border-radius: var(--dims-select-radius);
     background: var(--dims-paper);
   }
@@ -184,7 +186,9 @@
 
   .note {
     margin: 0;
-    font-size: var(--dims-text-xs);
+    font-size: var(--dims-text-sm);
+    font-weight: var(--dims-font-weight-regular);
+    line-height: var(--dims-leading-normal);
     color: var(--dims-ink-muted);
   }
 
@@ -192,5 +196,6 @@
     margin: 0;
     color: var(--dims-danger);
     font-size: var(--dims-text-sm);
+    font-weight: var(--dims-font-weight-regular);
   }
 </style>

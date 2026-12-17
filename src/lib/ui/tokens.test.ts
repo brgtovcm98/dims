@@ -88,6 +88,23 @@ describe('design tokens', () => {
     expect(css).toContain('--dims-check-radius: 4px');
     expect(css).toContain('--dims-switch-w: 40px');
     expect(css).toContain('--dims-switch-h: 22px');
+    expect(css).toContain('--dims-text-14: 14px');
+    expect(css).toContain('--dims-text-22: 22px');
+    expect(css).toContain('--dims-text-26: 26px');
+    expect(css).toContain('--dims-text-28: 28px');
+    expect(css).toContain('--dims-leading-tight: 1.25');
+    expect(css).toContain('--dims-leading-snug: 1.35');
+    expect(css).toContain('--dims-leading-normal: 1.5');
+    expect(css).toContain('--dims-font-weight-bold: 700');
+    expect(css).toContain('--dims-field-inline-h: 38px');
+    expect(css).toContain('--dims-field-pad-x: 12px');
+    expect(css).toContain('--dims-field-box-radius: 12px');
+    expect(css).toContain('--dims-field-box-header-h: 48px');
+  });
+
+  it('defines control borders for light and dark themes', () => {
+    expect(themeColor('light', '--dims-border-control')).toBe('#d4d4d8');
+    expect(themeColor('dark', '--dims-border-control')).toBe('#3f3f46');
   });
 
   it('defines every --dims-* variable used by src (tests excluded)', () => {

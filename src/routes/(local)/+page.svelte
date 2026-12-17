@@ -244,9 +244,9 @@
   }
 
   .today-head h1 {
-    font-size: var(--dims-text-xl);
-    line-height: 1.35;
-    font-weight: 700;
+    font-size: var(--dims-text-26);
+    line-height: var(--dims-leading-tight);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   .today-date {
@@ -320,9 +320,9 @@
   }
 
   .section-head h2 {
-    font-size: var(--dims-text-xl);
-    line-height: 1.3;
-    font-weight: 700;
+    font-size: var(--dims-text-22);
+    line-height: var(--dims-leading-snug);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   .empty-card {
@@ -418,8 +418,8 @@
     }
 
     .today-head h1 {
-      font-size: var(--dims-text-lg);
-      line-height: 1.35;
+      font-size: var(--dims-text-22);
+      line-height: var(--dims-leading-snug);
     }
 
     .today-date {
@@ -510,8 +510,8 @@
   }
 
   :global(html[data-device='phone']) .today-head h1 {
-    font-size: var(--dims-text-lg);
-    line-height: 1.35;
+    font-size: var(--dims-text-22);
+    line-height: var(--dims-leading-snug);
   }
 
   :global(html[data-device='phone']) .today-date {
