@@ -14,6 +14,7 @@ import type {
 } from '../../client/db/tables.js';
 import { plainText } from '../../core/text/plain.js';
 import { normalizeSortText } from '../../core/text/normalize.js';
+import { isReviewStatus } from './review-count.js';
 
 export type NoteTab = 'notes' | 'review';
 export type NoteStatusFilter = 'all' | 'active' | 'draft' | 'pending_delete';
@@ -228,7 +229,7 @@ export function filterNoteItems(
 
   return items
     .filter((item) => {
-      const reviewStatus = item.status === 'draft' || item.status === 'pending_delete';
+      const reviewStatus = isReviewStatus(item.status);
       if (filters.tab === 'review' && !reviewStatus) return false;
       if (filters.tab === 'notes' && filters.status !== 'all' && item.status !== filters.status) {
         return false;
@@ -297,7 +298,11 @@ export function removeFromSelection(
 }
 
 export function countReviewBadge(items: readonly NoteListItem[]): number {
-  return items.filter((item) => item.status === 'draft' || item.status === 'pending_delete').length;
+  let count = 0;
+  for (const item of items) {
+    if (isReviewStatus(item.status)) count += 1;
+  }
+  return count;
 }
 
 export function collectTags(items: readonly NoteListItem[]): string[] {

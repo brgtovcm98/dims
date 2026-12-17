@@ -63,7 +63,7 @@ test('phone landscape 844×390: home, study and note list keep bottom tabs witho
   });
 
   await test.step('note list', async () => {
-    const notesLink = page.locator('nav.bottom').getByRole('link', { name: /^노트/ });
+    const notesLink = page.locator('nav.bottom').getByRole('link', { name: /^검토 대기/ });
     await notesLink.click();
     await expect(page).toHaveURL(/\/notes$/);
     await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({

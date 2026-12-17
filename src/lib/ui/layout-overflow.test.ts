@@ -741,7 +741,7 @@ describe('Figma tabs, badges, toast and navigation (H 2절, J 10절)', () => {
     expect(badge).toMatch(/\.small\s*\{[^}]*height:\s*var\(--dims-badge-sm-size\);/s);
     expect(badge).toMatch(/\.round\s*\{[^}]*border-radius:\s*999px;/s);
     expect(appNav).toContain("import Badge from './Badge.svelte';");
-    expect(appNav).toContain('<Badge label={badgeText} tone="active" small round />');
+    expect(appNav).toContain('<Badge label={badgeText} tone="active" small />');
     expect(noteCardList).toContain("import StatusPill from '../components/StatusPill.svelte';");
     expect(noteCardList).toContain('<StatusPill');
     expect(statusPill).toMatch(
@@ -778,7 +778,7 @@ describe('Figma tabs, badges, toast and navigation (H 2절, J 10절)', () => {
       /\.links a\s*\{[^}]*min-height:\s*42px;[^}]*border-radius:\s*var\(--dims-radius\);/s
     );
     expect(appNav).toMatch(
-      /\.tabs a\.active\s*\{[^}]*color:\s*var\(--dims-ink\);[^}]*font-weight:\s*var\(--dims-font-weight-semibold\);/s
+      /\.tabs a\.active\s*\{[^}]*color:\s*var\(--dims-ink\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
     );
     expect(appNav).not.toContain('border-top: 1px solid var(--dims-border)');
     expect(appNav).not.toContain('border-right: 1px solid var(--dims-border)');
@@ -933,6 +933,13 @@ describe('Figma design final A (H 2절, J 10절)', () => {
     expect(appNavSource).toMatch(
       /:global\(\.sidebar \.links \.badge\)\s*\{[^}]*min-width:\s*24px;[^}]*height:\s*22px;[^}]*border-radius:\s*var\(--dims-radius\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
     );
+    expect(appNavSource).toMatch(
+      /:global\(\.bottom \.tabs \.badge\)\s*\{[^}]*min-width:\s*17px;[^}]*height:\s*17px;[^}]*border-radius:\s*var\(--dims-radius\);/s
+    );
+    expect(appNavSource).toMatch(
+      /\.tabs a\.active\s*\{[^}]*color:\s*var\(--dims-ink\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(appNavSource).toContain('<Icon name={item.icon} size={21} />');
     expect(appNavSource).toMatch(
       /\.status-block\s*\{[^}]*height:\s*76px;[^}]*margin:\s*0 7px 0 8px;[^}]*border-top:\s*1px solid var\(--dims-line\);/s
     );

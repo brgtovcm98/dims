@@ -1,8 +1,7 @@
 /**
  * Common app shell helpers (H 2절, J 2절): sidebar collapse persistence,
- * derived note-count badge rules and C1 sync block wording.
+ * derived AI review badge rules and C1 sync block wording.
  */
-import type { NoteRow } from '../client/db/tables.js';
 import { hrefSuffix, type HrefSuffix } from './paths.js';
 
 export const SIDEBAR_STORAGE_KEY = 'dims.sidebar';
@@ -40,22 +39,17 @@ export function writeSidebarCollapsed(
   }
 }
 
-/** Display text for the note-count badge: hidden at 0, capped at 99+. */
-export function formatNoteBadge(count: number): string | null {
+/** Display text for the AI review pending badge: hidden at 0, capped at 99+. */
+export function formatReviewBadge(count: number): string | null {
   if (!Number.isFinite(count) || count <= 0) return null;
   const value = Math.floor(count);
   if (value <= 0) return null;
   return value > 99 ? '99+' : String(value);
 }
 
-export function noteCountAriaLabel(count: number): string {
+export function reviewCountAriaLabel(count: number): string {
   const value = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
-  return `노트 ${value}건`;
-}
-
-/** Notes counted in the shell badge: alive and not pending_delete (active + draft). */
-export function isCountedNote(note: Pick<NoteRow, 'deleted_at' | 'status'>): boolean {
-  return note.deleted_at === null && note.status !== 'pending_delete';
+  return `검토 대기 ${value}건`;
 }
 
 export interface SyncDisplayInput {
