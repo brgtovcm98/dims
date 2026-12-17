@@ -179,7 +179,7 @@ describe('CardView', () => {
       face: 'front',
       mediaResolver: async () => 'blob:card-media'
     });
-    await flush();
+    await waitFor(() => host.querySelector('img')?.getAttribute('src') === 'blob:card-media');
 
     expect(host.querySelector('img')?.getAttribute('src')).toBe('blob:card-media');
   });
@@ -384,7 +384,7 @@ describe('CardView', () => {
       db,
       fetchMedia
     });
-    await flush();
+    await waitFor(() => host.querySelector('img')?.getAttribute('src') === `/media/${sha}`);
 
     expect(host.querySelector('img')?.getAttribute('src')).toBe(`/media/${sha}`);
     await waitFor(async () => (await db.media_cache.get(sha)) !== undefined);
