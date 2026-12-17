@@ -3,7 +3,6 @@ import type { Table } from 'dexie';
 import type { DimsDB } from './db/dexie.js';
 import { SYNCED_TABLES } from './db/tables.js';
 import type { MediaCacheRow, SyncStateRow } from './db/tables.js';
-import type { SyncEngine } from './sync/engine.js';
 import { getSyncState } from './sync/state.js';
 
 const PENDING_DEVICE_KEY = 'dims-device-change';
@@ -83,7 +82,7 @@ export interface LoginDeviceResult {
 export async function applyLoginDevice(
   db: DimsDB,
   deviceId: string,
-  engine?: SyncEngine
+  engine?: { pauseForDeviceChange(): void }
 ): Promise<LoginDeviceResult> {
   const state = await getSyncState(db);
   const stored = state.device_id || null;
