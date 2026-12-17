@@ -160,9 +160,10 @@
 
   .field > span,
   .field-head {
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: var(--dims-leading-normal);
+    color: var(--dims-ink);
   }
 
   .field-head {

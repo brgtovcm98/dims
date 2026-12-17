@@ -233,13 +233,15 @@
     min-width: 0;
     max-width: 100%;
     min-height: var(--dims-field-filter-h);
-    padding: 0 10px;
-    border: 1px solid var(--dims-border);
+    padding: 0 var(--dims-field-pad-x);
+    border: 1px solid var(--dims-border-control);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
-    color: var(--dims-body);
+    color: var(--dims-ink);
     font: inherit;
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: var(--dims-leading-normal);
   }
 
   .search {
@@ -252,6 +254,7 @@
 
   .search input {
     padding-left: 36px;
+    padding-right: var(--dims-field-pad-x);
   }
 
   .search-icon {

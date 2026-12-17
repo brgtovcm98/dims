@@ -114,9 +114,10 @@
   }
 
   label {
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: var(--dims-leading-normal);
+    color: var(--dims-ink);
   }
 
   .required-mark {
@@ -125,7 +126,8 @@
 
   .label-suffix {
     margin-left: 4px;
-    font-weight: 400;
+    font-size: var(--dims-text-sm);
+    font-weight: var(--dims-font-weight-regular);
     color: var(--dims-ink-muted);
   }
 
@@ -133,25 +135,31 @@
     display: flex;
     align-items: center;
     gap: var(--dims-space-1);
-    border: 1px solid var(--dims-border);
+    height: var(--dims-field-h);
+    border: 1px solid var(--dims-border-control);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
-    padding: 0 12px;
+    padding: 0 var(--dims-field-pad-x);
   }
 
   .control.multiline {
     align-items: stretch;
-    padding: 0 12px;
+    height: auto;
+    padding: 0 var(--dims-field-pad-x);
   }
 
   input {
     flex: 1;
     min-width: 0;
+    padding: 0;
     border: 0;
     outline: none;
     background: transparent;
-    height: var(--dims-field-h);
-    font-size: var(--dims-text-md);
+    height: 100%;
+    color: var(--dims-ink);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: var(--dims-leading-normal);
   }
 
   textarea {
@@ -163,18 +171,25 @@
     padding: 12px 0;
     min-height: 68px;
     resize: vertical;
-    line-height: 1.45;
-    font-size: var(--dims-text-md);
+    line-height: var(--dims-leading-normal);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    color: var(--dims-ink);
   }
 
-  .filter input {
+  .filter .control {
     height: var(--dims-field-filter-h);
-    font-size: var(--dims-text-sm);
   }
 
+  .filter input,
   .compact input {
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: var(--dims-leading-normal);
+  }
+
+  .compact .control {
     height: var(--dims-field-compact-h);
-    font-size: var(--dims-text-sm);
   }
 
   input[readonly] {
@@ -192,7 +207,9 @@
 
   .note {
     margin: 0;
-    font-size: var(--dims-text-xs);
+    font-size: var(--dims-text-sm);
+    font-weight: var(--dims-font-weight-regular);
+    line-height: var(--dims-leading-normal);
     color: var(--dims-ink-muted);
   }
 

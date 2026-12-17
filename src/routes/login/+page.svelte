@@ -373,11 +373,6 @@
     order: 1;
   }
 
-  .field-wrap :global(.field > label) {
-    color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
-  }
-
   .toggle {
     display: inline-flex;
     align-items: center;
@@ -418,7 +413,9 @@
   .hint {
     order: 3;
     margin: 0;
-    font-size: var(--dims-text-xs);
+    font-size: var(--dims-text-sm);
+    font-weight: var(--dims-font-weight-regular);
+    line-height: var(--dims-leading-normal);
     color: var(--dims-ink-muted);
   }
 

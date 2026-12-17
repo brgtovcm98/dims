@@ -762,9 +762,9 @@
 
   h1 {
     margin: 0;
-    font-size: var(--dims-text-xl);
-    line-height: 1.3;
-    font-weight: 700;
+    font-size: var(--dims-text-26);
+    line-height: var(--dims-leading-tight);
+    font-weight: var(--dims-font-weight-bold);
     color: var(--dims-ink);
   }
 
@@ -907,7 +907,8 @@
     }
 
     h1 {
-      font-size: var(--dims-text-xl);
+      font-size: var(--dims-text-22);
+      line-height: var(--dims-leading-snug);
     }
 
     .tabs button {
@@ -931,7 +932,8 @@
   }
 
   :global(html[data-device='phone']) h1 {
-    font-size: var(--dims-text-xl);
+    font-size: var(--dims-text-22);
+    line-height: var(--dims-leading-snug);
   }
 
   :global(html[data-device='phone']) .tabs button {
