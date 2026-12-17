@@ -92,7 +92,6 @@
   title="새 버전으로 저장할까요?"
   confirmLabel="새 버전 저장"
   confirmIcon="check"
-  wide
   {busy}
   onconfirm={onConfirmSaveVersion}
   oncancel={onCancelSaveVersion}
@@ -180,7 +179,6 @@
   chip="HTML/CSS → 블록"
   confirmLabel="블록 방식으로 전환"
   tone="danger"
-  wide
   onconfirm={onConfirmBlocksConversion}
   oncancel={onCancelBlocksConversion}
 >
@@ -270,26 +268,29 @@
   .save-stats {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: var(--dims-space-2) 0;
-    border-radius: 0.75rem;
-    background: var(--dims-soft);
+    min-height: 80px;
+    padding: 14px 22px;
+    border-radius: var(--dims-dialog-section-radius);
+    background: var(--dims-canvas);
   }
 
   .save-stat {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
-    padding: 0 var(--dims-space-2);
+    gap: var(--dims-space-1);
+    padding: 0;
   }
 
   .save-stat + .save-stat {
+    padding-left: 22px;
     border-left: 1px solid var(--dims-line);
   }
 
   .save-stat-label {
     color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
+    font-size: var(--dims-text-sm);
+    font-weight: 500;
+    line-height: 1.45;
   }
 
   .save-stat-value {

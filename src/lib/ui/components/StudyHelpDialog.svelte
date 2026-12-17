@@ -39,7 +39,7 @@
   chip="단축키 1–4 · FSRS 평가 기준"
   confirmLabel="확인"
   showCancel={false}
-  wide
+  variant="help"
   onconfirm={onclose}
   oncancel={onclose}
 >
@@ -59,13 +59,15 @@
 
 <style>
   .warning {
-    padding: 0.8125rem 0.9375rem;
+    margin: 0;
+    padding: 12px 14px;
     border: 1px solid var(--dims-border-danger);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-dialog-section-radius);
     background: var(--dims-surface-alert);
     color: var(--dims-danger);
     font-size: var(--dims-text-sm);
-    line-height: 1.5;
+    font-weight: 500;
+    line-height: 1.45;
   }
 
   .grades {
@@ -81,16 +83,16 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 0.6875rem 0.8125rem;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
+    padding: 10px 12px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-dialog-section-radius);
+    background: var(--dims-soft);
   }
 
   .grade strong {
     font-size: var(--dims-text-sm);
     font-weight: 700;
-    line-height: 1.5;
+    line-height: 1.45;
   }
 
   .grade span {
@@ -107,7 +109,10 @@
     color: var(--dims-learning);
   }
 
-  .grade-good strong,
+  .grade-good strong {
+    color: var(--dims-ink);
+  }
+
   .grade-easy strong {
     color: var(--dims-review);
   }

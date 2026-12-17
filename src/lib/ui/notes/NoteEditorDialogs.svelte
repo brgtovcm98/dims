@@ -182,24 +182,26 @@
     gap: var(--dims-space-1);
     padding: 14px 20px;
     background: var(--dims-canvas);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-dialog-section-radius);
   }
 
   .apply-stat {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--dims-space-1);
     min-width: 0;
   }
 
   .apply-stat-label {
     color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
+    font-size: var(--dims-text-sm);
+    font-weight: 500;
+    line-height: 1.45;
   }
 
   .apply-stat-value {
     font-size: var(--dims-text-lg);
-    line-height: 1.25;
+    line-height: 1.35;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
