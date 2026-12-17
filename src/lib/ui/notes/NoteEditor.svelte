@@ -48,6 +48,7 @@
   import { pathnameForResolve } from '../paths.js';
   import { app } from '../state/app.svelte.js';
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
+  import { loadNoteDeleteInfo, type NoteDeleteInfo } from './note-delete.js';
   import AlertBanner from '../components/AlertBanner.svelte';
   import Icon from '../components/Icon.svelte';
   import NoteEditorMeta from './NoteEditorMeta.svelte';
@@ -114,6 +115,7 @@
   let activePreview = $state(0);
   let mediaPreview = $state<Record<string, string>>({});
   let confirmOpen = $state(false);
+  let deleteInfo = $state<NoteDeleteInfo | null>(null);
   let leaveOpen = $state(false);
   let pendingLeave = $state<{
     href: string;
@@ -785,8 +787,23 @@
     }
   }
 
+  async function openDeleteConfirm() {
+    if (!original || confirmOpen) return;
+    const note = original;
+    const info = await loadNoteDeleteInfo(store.db, note);
+    if (original?.id !== note.id) return;
+    deleteInfo = info;
+    confirmOpen = true;
+  }
+
+  function cancelDeleteConfirm() {
+    confirmOpen = false;
+    deleteInfo = null;
+  }
+
   async function deleteNote() {
     confirmOpen = false;
+    deleteInfo = null;
     if (!original) return;
     saving = true;
     error = '';
@@ -1096,7 +1113,7 @@
               {showApplyButton}
               {currentVersion}
               {loadedVersionId}
-              onDeleteClick={() => (confirmOpen = true)}
+              onDeleteClick={() => void openDeleteConfirm()}
               onStartVersionApply={startVersionApply}
             />
           {/if}
@@ -1138,8 +1155,9 @@
 
 <NoteEditorDialogs
   {confirmOpen}
+  {deleteInfo}
   onConfirmDelete={deleteNote}
-  onCancelDelete={() => (confirmOpen = false)}
+  onCancelDelete={cancelDeleteConfirm}
   {leaveOpen}
   onConfirmLeave={confirmLeave}
   onCancelLeave={cancelLeave}

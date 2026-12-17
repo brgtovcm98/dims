@@ -30,11 +30,13 @@
     type NoteFilters
   } from './model.js';
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
+  import { loadNoteDeleteInfo, type NoteDeleteInfo } from './note-delete.js';
   import { parseTagInput } from './editor.js';
   import { getNoteScreenStore } from './store.js';
   import BulkActionBar from './BulkActionBar.svelte';
   import BulkActionDialog from './BulkActionDialog.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import NoteDeleteDialog from '../components/NoteDeleteDialog.svelte';
   import MenuItem from '../components/MenuItem.svelte';
   import MenuPanel from '../components/MenuPanel.svelte';
   import NoteCardList from './NoteCardList.svelte';
@@ -79,6 +81,12 @@
     confirmLabel: string;
     run: () => Promise<void>;
   } | null>(null);
+  let singleDelete = $state<{
+    noteId: string;
+    panel: boolean;
+    info: NoteDeleteInfo;
+  } | null>(null);
+  let singleDeleteSeq = 0;
 
   let items = $derived(buildNoteListItems({ notes, cards, tags, decks, types, settings }));
   let visible = $derived(filterNoteItems(items, filters));
@@ -471,6 +479,26 @@
     };
   }
 
+  async function askDeleteOne(id: string) {
+    const note = notes.find((row) => row.id === id);
+    if (!note) return;
+    const seq = ++singleDeleteSeq;
+    const info = await loadNoteDeleteInfo(store.db, note);
+    if (seq !== singleDeleteSeq) return;
+    singleDelete = { noteId: id, panel: panelNoteId === id, info };
+  }
+
+  async function confirmDeleteOne() {
+    const target = singleDelete;
+    singleDelete = null;
+    if (!target) return;
+    await runBulkOn([target.noteId], async (note) => {
+      await deleteNoteThroughContract(store, note.id);
+    });
+    if (target.panel) closePanel();
+    notice = '노트를 삭제했습니다';
+  }
+
   function editSelected() {
     const id = [...selected][0];
     if (!id) return;
@@ -593,7 +621,7 @@
               onToggleAll={toggleAll}
               onActivate={openRow}
               onEdit={editRow}
-              onDelete={(id) => askDelete([id])}
+              onDelete={(id) => void askDeleteOne(id)}
             />
           {/if}
           <p class="count">{visible.length} / {items.length}개</p>
@@ -634,6 +662,13 @@
     />
   {/if}
 </div>
+
+<NoteDeleteDialog
+  open={singleDelete !== null}
+  info={singleDelete?.info ?? null}
+  onconfirm={confirmDeleteOne}
+  oncancel={() => (singleDelete = null)}
+/>
 
 <ConfirmDialog
   open={confirmState !== null}

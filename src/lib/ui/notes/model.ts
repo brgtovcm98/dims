@@ -116,7 +116,10 @@ export function countAdvancedFilters(filters: NoteFilters): number {
   ].filter(Boolean).length;
 }
 
-function noteSubtitle(fields: Record<string, string> | null | undefined, sortText: string): string {
+export function noteSubtitle(
+  fields: Record<string, string> | null | undefined,
+  sortText: string
+): string {
   const normalizedSort = normalizeSortText(sortText);
   for (const value of Object.values(fields ?? {})) {
     if (typeof value !== 'string') continue;
