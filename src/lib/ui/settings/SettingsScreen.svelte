@@ -136,6 +136,12 @@
     gap: 4px;
   }
 
+  .head h1 {
+    font-size: var(--dims-text-28);
+    line-height: var(--dims-leading-tight);
+    font-weight: var(--dims-font-weight-bold);
+  }
+
   .tabs {
     display: flex;
     gap: var(--dims-space-3);
@@ -187,6 +193,11 @@
       gap: var(--dims-space-1);
     }
 
+    .head h1 {
+      font-size: var(--dims-text-22);
+      line-height: var(--dims-leading-snug);
+    }
+
     .tabs button {
       min-height: var(--dims-field-h);
       padding-bottom: var(--dims-space-1);
@@ -196,6 +207,11 @@
 
   :global(html[data-device='phone']) .tabs {
     gap: var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .head h1 {
+    font-size: var(--dims-text-22);
+    line-height: var(--dims-leading-snug);
   }
 
   :global(html[data-device='phone']) .tabs button {

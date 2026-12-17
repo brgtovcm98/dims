@@ -243,9 +243,9 @@
   }
 
   .title-wrap h1 {
-    font-size: var(--dims-text-xl);
-    line-height: 1.3;
-    font-weight: 700;
+    font-size: var(--dims-text-26);
+    line-height: var(--dims-leading-tight);
+    font-weight: var(--dims-font-weight-bold);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -322,7 +322,8 @@
     }
 
     .title-wrap h1 {
-      font-size: var(--dims-text-md);
+      font-size: var(--dims-text-16);
+      font-weight: var(--dims-font-weight-bold);
     }
 
     .title-pencil {
@@ -351,8 +352,8 @@
 
     .top-bar.templates-tab .mobile-template-label {
       display: inline;
-      font-size: var(--dims-text-md);
-      font-weight: 700;
+      font-size: var(--dims-text-16);
+      font-weight: var(--dims-font-weight-bold);
     }
 
     .top-bar.templates-tab .back::after {
@@ -394,7 +395,8 @@
   }
 
   :global(html[data-device='phone']) .title-wrap h1 {
-    font-size: var(--dims-text-md);
+    font-size: var(--dims-text-16);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   :global(html[data-device='phone']) .title-pencil {
@@ -423,8 +425,8 @@
 
   :global(html[data-device='phone']) .top-bar.templates-tab .mobile-template-label {
     display: inline;
-    font-size: var(--dims-text-md);
-    font-weight: 700;
+    font-size: var(--dims-text-16);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   :global(html[data-device='phone']) .top-bar.templates-tab .back::after {

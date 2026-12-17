@@ -46,6 +46,12 @@ const importSourceText = importSources.join('\n');
 const importRoute = read('../../routes/(online)/import/+page.svelte');
 const onlineLayout = read('../../routes/(online)/+layout.svelte');
 const onlineRequired = read('components/OnlineRequired.svelte');
+const textField = read('components/TextField.svelte');
+const deckDialog = read('components/DeckDialog.svelte');
+const noteEditorHeader = read('notes/NoteEditorHeader.svelte');
+const noteEditorToolbar = read('notes/NoteEditorToolbar.svelte');
+const noteTypeEditorHeader = read('notetypes/NoteTypeEditorHeader.svelte');
+const generalSettings = read('settings/GeneralSettingsSection.svelte');
 
 function zIndex(source: string, selector: string): number {
   const match = source.match(
@@ -298,6 +304,179 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     );
     expect(settings).toMatch(
       /@media \(max-width: 767px\)[\s\S]*\.tabs button\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+  });
+});
+
+describe('Figma typography scale and input specs (H 2절, J 10절)', () => {
+  it('defines the typography and input tokens', () => {
+    expect(tokensCss).toContain('--dims-text-14: 14px;');
+    expect(tokensCss).toContain('--dims-text-16: 16px;');
+    expect(tokensCss).toContain('--dims-text-20: 20px;');
+    expect(tokensCss).toContain('--dims-text-22: 22px;');
+    expect(tokensCss).toContain('--dims-text-26: 26px;');
+    expect(tokensCss).toContain('--dims-text-28: 28px;');
+    expect(tokensCss).toContain('--dims-leading-tight: 1.25;');
+    expect(tokensCss).toContain('--dims-leading-snug: 1.35;');
+    expect(tokensCss).toContain('--dims-leading-normal: 1.5;');
+    expect(tokensCss).toContain('--dims-font-weight-regular: 400;');
+    expect(tokensCss).toContain('--dims-font-weight-medium: 500;');
+    expect(tokensCss).toContain('--dims-font-weight-semibold: 600;');
+    expect(tokensCss).toContain('--dims-font-weight-bold: 700;');
+    expect(tokensCss).toContain('--dims-field-h: 44px;');
+    expect(tokensCss).toContain('--dims-field-filter-h: 42px;');
+    expect(tokensCss).toContain('--dims-field-inline-h: 38px;');
+    expect(tokensCss).toContain('--dims-field-pad-x: 12px;');
+    expect(tokensCss).toContain('--dims-field-box-radius: 12px;');
+    expect(tokensCss).toContain('--dims-field-box-header-h: 48px;');
+    expect(tokensCss).toContain('--dims-border-control: #d4d4d8;');
+    expect(tokensCss).toMatch(/:root\[data-theme='dark'\][\s\S]*--dims-border-control:\s*#3f3f46;/);
+  });
+
+  it('uses the Figma page-title scale on base h1 and phone rules', () => {
+    expect(baseCss).toMatch(
+      /h1\s*\{[^}]*font-size:\s*var\(--dims-text-26\);[^}]*line-height:\s*var\(--dims-leading-tight\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(baseCss).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+    expect(baseCss).toMatch(
+      /html\[data-device='phone'\] h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+
+    expect(homePage).toMatch(
+      /\.today-head h1\s*\{[^}]*font-size:\s*var\(--dims-text-26\);[^}]*line-height:\s*var\(--dims-leading-tight\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(homePage).toMatch(
+      /\.section-head h2\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(homePage).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.today-head h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+    expect(homePage).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.today-head h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+
+    expect(noteList).toMatch(
+      /h1\s*\{[^}]*font-size:\s*var\(--dims-text-26\);[^}]*line-height:\s*var\(--dims-leading-tight\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(noteList).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+    expect(noteList).toMatch(
+      /:global\(html\[data-device='phone'\]\) h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+
+    expect(noteEditorHeader).toMatch(
+      /h1\s*\{[^}]*font-size:\s*var\(--dims-text-26\);[^}]*line-height:\s*var\(--dims-leading-tight\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(noteEditorHeader).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.editor-header\.page h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+    expect(noteEditorHeader).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.editor-header\.page h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+
+    expect(settings).toMatch(
+      /\.head h1\s*\{[^}]*font-size:\s*var\(--dims-text-28\);[^}]*line-height:\s*var\(--dims-leading-tight\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(settings).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.head h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+    expect(settings).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.head h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+
+    expect(noteTypeList).toMatch(
+      /h1\s*\{[^}]*font-size:\s*var\(--dims-text-26\);[^}]*line-height:\s*var\(--dims-leading-tight\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(noteTypeList).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.mobile-title\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(noteTypeList).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.mobile-title\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(noteTypeEditorHeader).toMatch(
+      /\.title-wrap h1\s*\{[^}]*font-size:\s*var\(--dims-text-26\);[^}]*line-height:\s*var\(--dims-leading-tight\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(noteTypeEditorHeader).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.title-wrap h1\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(noteTypeEditorHeader).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.title-wrap h1\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+  });
+
+  it('keeps the shared TextField and dialog input label/hint scale', () => {
+    expect(textField).toMatch(
+      /\.control\s*\{[^}]*height:\s*var\(--dims-field-h\);[^}]*border:\s*1px solid var\(--dims-border-control\);[^}]*border-radius:\s*var\(--dims-radius\);[^}]*padding:\s*0 var\(--dims-field-pad-x\);/s
+    );
+    expect(textField).toMatch(/\.control\.multiline\s*\{[^}]*height:\s*auto;/s);
+    expect(textField).toMatch(
+      /label\s*\{[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*color:\s*var\(--dims-ink\);/s
+    );
+    expect(textField).toMatch(
+      /\.label-suffix\s*\{[^}]*font-size:\s*var\(--dims-text-sm\);[^}]*font-weight:\s*var\(--dims-font-weight-regular\);[^}]*color:\s*var\(--dims-ink-muted\);/s
+    );
+    expect(textField).toMatch(
+      /input\s*\{[^}]*padding:\s*0;[^}]*height:\s*100%;[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);[^}]*line-height:\s*var\(--dims-leading-normal\);/s
+    );
+    expect(textField).toMatch(
+      /\.filter \.control\s*\{[^}]*height:\s*var\(--dims-field-filter-h\);/s
+    );
+    expect(textField).toMatch(
+      /\.compact \.control\s*\{[^}]*height:\s*var\(--dims-field-compact-h\);/s
+    );
+    expect(textField).toMatch(
+      /textarea\s*\{[^}]*padding:\s*12px 0;[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
+    );
+    expect(textField).toMatch(
+      /\.note\s*\{[^}]*font-size:\s*var\(--dims-text-sm\);[^}]*font-weight:\s*var\(--dims-font-weight-regular\);[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*color:\s*var\(--dims-ink-muted\);/s
+    );
+
+    expect(deckDialog).toMatch(
+      /label\s*\{[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*color:\s*var\(--dims-ink\);/s
+    );
+    expect(deckDialog).toMatch(
+      /\.label-suffix\s*\{[^}]*font-size:\s*var\(--dims-text-sm\);[^}]*font-weight:\s*var\(--dims-font-weight-regular\);[^}]*color:\s*var\(--dims-ink-muted\);/s
+    );
+    expect(deckDialog).toMatch(
+      /\.note\s*\{[^}]*font-size:\s*var\(--dims-text-sm\);[^}]*font-weight:\s*var\(--dims-font-weight-regular\);[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*color:\s*var\(--dims-ink-muted\);/s
+    );
+    expect(deckDialog).toMatch(
+      /\.group-control\s*\{[^}]*border:\s*1px solid var\(--dims-border-control\);/s
+    );
+  });
+
+  it('keeps search, settings and note editor input specs without phone touch regressions', () => {
+    expect(noteFilters).toMatch(
+      /input\s*\{[^}]*min-height:\s*var\(--dims-field-filter-h\);[^}]*padding:\s*0 var\(--dims-field-pad-x\);[^}]*border:\s*1px solid var\(--dims-border-control\);[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);[^}]*line-height:\s*var\(--dims-leading-normal\);/s
+    );
+    expect(noteFilters).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.search input\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+    expect(noteFilters).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.search input\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+
+    expect(generalSettings).toMatch(
+      /\.inline-field input,\s*\.compact-input\s*\{[^}]*height:\s*var\(--dims-field-inline-h\);[^}]*min-height:\s*var\(--dims-field-inline-h\);[^}]*padding:\s*0 var\(--dims-field-pad-x\);[^}]*border:\s*1px solid var\(--dims-border-control\);[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);[^}]*line-height:\s*var\(--dims-leading-normal\);/s
+    );
+
+    expect(noteEditor).toMatch(
+      /\.field-box\s*\{[^}]*border:\s*1px solid var\(--dims-border-control\);[^}]*border-radius:\s*var\(--dims-field-box-radius\);/s
+    );
+    expect(noteEditorToolbar).toMatch(
+      /\.format-toolbar\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*height:\s*var\(--dims-field-box-header-h\);[^}]*overflow-x:\s*auto;[^}]*border-radius:\s*var\(--dims-field-box-radius\) var\(--dims-field-box-radius\) 0 0;/s
+    );
+    expect(noteEditor).toMatch(
+      /textarea\s*\{[^}]*padding:\s*12px 0;[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
+    );
+    expect(noteEditor).toMatch(
+      /\.field\.compact textarea\s*\{[^}]*min-height:\s*44px;[^}]*padding:\s*12px 0;[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
+    );
+    expect(noteEditor).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.field\.block textarea\s*\{[^}]*font-size:\s*var\(--dims-text-14\);/s
     );
   });
 });

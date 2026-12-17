@@ -451,9 +451,9 @@
   }
 
   h1 {
-    font-size: var(--dims-text-xl);
-    line-height: 1.35;
-    font-weight: 700;
+    font-size: var(--dims-text-26);
+    line-height: var(--dims-leading-tight);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   .primary,
@@ -842,8 +842,8 @@
 
     .mobile-title {
       color: var(--dims-ink);
-      font-size: var(--dims-text-md);
-      font-weight: 700;
+      font-size: var(--dims-text-16);
+      font-weight: var(--dims-font-weight-bold);
     }
 
     .mobile-create {
@@ -982,8 +982,8 @@
 
   :global(html[data-device='phone']) .mobile-title {
     color: var(--dims-ink);
-    font-size: var(--dims-text-md);
-    font-weight: 700;
+    font-size: var(--dims-text-16);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   :global(html[data-device='phone']) .mobile-create {

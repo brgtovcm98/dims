@@ -72,13 +72,16 @@
   .format-toolbar {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 2px;
-    min-height: 48px;
+    height: var(--dims-field-box-header-h);
     padding: 0 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
     background: var(--dims-soft);
     border-bottom: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius) var(--dims-radius) 0 0;
+    border-radius: var(--dims-field-box-radius) var(--dims-field-box-radius) 0 0;
+    scrollbar-width: thin;
   }
 
   .tb-btn {

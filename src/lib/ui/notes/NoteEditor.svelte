@@ -1243,22 +1243,24 @@
     min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
-    border: 1px solid var(--dims-border);
+    border: 1px solid var(--dims-border-control);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
     color: var(--dims-ink);
     font: inherit;
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: var(--dims-leading-normal);
   }
 
   input {
     min-height: var(--dims-field-h);
-    padding: 0 12px;
+    padding: 0 var(--dims-field-pad-x);
   }
 
   .field-box {
-    border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border: 1px solid var(--dims-border-control);
+    border-radius: var(--dims-field-box-radius);
     background: var(--dims-paper);
     min-width: 0;
     max-width: 100%;
@@ -1325,10 +1327,11 @@
     border: 0;
     border-radius: 0;
     background: transparent;
-    padding: 4px 0 2px;
+    padding: 12px 0;
     resize: vertical;
-    line-height: 1.6;
-    font-size: var(--dims-text-md);
+    line-height: var(--dims-leading-normal);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
     color: var(--dims-ink);
   }
 
@@ -1338,10 +1341,11 @@
 
   .field.compact textarea {
     min-height: 44px;
-    padding: 10px 0;
+    padding: 12px 0;
     resize: vertical;
-    line-height: 1.45;
-    font-size: var(--dims-text-md);
+    line-height: var(--dims-leading-normal);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
   }
 
   .field:focus-within {
@@ -1497,7 +1501,9 @@
     input {
       min-height: var(--dims-field-compact-h);
       padding: 0 var(--dims-space-1);
-      font-size: var(--dims-text-sm);
+      font-size: var(--dims-text-14);
+      font-weight: var(--dims-font-weight-medium);
+      line-height: var(--dims-leading-normal);
     }
 
     .field {
@@ -1516,13 +1522,16 @@
 
     .field.block textarea {
       min-height: 64px;
-      font-size: var(--dims-text-sm);
+      font-size: var(--dims-text-14);
+      font-weight: var(--dims-font-weight-medium);
     }
 
     .field.compact textarea {
       min-height: 48px;
-      padding: 10px 0;
-      font-size: var(--dims-text-sm);
+      padding: 12px 0;
+      line-height: var(--dims-leading-normal);
+      font-size: var(--dims-text-14);
+      font-weight: var(--dims-font-weight-medium);
     }
   }
 
@@ -1574,7 +1583,9 @@
   :global(html[data-device='phone']) input {
     min-height: var(--dims-field-compact-h);
     padding: 0 var(--dims-space-1);
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: var(--dims-leading-normal);
   }
 
   :global(html[data-device='phone']) .field {
@@ -1593,13 +1604,16 @@
 
   :global(html[data-device='phone']) .field.block textarea {
     min-height: 64px;
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
   }
 
   :global(html[data-device='phone']) .field.compact textarea {
     min-height: 48px;
-    padding: 10px 0;
-    font-size: var(--dims-text-sm);
+    padding: 12px 0;
+    line-height: var(--dims-leading-normal);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
   }
 
   .study-backdrop {
@@ -1731,13 +1745,14 @@
 
   .editor.study textarea {
     min-height: 46px;
-    padding: 10px 12px;
-    border: 1px solid var(--dims-border);
+    padding: 12px;
+    border: 1px solid var(--dims-border-control);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
     color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
-    line-height: 1.5;
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: var(--dims-leading-normal);
     resize: vertical;
   }
 
@@ -1747,7 +1762,7 @@
 
   .editor.study .field.compact textarea {
     min-height: 44px;
-    padding: 10px 12px;
+    padding: 12px;
   }
 
   .editor.study.study-preview .editor-pane {

@@ -560,13 +560,17 @@
 
   .inline-field input,
   .compact-input {
-    min-height: 38px;
-    padding: 0 12px;
-    border: 1px solid var(--dims-border);
+    height: var(--dims-field-inline-h);
+    min-height: var(--dims-field-inline-h);
+    padding: 0 var(--dims-field-pad-x);
+    border: 1px solid var(--dims-border-control);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
     color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
+    font: inherit;
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: var(--dims-leading-normal);
   }
 
   .inline-field input {
@@ -659,9 +663,10 @@
   }
 
   .select-field > span {
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: var(--dims-leading-normal);
+    color: var(--dims-ink);
   }
 
   .checks {

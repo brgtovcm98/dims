@@ -279,13 +279,13 @@
 
   h1 {
     margin: 0;
-    font-size: var(--dims-text-xl);
-    line-height: 1.35;
-    font-weight: 700;
+    font-size: var(--dims-text-26);
+    line-height: var(--dims-leading-tight);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   .editor-header.panel h1 {
-    font-size: var(--dims-text-xl);
+    font-size: var(--dims-text-26);
   }
 
   .dirty {
@@ -368,7 +368,8 @@
     }
 
     .editor-header.page h1 {
-      font-size: var(--dims-text-xl);
+      font-size: var(--dims-text-22);
+      line-height: var(--dims-leading-snug);
     }
 
     .desktop-actions {
@@ -392,7 +393,8 @@
   }
 
   :global(html[data-device='phone']) .editor-header.page h1 {
-    font-size: var(--dims-text-xl);
+    font-size: var(--dims-text-22);
+    line-height: var(--dims-leading-snug);
   }
 
   :global(html[data-device='phone']) .desktop-actions {

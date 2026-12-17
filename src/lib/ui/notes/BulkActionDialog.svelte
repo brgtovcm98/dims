@@ -98,28 +98,32 @@
     gap: 6px;
     min-width: 0;
     color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: var(--dims-leading-normal);
   }
 
   .field input {
     width: 100%;
     min-width: 0;
     max-width: 100%;
-    min-height: var(--dims-button-h);
-    padding: 0 10px;
-    border: 1px solid var(--dims-border);
+    height: var(--dims-field-h);
+    min-height: var(--dims-field-h);
+    padding: 0 var(--dims-field-pad-x);
+    border: 1px solid var(--dims-border-control);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
     color: var(--dims-ink);
     font: inherit;
-    font-size: var(--dims-text-sm);
-    font-weight: 400;
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: var(--dims-leading-normal);
   }
 
   .field small {
     color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 400;
+    font-size: var(--dims-text-sm);
+    font-weight: var(--dims-font-weight-regular);
+    line-height: var(--dims-leading-normal);
   }
 </style>
