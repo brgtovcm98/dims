@@ -22,13 +22,18 @@ import {
 } from '../../shared/limits.js';
 import type { NoteTypeDefinition, NoteTypeField } from '../../shared/types.js';
 import { definitionOfVersion, versionNumber } from '../notetypes/model.js';
+import { ImportApiError } from './contract.js';
 import type {
   ColumnMap,
   DelimiterChoice,
   DuplicateMode,
-  ImportApiError,
   ImportColumn,
-  ImportOptions
+  ImportOptions,
+  PreviewResult,
+  PreviewRow,
+  PreviewRowError,
+  RunResult,
+  UploadResult
 } from './contract.js';
 
 export const IMPORT_LIMITS = {
@@ -84,6 +89,13 @@ export const IMPORT_ERROR_MESSAGES = {
 } as const;
 
 export type ImportStep = 'file' | 'settings' | 'preview' | 'result';
+
+export const IMPORT_STEPS: readonly { id: ImportStep; label: string }[] = [
+  { id: 'file', label: '파일 선택' },
+  { id: 'settings', label: '설정' },
+  { id: 'preview', label: '미리보기' },
+  { id: 'result', label: '결과' }
+];
 
 export type ImportStepEvent =
   | 'upload_success'
@@ -240,6 +252,62 @@ export const DELIMITER_OPTIONS: readonly { id: DelimiterChoice; label: string }[
   { id: 'semicolon', label: '세미콜론' },
   { id: 'pipe', label: '파이프' }
 ];
+
+export function decodeDelimiterChoice(value: string): DelimiterChoice {
+  return DELIMITER_OPTIONS.some((option) => option.id === value)
+    ? (value as DelimiterChoice)
+    : 'auto';
+}
+
+export function cloneColumnMaps(source: readonly ColumnMap[]): ColumnMap[] {
+  return source.map((item) =>
+    item.kind === 'field'
+      ? { kind: 'field' as const, field_id: item.field_id }
+      : item.kind === 'tags'
+        ? { kind: 'tags' as const }
+        : { kind: 'ignore' as const }
+  );
+}
+
+export function parseMappingValue(value: string, definition: NoteTypeDefinition | null): ColumnMap {
+  if (value === 'tags') return { kind: 'tags' };
+  if (value === 'ignore') return { kind: 'ignore' };
+  if (value.startsWith('field:')) {
+    const fieldId = value.slice('field:'.length);
+    if (definition?.fields.some((field) => field.id === fieldId)) {
+      return { kind: 'field', field_id: fieldId };
+    }
+  }
+  return { kind: 'ignore' };
+}
+
+/** Initial column mapping for an uploaded file (server suggestion when it matches the selection). */
+export function mappingForUpload(
+  response: Pick<UploadResult, 'notetype_id' | 'version_id' | 'columns' | 'suggested_mapping'>,
+  typeId: string,
+  versionId: string,
+  definition: NoteTypeDefinition | null
+): ColumnMap[] {
+  if (definition && response.notetype_id === typeId && response.version_id === versionId) {
+    const suggested = normalizeSuggestedMapping(
+      response.suggested_mapping,
+      response.columns,
+      definition
+    );
+    if (suggested) return suggested;
+  }
+  return autoMapColumns({
+    columns: response.columns,
+    definition,
+    typeId
+  });
+}
+
+export function isRetryableUploadError(error: unknown): boolean {
+  return (
+    error instanceof ImportApiError && (error.offline || error.status === 0 || error.status >= 500)
+  );
+}
 
 export const DUPLICATE_OPTIONS: readonly {
   id: DuplicateMode;
@@ -602,6 +670,63 @@ export function fieldRequiredSet(
 ): Set<string> {
   if (!definition) return new Set();
   return new Set(importRequiredFieldIds(typeId, definition));
+}
+
+export function previewFieldLabel(
+  fieldId: string | null,
+  fieldNames: ReadonlyMap<string, string>
+): string {
+  if (!fieldId) return '행';
+  return fieldNames.get(fieldId) ?? fieldId;
+}
+
+export function previewErrorShort(
+  error: PreviewRowError,
+  fieldNames: ReadonlyMap<string, string>
+): string {
+  const field = previewFieldLabel(error.field_id, fieldNames);
+  if (error.reason === 'required') return `${field} 누락`;
+  if (error.reason === 'no_cards') return '생성 카드 없음';
+  return `${field} 오류`;
+}
+
+export function previewErrorSentence(
+  error: PreviewRowError,
+  fieldNames: ReadonlyMap<string, string>
+): string {
+  const field = previewFieldLabel(error.field_id, fieldNames);
+  if (error.reason === 'required') return `${field}에 값이 없습니다.`;
+  if (error.reason === 'no_cards') return '생성되는 카드가 없습니다.';
+  return `${field} 값을 확인해 주세요.`;
+}
+
+export function previewStatusLabel(
+  row: PreviewRow,
+  fieldNames: ReadonlyMap<string, string>
+): string {
+  if (row.action === 'add') return '추가';
+  if (row.action === 'skip') return '중복 · 건너뜀';
+  const reasons = row.errors.map((error) => previewErrorShort(error, fieldNames)).join(', ');
+  return reasons ? `오류 · ${reasons}` : '오류';
+}
+
+export function previewWarningText(warning: string): string {
+  const [kind, count] = warning.split(':');
+  if (kind === 'missing_columns') return `열 ${count}개 부족`;
+  if (kind === 'extra_columns') return `열 ${count}개 무시`;
+  return '형식 경고';
+}
+
+export function isErrorField(row: PreviewRow, fieldId: string): boolean {
+  return row.action === 'error' && row.errors.some((error) => error.field_id === fieldId);
+}
+
+export function errorPreviewRows(preview: PreviewResult | null): PreviewRow[] {
+  return preview?.rows.filter((row) => row.action === 'error') ?? [];
+}
+
+export function totalResultRows(result: RunResult | null): number {
+  return result ? result.summary.notes_added + result.summary.skipped + result.summary.errors : 0;
 }
 
 export type { NoteTypeField };
