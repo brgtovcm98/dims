@@ -54,6 +54,11 @@
   import NoteEditorToolbar from './NoteEditorToolbar.svelte';
   import NoteEditorPreview from './NoteEditorPreview.svelte';
   import NoteEditorDialogs from './NoteEditorDialogs.svelte';
+  import NoteEditorHeader from './NoteEditorHeader.svelte';
+  import NoteEditorFooter from './NoteEditorFooter.svelte';
+  import NoteEditorLeftFooter from './NoteEditorLeftFooter.svelte';
+  import NoteEditorTags from './NoteEditorTags.svelte';
+  import NoteEditorMessages from './NoteEditorMessages.svelte';
 
   let {
     noteId = null,
@@ -878,139 +883,19 @@
   aria-labelledby={mode === 'study' ? 'study-editor-title' : undefined}
   bind:this={studyDialogEl}
 >
-  <header class="editor-header">
-    {#if mode === 'study'}
-      {#if sheet}
-        <div class="study-sheet-head">
-          <button type="button" class="study-head-cancel" onclick={requestClose} disabled={saving}>
-            취소
-          </button>
-          <h1 id="study-editor-title">노트 편집</h1>
-          <button
-            type="button"
-            class="btn primary study-head-save"
-            onclick={save}
-            disabled={saving}
-          >
-            {saving ? '저장 중…' : '저장'}
-          </button>
-        </div>
-      {:else}
-        <div class="study-head-row">
-          <div class="study-title-group">
-            <h1 id="study-editor-title">노트 편집</h1>
-            <span class="study-shortcut-chip">단축키 E</span>
-          </div>
-          <div class="study-tabs" role="tablist" aria-label="편집/미리보기 전환">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === 'edit'}
-              class:active={mobileTab === 'edit'}
-              onclick={() => (mobileTab = 'edit')}
-            >
-              편집
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === 'preview'}
-              class:active={mobileTab === 'preview'}
-              onclick={() => (mobileTab = 'preview')}
-            >
-              미리보기
-            </button>
-          </div>
-          <button
-            type="button"
-            class="icon-close"
-            aria-label="편집 닫기"
-            title="닫기"
-            onclick={requestClose}
-          >
-            <Icon name="close" />
-          </button>
-        </div>
-      {/if}
-    {:else if mode === 'panel'}
-      <div class="panel-head-row">
-        <div class="title-group">
-          <div class="title-row">
-            <h1>노트 편집</h1>
-            {#if dirty}
-              <span class="dirty">저장되지 않은 변경</span>
-            {/if}
-          </div>
-        </div>
-        <div class="panel-tabs" role="tablist" aria-label="편집/미리보기 전환">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === 'edit'}
-            class:active={mobileTab === 'edit'}
-            onclick={() => (mobileTab = 'edit')}
-          >
-            편집
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === 'preview'}
-            class:active={mobileTab === 'preview'}
-            onclick={() => (mobileTab = 'preview')}
-          >
-            미리보기
-          </button>
-        </div>
-        <div class="panel-head-actions">
-          {#if noteId}
-            <a
-              class="fullscreen-link"
-              href={resolve('/(local)/notes/[id]', { id: noteId })}
-              onclick={onFullscreenClick}
-            >
-              <Icon name="external" />
-              전체 화면
-            </a>
-          {/if}
-          <button
-            type="button"
-            class="icon-close"
-            aria-label="편집 닫기"
-            title="닫기"
-            onclick={requestClose}
-          >
-            <Icon name="close" />
-          </button>
-        </div>
-      </div>
-    {:else}
-      <div class="title-group">
-        <div class="title-row">
-          <h1>{noteId ? '노트 편집' : '노트 추가'}</h1>
-          {#if dirty}
-            <span class="dirty">저장되지 않은 변경</span>
-          {/if}
-        </div>
-      </div>
-      <div class="header-actions desktop-actions">
-        <button type="button" class="btn secondary" onclick={requestClose}>취소</button>
-        <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
-          {#if saving}
-            <span class="spinner" aria-hidden="true"></span>
-          {:else}
-            <Icon name="check" />
-          {/if}
-          {saving ? '저장 중…' : saveLabel}
-        </button>
-      </div>
-      <div class="header-actions mobile-actions">
-        <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
-          {saving ? '저장 중…' : '저장'}
-        </button>
-      </div>
-    {/if}
-  </header>
+  <NoteEditorHeader
+    {mode}
+    {sheet}
+    {noteId}
+    {dirty}
+    {saving}
+    {saveLabel}
+    {mobileTab}
+    onRequestClose={requestClose}
+    onSave={save}
+    {onFullscreenClick}
+    onTabChange={(tab) => (mobileTab = tab)}
+  />
 
   {#if loading}
     {#if showSkeleton}
@@ -1173,143 +1058,47 @@
             />
           </div>
 
-          <div class="tags">
-            <label class="tags-label" for="note-tags">태그</label>
-            <div class="tag-box">
-              <span class="tag-icon" aria-hidden="true"><Icon name="tag" /></span>
-              {#if tags.length > 0}
-                <div class="chips">
-                  {#each tags as tag (tag)}
-                    <span class="chip">
-                      {tag}
-                      <button
-                        type="button"
-                        onclick={() => removeTag(tag)}
-                        aria-label={`${tag} 제거`}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  {/each}
-                </div>
-              {/if}
-              <input
-                id="note-tags"
-                bind:value={tagInput}
-                onkeydown={onTagKeydown}
-                placeholder={mode === 'study'
-                  ? '+ 태그 추가'
-                  : '태그 입력 후 Enter (예: 영어::구동사)'}
-                list="tag-suggestions"
-              />
-              <datalist id="tag-suggestions">
-                {#each suggestions as tag (tag)}
-                  <option value={tag}></option>
-                {/each}
-              </datalist>
-            </div>
-          </div>
+          <NoteEditorTags
+            {mode}
+            {tags}
+            bind:tagInput
+            {suggestions}
+            cardsCount={cards.length}
+            {cardSummary}
+            {saving}
+            isNew={!original}
+            onRemoveTag={removeTag}
+            {onTagKeydown}
+            onOpenMediaPicker={() => openMediaPicker()}
+          />
 
-          {#if mode === 'study'}
-            <div class="study-media-row">
-              <button
-                type="button"
-                class="study-media-button"
-                onclick={() => openMediaPicker()}
-                disabled={saving}
-              >
-                미디어 첨부 (≤20MB)
-              </button>
-              <span class="study-card-summary">
-                연결된 카드 {cards.length}장 · {cardSummary}
-              </span>
-            </div>
-          {:else}
-            <div class="mobile-tools">
-              <button type="button" class="mobile-media-button" onclick={() => openMediaPicker()}>
-                미디어 첨부
-              </button>
-            </div>
-          {/if}
-
-          {#if !original}
-            <p class="persist-note">저장 후에도 덱, 노트 유형, 태그는 유지됩니다.</p>
-          {/if}
-
-          {#if missing.length > 0 || nested.length > 0 || noCards || duplicate || previewError || (error && definition) || notice}
-            <div class="messages">
-              {#if missing.length > 0}
-                <AlertBanner tone="warning">
-                  필수 값이 비어 있습니다:
-                  {missing
-                    .map((id) => definition?.fields.find((field) => field.id === id)?.name ?? id)
-                    .join(', ')}
-                </AlertBanner>
-              {/if}
-              {#if nested.length > 0}
-                <AlertBanner tone="warning">
-                  중첩 클로즈가 있습니다({nested.length}개 필드). 저장은 가능하지만 렌더링이 의도와
-                  다를 수 있습니다.
-                </AlertBanner>
-              {/if}
-              {#if noCards}
-                <AlertBanner tone="alert">
-                  카드가 0장이라 저장할 수 없습니다. 필수 값을 채우세요.
-                </AlertBanner>
-              {/if}
-              {#if duplicate}
-                <AlertBanner tone="warning">
-                  같은 유형에 정렬 값이 같은 노트가 있습니다. 중복일 수 있습니다(저장 가능).
-                </AlertBanner>
-              {/if}
-              {#if previewError}
-                <AlertBanner tone="alert">{previewError}</AlertBanner>
-              {/if}
-              {#if error && definition}
-                <AlertBanner tone="alert">{error}</AlertBanner>
-              {/if}
-              {#if notice}
-                <AlertBanner tone="success">{notice}</AlertBanner>
-              {/if}
-            </div>
-          {/if}
+          <NoteEditorMessages
+            {mode}
+            {definition}
+            {missing}
+            {nested}
+            {noCards}
+            {duplicate}
+            {previewError}
+            {error}
+            {notice}
+          />
 
           {#if mode !== 'study'}
-            <div class="left-footer">
-              {#if original}
-                <button
-                  type="button"
-                  class="delete-link"
-                  onclick={() => (confirmOpen = true)}
-                  disabled={saving || !deleteReady}
-                  title={deleteReady ? undefined : '삭제 동작 연결 대기 중'}
-                >
-                  <Icon name="trash" /> 노트 삭제
-                </button>
-              {/if}
-              {#if mode === 'panel' && original}
-                <span class="card-status-chip">
-                  <span>연결된 카드 {cards.length}장</span>
-                  <span class="state-dot {cardSummaryDot}" aria-hidden="true"></span>
-                  <span>{cardSummary}</span>
-                </span>
-              {/if}
-              <div class="version-slot">
-                {#if showApplyButton}
-                  <span class="version-notice">새 버전이 있습니다.</span>
-                  <button
-                    type="button"
-                    class="btn secondary apply-btn"
-                    onclick={startVersionApply}
-                    disabled={saving}
-                  >
-                    새 버전 적용
-                  </button>
-                {:else if currentVersion && currentVersion !== loadedVersionId && !original}
-                  <span class="version-notice">현재 버전 {currentVersion}</span>
-                {/if}
-              </div>
-            </div>
+            <NoteEditorLeftFooter
+              {mode}
+              {original}
+              {deleteReady}
+              {saving}
+              {cards}
+              {cardSummaryDot}
+              {cardSummary}
+              {showApplyButton}
+              {currentVersion}
+              {loadedVersionId}
+              onDeleteClick={() => (confirmOpen = true)}
+              onStartVersionApply={startVersionApply}
+            />
           {/if}
         {/if}
       </div>
@@ -1336,36 +1125,14 @@
       {/if}
     </div>
 
-    {#if mode === 'panel'}
-      <footer class="panel-footer">
-        <button type="button" class="btn secondary" onclick={requestClose} disabled={saving}>
-          취소
-        </button>
-        <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
-          {#if saving}
-            <span class="spinner" aria-hidden="true"></span>
-          {:else}
-            <Icon name="check" />
-          {/if}
-          {saving ? '저장 중…' : saveLabel}
-        </button>
-      </footer>
-    {:else if mode === 'study'}
-      <footer class="study-footer">
-        <p class="study-footer-note">닫으면 현재 카드를 다시 렌더링합니다.</p>
-        {#if !sheet}
-          <div class="study-footer-actions">
-            <button type="button" class="btn secondary" onclick={requestClose} disabled={saving}>
-              취소
-            </button>
-            <button type="button" class="btn primary save-btn" onclick={save} disabled={saving}>
-              {#if saving}<span class="spinner" aria-hidden="true"></span>{/if}
-              {saving ? '저장 중…' : '저장 후 돌아가기'}
-            </button>
-          </div>
-        {/if}
-      </footer>
-    {/if}
+    <NoteEditorFooter
+      {mode}
+      {sheet}
+      {saving}
+      {saveLabel}
+      onRequestClose={requestClose}
+      onSave={save}
+    />
   {/if}
 </section>
 
@@ -1414,92 +1181,6 @@
     min-height: 100%;
   }
 
-  .panel-head-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-width: 0;
-    flex-wrap: wrap;
-  }
-
-  .panel-head-row .title-group {
-    flex: 0 1 auto;
-  }
-
-  .panel-tabs {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 3px;
-    border-radius: var(--dims-radius);
-    background: var(--dims-soft);
-  }
-
-  .panel-tabs button {
-    min-height: 31px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font: inherit;
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .panel-tabs button.active {
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    box-shadow: var(--dims-shadow-control);
-  }
-
-  .panel-head-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    margin-left: auto;
-    flex: 0 0 auto;
-  }
-
-  .fullscreen-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 38px;
-    padding: 0 var(--dims-space-1);
-    border-radius: var(--dims-radius);
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    text-decoration: none;
-    white-space: nowrap;
-  }
-
-  .fullscreen-link:hover {
-    background: var(--dims-soft);
-    color: var(--dims-ink);
-  }
-
-  .icon-close {
-    display: grid;
-    place-items: center;
-    width: 38px;
-    height: 40px;
-    border: 0;
-    border-radius: var(--dims-radius);
-    background: transparent;
-    color: var(--dims-ink-muted);
-    cursor: pointer;
-  }
-
-  .icon-close:hover {
-    background: var(--dims-soft);
-    color: var(--dims-ink);
-  }
-
   .editor.panel .editor-body {
     flex: 1 1 auto;
     gap: var(--dims-space-3);
@@ -1513,145 +1194,9 @@
     display: none;
   }
 
-  .panel-footer {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--dims-space-1);
-    padding: var(--dims-space-2) 0 var(--dims-space-3);
-    border-top: 1px solid var(--dims-line);
-    background: var(--dims-paper);
-  }
-
-  .card-status-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 32px;
-    padding: 0 10px;
-    border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    color: var(--dims-body);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .card-status-chip .state-dot {
-    margin-right: 0;
-  }
-
-  .state-dot.none {
-    background: transparent;
-  }
-
-  .editor-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--dims-space-2);
-    padding-bottom: var(--dims-space-3);
-    border-bottom: 1px solid var(--dims-line);
-    min-width: 0;
-  }
-
-  .title-group {
-    min-width: 0;
-  }
-
-  .title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--dims-space-1);
-  }
-
-  h1 {
-    margin: 0;
-    font-size: var(--dims-text-xl);
-    line-height: 1.35;
-    font-weight: 700;
-  }
-
-  .editor.panel h1 {
-    font-size: var(--dims-text-xl);
-  }
-
-  .dirty {
-    color: var(--dims-learning);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-  }
-
-  .header-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    flex: 0 0 auto;
-  }
-
-  .mobile-actions {
-    display: none;
-  }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: var(--dims-button-h);
-    padding: 0 var(--dims-space-2);
-    border: 1px solid transparent;
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    font: inherit;
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-
-  .btn.secondary {
-    border-color: var(--dims-border);
-  }
-
-  .btn.secondary:hover:not(:disabled) {
-    background: var(--dims-soft);
-  }
-
-  .btn.primary {
-    background: var(--dims-ink);
-    color: var(--dims-on-primary);
-  }
-
-  .btn.primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--dims-ink) 88%, transparent);
-  }
-
-  .btn:disabled,
   button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-  }
-
-  .spinner {
-    width: 14px;
-    height: 14px;
-    border: 2px solid currentColor;
-    border-right-color: transparent;
-    border-radius: 50%;
-    animation: spin 700ms linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 
   .mobile-tabs {
@@ -1854,188 +1399,12 @@
     white-space: nowrap;
   }
 
-  .tags {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-1);
-    min-width: 0;
-  }
-
-  .tags-label {
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    color: var(--dims-ink);
-  }
-
-  .tag-box {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-height: 49px;
-    padding: 6px 12px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-  }
-
-  .tag-box:focus-within {
-    outline: var(--dims-focus-ring) solid var(--dims-focus);
-    outline-offset: var(--dims-focus-offset);
-  }
-
-  .tag-icon {
-    display: inline-flex;
-    color: var(--dims-ink-muted);
-    flex: 0 0 auto;
-  }
-
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 28px;
-    padding: 0 var(--dims-space-1);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-soft);
-    color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
-  }
-
-  .chip button {
-    min-height: 20px;
-    padding: 0 2px;
-    border: 0;
-    background: transparent;
-    color: var(--dims-ink-muted);
-    cursor: pointer;
-  }
-
-  .tag-box input {
-    flex: 1 1 120px;
-    min-height: 32px;
-    width: auto;
-    border: 0;
-    padding: 0 2px;
-    background: transparent;
-    font-size: var(--dims-text-sm);
-  }
-
-  .tag-box input:focus-visible {
-    outline: none;
-  }
-
-  .mobile-tools {
-    display: none;
-  }
-
-  .mobile-media-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 32px;
-    padding: 0 12px;
-    border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    font: inherit;
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .persist-note {
-    margin: 0;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-  }
-
-  .messages {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-1);
-    margin: 0;
-  }
-
-  .left-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--dims-space-1);
-    min-height: 38px;
-  }
-
-  .delete-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 38px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--dims-danger);
-    font: inherit;
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .delete-link:hover:not(:disabled) {
-    text-decoration: underline;
-  }
-
-  .version-slot {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    margin-left: auto;
-  }
-
-  .version-notice {
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-  }
-
-  .apply-btn {
-    min-height: 36px;
-  }
-
   .preview-pane {
     display: flex;
     flex-direction: column;
     gap: var(--dims-space-2);
     min-width: 0;
     max-width: 100%;
-  }
-
-  .state-dot {
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-right: 6px;
-    border-radius: 50%;
-    background: var(--dims-ink-muted);
-    vertical-align: middle;
-  }
-
-  .state-dot.new {
-    background: var(--dims-ink);
-  }
-
-  .state-dot.learning {
-    background: var(--dims-learning);
-  }
-
-  .state-dot.review {
-    background: var(--dims-review);
   }
 
   .editor-loading-skeleton {
@@ -2066,29 +1435,6 @@
       padding: var(--dims-space-2);
       padding-bottom: calc(84px + env(safe-area-inset-bottom));
       gap: var(--dims-space-2);
-    }
-
-    .editor:not(.panel) .editor-header {
-      padding-bottom: var(--dims-space-2);
-      align-items: center;
-    }
-
-    .editor:not(.panel) h1 {
-      font-size: var(--dims-text-xl);
-    }
-
-    .desktop-actions {
-      display: none;
-    }
-
-    .mobile-actions {
-      display: flex;
-    }
-
-    .mobile-actions .btn {
-      min-height: var(--dims-field-compact-h);
-      padding: 0 12px;
-      border-radius: var(--dims-radius);
     }
 
     .mobile-tabs {
@@ -2160,38 +1506,6 @@
       padding: 10px 0;
       font-size: var(--dims-text-sm);
     }
-
-    .tag-box {
-      min-height: 41px;
-      padding: 4px 10px;
-      gap: 4px;
-    }
-
-    .chip {
-      min-height: 24px;
-      font-size: var(--dims-text-xs);
-    }
-
-    .tag-box input {
-      min-height: 30px;
-      font-size: var(--dims-text-xs);
-    }
-
-    .mobile-tools {
-      display: flex;
-    }
-
-    .persist-note {
-      font-size: var(--dims-text-xs);
-    }
-
-    .left-footer {
-      gap: var(--dims-space-1);
-    }
-
-    .version-slot {
-      flex-wrap: wrap;
-    }
   }
 
   .study-backdrop {
@@ -2224,60 +1538,6 @@
     box-shadow: var(--dims-shadow-panel);
   }
 
-  .editor.study .editor-header {
-    padding: 0;
-    border-bottom: 0;
-    align-items: center;
-  }
-
-  .study-head-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .study-title-group {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .editor.study h1 {
-    margin: 0;
-    font-size: var(--dims-text-lg);
-    line-height: 1.3;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-
-  .study-shortcut-chip {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 0 var(--dims-space-1);
-    border-radius: 999px;
-    background: var(--dims-soft);
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .study-tabs {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 3px;
-    border-radius: var(--dims-radius);
-    background: var(--dims-soft);
-    flex: 0 0 auto;
-  }
-
-  .study-tabs button,
   .study-mobile-tabs button {
     min-height: 31px;
     padding: 0 12px;
@@ -2292,7 +1552,6 @@
     cursor: pointer;
   }
 
-  .study-tabs button.active,
   .study-mobile-tabs button.active {
     background: var(--dims-paper);
     color: var(--dims-ink);
@@ -2397,98 +1656,12 @@
     padding: 10px 12px;
   }
 
-  .editor.study .tags {
-    gap: 6px;
-  }
-
-  .editor.study .tag-box {
-    min-height: 40px;
-    padding: 4px var(--dims-space-1);
-    gap: 4px;
-  }
-
-  .editor.study .chip {
-    min-height: 24px;
-    font-size: var(--dims-text-xs);
-  }
-
-  .editor.study .tag-box input {
-    min-height: 28px;
-    font-size: var(--dims-text-xs);
-  }
-
-  .study-media-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--dims-space-1);
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-
-  .study-media-button {
-    display: inline-flex;
-    align-items: center;
-    min-height: 34px;
-    padding: 0 10px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    font: inherit;
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .study-media-button:hover:not(:disabled) {
-    background: var(--dims-soft);
-  }
-
-  .study-media-button:disabled {
-    opacity: 0.5;
-  }
-
-  .study-card-summary {
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    white-space: nowrap;
-  }
-
   .editor.study.study-preview .editor-pane {
     display: none;
   }
 
   .editor.study:not(.study-preview) .preview-pane {
     display: none;
-  }
-
-  .editor.study .messages {
-    gap: var(--dims-space-1);
-  }
-
-  .study-footer {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 14px 0 20px;
-    border-top: 1px solid var(--dims-line);
-    background: var(--dims-paper);
-  }
-
-  .study-footer-note {
-    margin: 0;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-  }
-
-  .study-footer-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--dims-space-1);
   }
 
   .editor.study.sheet {
@@ -2501,54 +1674,6 @@
     border-left: 0;
     border-radius: 0;
     box-shadow: none;
-  }
-
-  .editor.study.sheet .editor-header {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    padding: calc(10px + env(safe-area-inset-top)) var(--dims-space-2) 10px;
-    border-bottom: 1px solid var(--dims-line);
-    background: var(--dims-paper);
-  }
-
-  .study-sheet-head {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: var(--dims-space-1);
-    width: 100%;
-  }
-
-  .study-sheet-head h1 {
-    margin: 0;
-    font-size: var(--dims-text-md);
-    font-weight: 700;
-    text-align: center;
-  }
-
-  .study-head-cancel {
-    justify-self: start;
-    min-height: 36px;
-    padding: 0 4px;
-    border: 0;
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font: inherit;
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .study-head-cancel:disabled {
-    opacity: 0.5;
-  }
-
-  .study-head-save {
-    justify-self: end;
-    min-height: 36px;
-    padding: 0 var(--dims-space-2);
-    font-size: var(--dims-text-sm);
   }
 
   .study-mobile-tabs {
@@ -2572,17 +1697,6 @@
   .editor.study.sheet .editor-body {
     flex: 0 0 auto;
     padding: var(--dims-space-2);
-  }
-
-  .editor.study.sheet .study-footer {
-    position: static;
-    padding: 0 var(--dims-space-2) calc(var(--dims-space-3) + env(safe-area-inset-bottom));
-    border-top: 0;
-    margin-top: 4px;
-  }
-
-  .editor.study.sheet .study-footer-note {
-    font-size: var(--dims-text-xs);
   }
 
   .editor.study.sheet .preview-pane {
