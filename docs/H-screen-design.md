@@ -50,10 +50,11 @@ A~G 문서의 단순화된 요구사항을 구현하는 데 필요한 화면을 
 ### 알림 배너
 - **공통 규격(`AlertBanner`·`OnlineRequired` C7 모바일 오프라인 띠)**: Figma Alert Banner(`128:5724`, 다크 `66:3856`·`89:5195`) 기준으로 높이는 고정값이 아니라 최소 38px(`--dims-banner-min-h`)이며 위아래 8px(`--dims-banner-pad-y`)·좌우 14px(`--dims-banner-pad-x`) 패딩과 1px 테두리를 유지한다. 폰에서 긴 문구나 동작 버튼이 줄바꿈되어 높이가 늘어나도 최소 높이 38px와 패딩을 그대로 유지한다. 반경 8px(`--dims-banner-radius`), 폭은 부모를 채우고 왼쪽 문구와 오른쪽 링크·액션을 양끝 정렬(justify-between)한다. 안내 문구·제목은 13px Medium(500)/1.45(`--dims-banner-font-size`·`font-weight`·`line-height`), 오른쪽 링크·액션은 12px Bold(700)/1.45(`--dims-banner-action-font-size`·`font-weight`·`line-height`)이며 링크·버튼 모두 배경·테두리 없는 글자 동작으로 통일한다. 인라인 배너의 아이콘은 16px(`--dims-icon`)이다. 폰에서는 동작 링크·버튼의 시각 높이를 키우지 않고 `::after` 히트 영역으로 최소 44×44px 터치 영역을 확보한다. `role`(`alert` 톤은 `alert`, 나머지는 `status`)·`aria-live`·`data-testid`·동작은 바꾸지 않는다.
 - **3톤 색 토큰**: 색은 `tokens.css`에 새로 추가한 `--dims-banner-{tone}-*` 토큰만 쓴다(기존 토큰 값은 바꾸지 않는다). `color-mix(...)`로 테두리 색을 계산하지 않는다.
+- **다크 Warning 앱 확정값**: 다크 Warning 배경·테두리는 Figma에 정의가 없어 **앱에서 정한 값**이다. 밝은 테마와 같은 관계로 content-warning `#f0a14a`를 본문 `#141416` 위에 각각 12%·30% 섞어 배경 `#2e271c`·테두리 `#564026`으로 정한다. 글자 `#f0a14a`와 배경 `#2e271c`의 대비는 6.96:1로 WCAG AA(4.5:1) 이상이다.
 
 | 톤 | 밝게 배경·테두리·글자 | 어둡게 배경·테두리·글자 |
 |---|---|---|
-| Warning | `--dims-banner-warning-bg` `#fdf6ec`(Figma surface/warning)·`--dims-banner-warning-border` `#f2d9b1`(Figma border/warning)·`--dims-banner-warning-color` `#9a560b`(Figma content-warning) | `#2a2013`(기존 `--dims-surface-warning` 유지, Figma 다크 값 미정의)·`#745c47`(기존 `color-mix` 계산값 `rgb(116, 92, 71)`을 토큰으로 고정, Figma 다크 값 미정의)·`#f0a14a`(Figma content-warning) |
+| Warning | `--dims-banner-warning-bg` `#fdf6ec`(Figma surface/warning)·`--dims-banner-warning-border` `#f2d9b1`(Figma border/warning)·`--dims-banner-warning-color` `#9a560b`(Figma content-warning) | `--dims-banner-warning-bg` `#2e271c`(Figma에 정의 없음, 앱에서 정한 값: content-warning `#f0a14a`를 본문 `#141416` 위에 12% 섞음)·`--dims-banner-warning-border` `#564026`(Figma에 정의 없음, 앱에서 정한 값: 같은 `#f0a14a`를 `#141416` 위에 30% 섞음)·`--dims-banner-warning-color` `#f0a14a`(Figma content-warning) |
 | Neutral | `--dims-banner-neutral-bg` `#f4f4f5`(surface/soft)·`--dims-banner-neutral-border` `#d4d4d8`(border/control)·`--dims-banner-neutral-color` `#141414`(ink) | `#1c1c1f`(surface/soft)·`#3f3f46`(border/control)·`#f4f4f5`(ink) |
 | Action | `--dims-banner-action-bg` `#141414`(surface/action)·테두리 없음·`--dims-banner-action-color` `#ffffff`(inverse) | `#f4f4f5`(surface/action)·테두리 없음·`#111113`(content-inverse) |
 
