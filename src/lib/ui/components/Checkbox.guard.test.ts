@@ -10,15 +10,6 @@ const allowedFiles = new Set(
   ['Checkbox.svelte', 'Radio.svelte', 'Switch.svelte'].map((name) => join(componentsDir, name))
 );
 const rawChoicePattern = /type\s*=\s*["'](?:checkbox|radio)["']/;
-// Second PR (feat/ui-checkbox-2) migrates these four call sites and removes this list.
-const pendingMigration = new Set(
-  [
-    'import/ImportSettingsForm.svelte',
-    'notetypes/NoteTypeEditorDialogs.svelte',
-    'notetypes/NoteTypeFieldTable.svelte',
-    'settings/GeneralSettingsSection.svelte'
-  ].map((relativePath) => join(uiDir, relativePath))
-);
 
 function walkSvelte(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -34,7 +25,7 @@ describe('Checkbox guard', () => {
     const roots = [uiDir, routesDir];
     const violations: string[] = [];
     for (const file of roots.flatMap((root) => walkSvelte(root))) {
-      if (allowedFiles.has(file) || pendingMigration.has(file)) continue;
+      if (allowedFiles.has(file)) continue;
       const source = readFileSync(file, 'utf8');
       if (rawChoicePattern.test(source)) {
         violations.push(relative(resolve(uiDir, '../..'), file));

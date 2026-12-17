@@ -1,8 +1,10 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import Checkbox from '../components/Checkbox.svelte';
   import Icon from '../components/Icon.svelte';
   import MenuItem from '../components/MenuItem.svelte';
   import MenuPanel from '../components/MenuPanel.svelte';
+  import Radio from '../components/Radio.svelte';
   import Select from '../components/Select.svelte';
   import type { FieldKind, NoteTypeField } from '../../shared/types.js';
   import { FIELD_KIND_OPTIONS, fieldKindLabel } from './model.js';
@@ -139,8 +141,8 @@
             {/if}
           </td>
           <td class="check-cell">
-            <input
-              type="checkbox"
+            <Checkbox
+              size={18}
               aria-label={`${field.name || '필드'} 필수`}
               checked={field.required}
               disabled={readOnly || isSort}
@@ -149,8 +151,9 @@
             />
           </td>
           <td class="check-cell">
-            <input
-              type="radio"
+            <Radio
+              size={18}
+              class="sort-radio"
               name="sort-field"
               aria-label={`${field.name || '필드'} 정렬 기준`}
               checked={isSort}
@@ -324,11 +327,9 @@
     text-align: center;
   }
 
-  .check-cell input[type='checkbox'],
-  .check-cell input[type='radio'] {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--dims-ink);
+  .check-cell :global(.checkbox),
+  .check-cell :global(.radio) {
+    vertical-align: middle;
   }
 
   .field-usage {
@@ -424,12 +425,6 @@
       overflow-wrap: anywhere;
     }
 
-    .check-cell input[type='checkbox'],
-    .check-cell input[type='radio'] {
-      width: 16px;
-      height: 16px;
-    }
-
     .field-menu summary {
       width: 28px;
       height: 28px;
@@ -479,12 +474,6 @@
   :global(html[data-device='phone']) .field-name {
     font-size: var(--dims-text-sm);
     overflow-wrap: anywhere;
-  }
-
-  :global(html[data-device='phone']) .check-cell input[type='checkbox'],
-  :global(html[data-device='phone']) .check-cell input[type='radio'] {
-    width: 16px;
-    height: 16px;
   }
 
   :global(html[data-device='phone']) .field-menu summary {

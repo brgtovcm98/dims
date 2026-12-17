@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { FieldKind } from '../../shared/types.js';
   import type { HtmlToBlocksPreview } from '../../core/notetype/index.js';
+  import Checkbox from '../components/Checkbox.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import Select from '../components/Select.svelte';
   import TextField from '../components/TextField.svelte';
@@ -81,7 +82,7 @@
     </Select>
   </label>
   <label class="dialog-check">
-    <input type="checkbox" bind:checked={newFieldRequired} />
+    <Checkbox size={18} bind:checked={newFieldRequired} />
     <span>필수 필드</span>
   </label>
 </ConfirmDialog>

@@ -76,19 +76,24 @@ describe('Checkbox/Radio bindings', () => {
     const checkbox = target.querySelector<HTMLInputElement>('input[aria-label="바인딩 체크"]')!;
     const radioA = target.querySelector<HTMLInputElement>('input[aria-label="그룹 A"]')!;
     const radioB = target.querySelector<HTMLInputElement>('input[aria-label="그룹 B"]')!;
+    const toggle = target.querySelector<HTMLInputElement>('input[aria-label="바인딩 스위치"]')!;
     expect(target.querySelector('[data-testid="checkbox-value"]')?.textContent).toBe('false');
     expect(target.querySelector('[data-testid="radio-value"]')?.textContent).toBe('b');
+    expect(target.querySelector('[data-testid="switch-value"]')?.textContent).toBe('false');
     expect(radioA.checked).toBe(false);
     expect(radioB.checked).toBe(true);
 
     checkbox.click();
     radioA.click();
+    toggle.click();
     await tick();
     expect(target.querySelector('[data-testid="checkbox-value"]')?.textContent).toBe('true');
     expect(target.querySelector('[data-testid="radio-value"]')?.textContent).toBe('a');
+    expect(target.querySelector('[data-testid="switch-value"]')?.textContent).toBe('true');
     expect(checkbox.checked).toBe(true);
     expect(radioA.checked).toBe(true);
     expect(radioB.checked).toBe(false);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
   });
 });
 
