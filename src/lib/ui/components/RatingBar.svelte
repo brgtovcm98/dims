@@ -90,8 +90,10 @@
   }
 
   .label {
-    font-size: var(--dims-text-sm);
-    font-weight: 650;
+    font-size: var(--dims-button-font-size);
+    font-weight: var(--dims-button-font-weight);
+    line-height: var(--dims-button-line-height);
+    letter-spacing: var(--dims-button-letter-spacing);
   }
 
   .interval {

@@ -61,14 +61,16 @@
     gap: 0.625rem;
     width: 240px;
     max-width: 100%;
-    min-height: 48px;
+    min-height: var(--dims-button-reveal-h);
     padding: 0 1rem;
     border: 1px solid transparent;
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-button-radius);
     background: var(--dims-ink);
     color: var(--dims-on-primary);
-    font-size: 0.9375rem;
-    font-weight: 600;
+    font-size: var(--dims-button-font-size);
+    font-weight: var(--dims-button-font-weight-bold);
+    line-height: var(--dims-button-line-height);
+    letter-spacing: var(--dims-button-letter-spacing);
   }
 
   .reveal-button:hover {
@@ -118,7 +120,6 @@
   @media (max-width: 767px), (orientation: landscape) and (max-height: 500px) {
     .reveal-button {
       width: 100%;
-      min-height: 52px;
     }
 
     .controls {
@@ -146,10 +147,6 @@
       margin-top: 0;
       padding: 0;
       background: transparent;
-    }
-
-    .reveal-button {
-      min-height: 60px;
     }
   }
 </style>

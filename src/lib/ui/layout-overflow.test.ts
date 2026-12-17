@@ -31,6 +31,14 @@ const blockTemplateEditor = read('notetypes/BlockTemplateEditor.svelte');
 const homePage = read('../../routes/(local)/+page.svelte');
 const menuItem = read('components/MenuItem.svelte');
 const button = read('components/Button.svelte');
+const noteEditorHeader = read('notes/NoteEditorHeader.svelte');
+const noteEditorFooter = read('notes/NoteEditorFooter.svelte');
+const noteEditorLeftFooter = read('notes/NoteEditorLeftFooter.svelte');
+const noteTypeEditorHeader = read('notetypes/NoteTypeEditorHeader.svelte');
+const studyControls = read('components/StudyControls.svelte');
+const ratingBar = read('components/RatingBar.svelte');
+const generalSettingsSection = read('settings/GeneralSettingsSection.svelte');
+const devicesSection = read('settings/DevicesSection.svelte');
 const importScreen = read('import/ImportScreen.svelte');
 const importSources = [
   importScreen,
@@ -298,6 +306,86 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     );
     expect(settings).toMatch(
       /@media \(max-width: 767px\)[\s\S]*\.tabs button\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+  });
+
+  it('uses the Figma shared button spec and removes phone-size exceptions', () => {
+    expect(tokensCss).toContain('--dims-button-radius: 8px;');
+    expect(tokensCss).toContain('--dims-button-pad-x: 16px;');
+    expect(tokensCss).toContain('--dims-button-pad-y: 8px;');
+    expect(tokensCss).toContain('--dims-button-font-size: 14px;');
+    expect(tokensCss).toContain('--dims-button-font-weight: 500;');
+    expect(tokensCss).toContain('--dims-button-font-weight-bold: 700;');
+    expect(tokensCss).toContain('--dims-button-line-height: 1.5;');
+    expect(tokensCss).toContain('--dims-button-letter-spacing: -0.07px;');
+    expect(tokensCss).toContain('--dims-button-reveal-h: 48px;');
+
+    expect(button).toContain("'soft-danger'");
+    expect(button).toMatch(
+      /\.btn\s*\{[^}]*min-height:\s*var\(--dims-button-h\);[^}]*padding:\s*0 var\(--dims-button-pad-x\);[^}]*border-radius:\s*var\(--dims-button-radius\);[^}]*border:\s*1px solid transparent;[^}]*font-size:\s*var\(--dims-button-font-size\);[^}]*font-weight:\s*var\(--dims-button-font-weight\);[^}]*line-height:\s*var\(--dims-button-line-height\);[^}]*letter-spacing:\s*var\(--dims-button-letter-spacing\);/s
+    );
+    expect(button).toMatch(
+      /\.primary\s*\{[^}]*background:\s*var\(--dims-ink\);[^}]*color:\s*var\(--dims-on-primary\);/s
+    );
+    expect(button).toMatch(
+      /\.secondary\s*\{[^}]*background:\s*var\(--dims-paper\);[^}]*border-color:\s*var\(--dims-border\);[^}]*color:\s*var\(--dims-ink\);/s
+    );
+    expect(button).toMatch(
+      /\.danger\s*\{[^}]*background:\s*var\(--dims-danger\);[^}]*color:\s*var\(--dims-on-danger\);/s
+    );
+    expect(button).toMatch(
+      /\.reject\s*\{[^}]*background:\s*var\(--dims-paper\);[^}]*border-color:\s*var\(--dims-border\);[^}]*color:\s*var\(--dims-danger\);/s
+    );
+    expect(button).toMatch(
+      /\.soft-danger\s*\{[^}]*background:\s*var\(--dims-surface-alert\);[^}]*border-color:\s*var\(--dims-border-danger\);[^}]*color:\s*var\(--dims-danger\);[^}]*padding:\s*var\(--dims-button-pad-y\) var\(--dims-button-pad-x\);/s
+    );
+    expect(button).toMatch(
+      /@media \(max-width: 767px\)\s*\{[^}]*\.btn\s*\{[^}]*min-height:\s*44px;/s
+    );
+    expect(button).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.btn\s*\{[^}]*min-height:\s*44px;/s
+    );
+
+    expect(generalSettingsSection).toContain('variant="soft-danger"');
+    expect(generalSettingsSection).not.toContain('variant="reject"');
+    expect(devicesSection).toContain('variant="soft-danger"');
+    expect(devicesSection).not.toContain('variant="reject"');
+
+    expect(noteEditorHeader).not.toContain('--dims-field-compact-h');
+    expect(noteEditorHeader).not.toMatch(/\.study-head-save\s*\{[^}]*min-height:\s*36px/);
+    expect(noteEditorHeader).toMatch(
+      /\.editor-header \.btn\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+    expect(noteEditorFooter).toMatch(
+      /\.btn\s*\{[^}]*letter-spacing:\s*var\(--dims-button-letter-spacing\);/s
+    );
+    expect(noteEditorLeftFooter).toMatch(
+      /\.btn\s*\{[^}]*letter-spacing:\s*var\(--dims-button-letter-spacing\);/s
+    );
+
+    expect(noteTypeEditorHeader).toMatch(
+      /\.primary,\s*\.secondary\s*\{[^}]*border:\s*1px solid transparent;[^}]*border-radius:\s*var\(--dims-button-radius\);[^}]*font-size:\s*var\(--dims-button-font-size\);/s
+    );
+    expect(noteTypeEditorHeader).not.toMatch(/\.save\s*\{[^}]*min-height:\s*36px/);
+    expect(noteTypeEditorHeader).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.save\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+
+    expect(noteTypeList).not.toMatch(/\.copy-action\s*\{[^}]*min-height:\s*32px/);
+    expect(noteTypeList).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.copy-action\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+    expect(noteTypeEditor).toMatch(
+      /\.secondary\s*\{[^}]*border-radius:\s*var\(--dims-button-radius\);[^}]*letter-spacing:\s*var\(--dims-button-letter-spacing\);/s
+    );
+
+    expect(studyControls).toMatch(
+      /\.reveal-button\s*\{[^}]*min-height:\s*var\(--dims-button-reveal-h\);[^}]*border-radius:\s*var\(--dims-button-radius\);[^}]*font-size:\s*var\(--dims-button-font-size\);[^}]*font-weight:\s*var\(--dims-button-font-weight-bold\);[^}]*line-height:\s*var\(--dims-button-line-height\);[^}]*letter-spacing:\s*var\(--dims-button-letter-spacing\);/s
+    );
+    expect(studyControls).not.toContain('min-height: 52px');
+    expect(studyControls).not.toContain('min-height: 60px');
+    expect(ratingBar).toMatch(
+      /\.label\s*\{[^}]*font-size:\s*var\(--dims-button-font-size\);[^}]*font-weight:\s*var\(--dims-button-font-weight\);[^}]*line-height:\s*var\(--dims-button-line-height\);[^}]*letter-spacing:\s*var\(--dims-button-letter-spacing\);/s
     );
   });
 });

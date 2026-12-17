@@ -385,7 +385,7 @@
             <p class="muted small">미전송 변경 사항이 있으면 확인창을 표시합니다.</p>
           </div>
           <div class="row-control">
-            <Button variant="reject" onclick={() => void openLogout()}>로그아웃</Button>
+            <Button variant="soft-danger" onclick={() => void openLogout()}>로그아웃</Button>
           </div>
         </div>
       </section>

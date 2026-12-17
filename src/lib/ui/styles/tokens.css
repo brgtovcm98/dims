@@ -145,6 +145,17 @@
   --dims-shadow-dialog: 0 16px 36px rgb(0 0 0 / 16%);
   --dims-shadow-control: 0 1px 2px rgb(20 20 20 / 10%);
   --dims-shadow-panel: -8px 0 24px rgb(20 20 20 / 12%);
+
+  /* Button (H 2절, J 10절) */
+  --dims-button-radius: 8px;
+  --dims-button-pad-x: 16px;
+  --dims-button-pad-y: 8px;
+  --dims-button-font-size: 14px;
+  --dims-button-font-weight: 500;
+  --dims-button-font-weight-bold: 700;
+  --dims-button-line-height: 1.5;
+  --dims-button-letter-spacing: -0.07px;
+  --dims-button-reveal-h: 48px;
 }
 
 :root[data-theme='dark'] {

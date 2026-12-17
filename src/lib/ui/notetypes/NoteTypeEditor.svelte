@@ -907,15 +907,22 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.375rem;
+    gap: var(--dims-space-1);
     min-height: var(--dims-button-h);
-    padding: 0 var(--dims-space-2);
-    border-radius: var(--dims-radius);
-    font-size: var(--dims-text-sm);
-    font-weight: 650;
+    padding: 0 var(--dims-button-pad-x);
+    border-radius: var(--dims-button-radius);
+    font-size: var(--dims-button-font-size);
+    font-weight: var(--dims-button-font-weight);
+    line-height: var(--dims-button-line-height);
+    letter-spacing: var(--dims-button-letter-spacing);
     white-space: nowrap;
     background: var(--dims-paper);
     border: 1px solid var(--dims-border);
+    color: var(--dims-ink);
+  }
+
+  .secondary:hover:not(:disabled) {
+    background: var(--dims-soft);
   }
 
   .secondary:disabled {
@@ -1151,5 +1158,15 @@
     min-height: 44px;
     font-size: var(--dims-text-sm);
     white-space: nowrap;
+  }
+
+  @media (max-width: 767px) {
+    .secondary {
+      min-height: var(--dims-field-h);
+    }
+  }
+
+  :global(html[data-device='phone']) .secondary {
+    min-height: var(--dims-field-h);
   }
 </style>

@@ -72,6 +72,15 @@ describe('design tokens', () => {
     expect(css).toContain('--dims-space-1: 8px');
     expect(css).toContain('--dims-radius: 8px');
     expect(css).toContain('--dims-button-h: 40px');
+    expect(css).toContain('--dims-button-radius: 8px;');
+    expect(css).toContain('--dims-button-pad-x: 16px;');
+    expect(css).toContain('--dims-button-pad-y: 8px;');
+    expect(css).toContain('--dims-button-font-size: 14px;');
+    expect(css).toContain('--dims-button-font-weight: 500;');
+    expect(css).toContain('--dims-button-font-weight-bold: 700;');
+    expect(css).toContain('--dims-button-line-height: 1.5;');
+    expect(css).toContain('--dims-button-letter-spacing: -0.07px;');
+    expect(css).toContain('--dims-button-reveal-h: 48px;');
     expect(css).toContain('--dims-rating-w: 116px');
     expect(css).toContain('--dims-rating-h: 56px');
     expect(css).toContain('--dims-check-size-sm: 16px');
@@ -138,6 +147,7 @@ describe('design token contrast', () => {
     const pairs = [
       ['--dims-ink', '--dims-on-primary'],
       ['--dims-danger', '--dims-on-danger'],
+      ['--dims-danger', '--dims-paper'],
       ['--dims-learning', '--dims-surface-warning'],
       ['--dims-review', '--dims-surface-success'],
       ['--dims-danger', '--dims-surface-alert'],
