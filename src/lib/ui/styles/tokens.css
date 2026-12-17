@@ -242,6 +242,26 @@
   --dims-toast-pad-y: 12px;
   --dims-toast-font-size: 13px;
   --dims-toast-gap: 14px;
+
+  /* Alert banner (H 2절, J 10절, Figma 128:5724) */
+  --dims-banner-min-h: 38px;
+  --dims-banner-pad-x: 14px;
+  --dims-banner-pad-y: 8px;
+  --dims-banner-radius: 8px;
+  --dims-banner-font-size: 13px;
+  --dims-banner-font-weight: 500;
+  --dims-banner-line-height: 1.45;
+  --dims-banner-action-font-size: 12px;
+  --dims-banner-action-font-weight: 700;
+  --dims-banner-action-line-height: 1.45;
+  --dims-banner-neutral-bg: #f4f4f5;
+  --dims-banner-neutral-border: #d4d4d8;
+  --dims-banner-neutral-color: #141414;
+  --dims-banner-warning-bg: #fdf6ec;
+  --dims-banner-warning-border: #f2d9b1;
+  --dims-banner-warning-color: #9a560b;
+  --dims-banner-action-bg: #141414;
+  --dims-banner-action-color: #ffffff;
 }
 
 :root[data-theme='dark'] {
@@ -301,4 +321,13 @@
   --dims-shadow-dialog: 0 16px 36px rgb(0 0 0 / 16%);
   --dims-shadow-control: 0 1px 2px rgb(0 0 0 / 45%);
   --dims-shadow-panel: -8px 0 24px rgb(0 0 0 / 45%);
+
+  --dims-banner-neutral-bg: #1c1c1f;
+  --dims-banner-neutral-border: #3f3f46;
+  --dims-banner-neutral-color: #f4f4f5;
+  --dims-banner-warning-bg: #2a2013;
+  --dims-banner-warning-border: #745c47;
+  --dims-banner-warning-color: #f0a14a;
+  --dims-banner-action-bg: #f4f4f5;
+  --dims-banner-action-color: #111113;
 }
