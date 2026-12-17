@@ -255,8 +255,8 @@
   }
 
   .title-wrap h1 {
-    font-size: var(--dims-text-26);
-    line-height: var(--dims-leading-tight);
+    font-size: var(--dims-text-22);
+    line-height: var(--dims-leading-snug);
     font-weight: var(--dims-font-weight-bold);
     overflow: hidden;
     text-overflow: ellipsis;

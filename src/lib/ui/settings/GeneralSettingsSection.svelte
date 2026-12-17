@@ -449,8 +449,8 @@
   }
 
   .section-intro h2 {
-    font-size: var(--dims-text-md);
-    font-weight: 650;
+    font-size: var(--dims-text-16);
+    font-weight: var(--dims-font-weight-bold);
     line-height: 1.4;
   }
 
@@ -478,8 +478,9 @@
   }
 
   .row-desc strong {
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
     font-weight: 650;
+    line-height: var(--dims-leading-normal);
   }
 
   .row-desc p {
@@ -623,7 +624,7 @@
   }
 
   .advanced-heading strong {
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
     font-weight: 650;
   }
 

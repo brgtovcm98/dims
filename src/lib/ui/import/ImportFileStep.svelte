@@ -164,11 +164,13 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: var(--dims-space-1);
+    min-height: 284px;
     padding: var(--dims-space-4) var(--dims-space-2);
     border: 1px dashed var(--dims-border-strong);
     border-radius: var(--dims-radius-card);
-    background: var(--dims-paper);
+    background: var(--dims-surface-tint);
     text-align: center;
     min-width: 0;
   }
@@ -298,6 +300,8 @@
     }
 
     .dropzone {
+      justify-content: flex-start;
+      min-height: 0;
       padding: var(--dims-space-3) var(--dims-space-2);
     }
 
@@ -330,6 +334,8 @@
   }
 
   :global(html[data-device='phone']) .dropzone {
+    justify-content: flex-start;
+    min-height: 0;
     padding: var(--dims-space-3) var(--dims-space-2);
   }
 

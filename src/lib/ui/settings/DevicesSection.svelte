@@ -489,8 +489,8 @@
   }
 
   .section-intro h2 {
-    font-size: var(--dims-text-md);
-    font-weight: 650;
+    font-size: var(--dims-text-16);
+    font-weight: var(--dims-font-weight-bold);
     line-height: 1.4;
   }
 
@@ -524,7 +524,7 @@
     gap: var(--dims-space-2);
     padding: var(--dims-space-2);
     border-radius: var(--dims-radius-card);
-    background: var(--dims-soft);
+    background: var(--dims-surface-tint);
   }
 
   .summary-stat {

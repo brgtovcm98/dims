@@ -45,6 +45,7 @@ describe('design tokens', () => {
     expect(css).toContain('--dims-canvas: #f7f7f7');
     expect(css).toContain('--dims-soft: #f4f4f5');
     expect(css).toContain('--dims-tint: #f9f9fa');
+    expect(css).toContain('--dims-surface-tint: #f9f9fa');
     expect(css).toContain('--dims-active: #eaeaea');
     expect(css).toContain('--dims-border: #d4d4d8');
     expect(css).toContain('--dims-line: #e4e4e7');
@@ -57,6 +58,7 @@ describe('design tokens', () => {
     expect(css).toContain('--dims-paper: #141416');
     expect(css).toContain('--dims-soft: #1c1c1f');
     expect(css).toContain('--dims-tint: #18181b');
+    expect(css).toContain('--dims-surface-tint: #18181b');
     expect(css).toContain('--dims-active: #27272a');
     expect(css).toContain('--dims-ink: #f4f4f5');
     expect(css).toContain('--dims-body: #d4d4d8');

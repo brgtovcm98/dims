@@ -156,13 +156,14 @@
   .steps {
     list-style: none;
     margin: 0;
-    padding: 18px 28px;
+    height: 70px;
+    padding: 0 28px;
     display: flex;
     align-items: center;
     gap: 0;
     min-width: 0;
     border-radius: var(--dims-radius-card);
-    background: var(--dims-soft);
+    background: var(--dims-surface-tint);
   }
 
   .steps li {
@@ -171,7 +172,7 @@
     gap: 10px;
     min-width: 0;
     color: var(--dims-ink-muted);
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
     font-weight: 600;
   }
 
@@ -250,6 +251,7 @@
     }
 
     .steps {
+      height: auto;
       padding: 5px;
       gap: 2px;
       border: 1px solid var(--dims-line);
@@ -307,6 +309,7 @@
   }
 
   :global(html[data-device='phone']) .steps {
+    height: auto;
     padding: 5px;
     gap: 2px;
     border: 1px solid var(--dims-line);

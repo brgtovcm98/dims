@@ -83,8 +83,8 @@
 
   .section-intro h2 {
     margin: 0;
-    font-size: var(--dims-text-md);
-    font-weight: 650;
+    font-size: var(--dims-text-16);
+    font-weight: var(--dims-font-weight-bold);
     line-height: 1.4;
   }
 

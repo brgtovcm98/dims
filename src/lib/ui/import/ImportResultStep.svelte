@@ -130,14 +130,16 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0;
     min-width: 0;
+    height: 92px;
     border-radius: var(--dims-radius-card);
-    background: var(--dims-soft);
-    padding: var(--dims-space-2) 0;
+    background: var(--dims-surface-tint);
+    padding: 10px 0;
   }
 
   .total {
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: 4px;
     min-width: 0;
     padding: 0 var(--dims-space-2);
@@ -219,8 +221,10 @@
   }
 
   .result-hero h2 {
-    font-size: var(--dims-text-xl);
     color: var(--dims-ink);
+    font-size: var(--dims-text-22);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: var(--dims-leading-snug);
   }
 
   .result-target {
@@ -287,6 +291,7 @@
   @media (max-width: 767px) {
     .totals {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      height: auto;
       row-gap: var(--dims-space-2);
     }
 
@@ -310,6 +315,7 @@
 
   :global(html[data-device='phone']) .totals {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    height: auto;
     row-gap: var(--dims-space-2);
   }
 

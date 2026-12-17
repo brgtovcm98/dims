@@ -426,9 +426,11 @@
       padding-left: 14px;
     }
 
-    .group-row > *,
-    .deck-row > * {
+    .deck-table .group-row > *,
+    .deck-table .deck-row > * {
       height: 50px;
+      padding-top: 0;
+      padding-bottom: 0;
     }
 
     .name-cell {
@@ -486,9 +488,11 @@
     padding-left: 14px;
   }
 
-  :global(html[data-device='phone']) .group-row > *,
-  :global(html[data-device='phone']) .deck-row > * {
+  :global(html[data-device='phone']) .deck-table .group-row > *,
+  :global(html[data-device='phone']) .deck-table .deck-row > * {
     height: 50px;
+    padding-top: 0;
+    padding-bottom: 0;
   }
 
   :global(html[data-device='phone']) .name-cell {
