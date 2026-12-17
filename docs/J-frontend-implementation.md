@@ -16,7 +16,7 @@ src/
       db/            dexie.ts(스키마·버전), tables.ts(행 타입은 shared/types 재사용)
       repo/          core/repo.ts 인터페이스의 IndexedDB 구현
       write/         local-write.ts(데이터+아웃박스 한 트랜잭션), actions/*.ts(쓰기 동작별)
-      sync/          engine.ts(실행 순서·잠금), push.ts, pull.ts, media-upload.ts, triggers.ts, recovery.ts
+      sync/          engine.ts(실행 순서·잠금), push.ts, pull.ts, media-upload.ts, triggers.ts
       media/         attach.ts(첨부·sha256), cache.ts(media_cache·상한 정리), resolve.ts(blob URL)
       session.ts     로그인 상태, device_id, 로그아웃
       bus.ts         BroadcastChannel('local-db') 송수신
@@ -182,7 +182,7 @@ F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라�
 - 미디어 업로드 규칙(`uploaded = false`인 첨부를 1개씩 업로드)과 충돌하지 않도록 미리 받기는 `uploaded = 1` 캐시 행만 쓰고, 이미 있는 `media_cache` 행은 덮어쓰지 않는다(F 2·4절).
 - 미리 받기 서명은 기기·하루 경계·10분 구간·`last_server_seq`·`next_device_seq`·`ack_seq` 조합으로 만든다. 지난 성공한 미리 받기와 같으면 수집·다운로드를 시작하지 않는다. 실패한 파일이 있으면 서명을 기록하지 않아 다음 성공 동기화에서 다시 시도하고, 중단된 작업도 서명을 기록하지 않는다(F 2절).
 
-### 상태 코드 처리 (`sync/recovery.ts`)
+### 상태 코드 처리 (`sync/engine.ts`)
 
 | 응답 | 처리 |
 |---|---|
