@@ -47,6 +47,18 @@ A~G 문서의 단순화된 요구사항을 구현하는 데 필요한 화면을 
 - **배지·상태 칩(`Badge`·`StatusPill`)**: 상태 칩은 높이 24px·좌우 8px·반경 999px·12px 600이다. neutral은 `--dims-soft`/`--dims-ink-muted`, active(추가 제안·이 기기 등)는 `--dims-active`/`--dims-ink`, learning(경고)은 `--dims-surface-warning`/`--dims-learning`, review(활성 상태)는 `--dims-surface-success`/`--dims-review`, danger(삭제 제안·폐기)는 `--dims-surface-alert`/`--dims-danger`다. 노트 카드 상태 배지(활성 `review`, 초안 `neutral`, 삭제 대기 `danger`), 토큰 상태·감사 동작·보관됨·자동 매핑·온라인 전용 같은 중립 칩도 같은 규격(`Badge` 또는 `StatusPill`)을 쓴다. 숫자 배지는 높이 22px·좌우 8px·반경 4px·12px 600(활성 톤은 `--dims-active`/`--dims-ink`), 아래쪽 탭처럼 좁은 자리의 배지는 18px 원형·11px 600(`--dims-active`/`--dims-ink`)이다. 모든 배지의 접근 가능한 이름·`aria-hidden` 규칙은 유지한다.
 - **토스트(C5)**: 화면 오른쪽 아래(오른쪽 24px·아래 20px)에 내용 폭만큼 짧은 알약으로 띄우고, 최대 폭은 `calc(100vw - 48px)`다. 안쪽 12px/16px·반경 8px·`--dims-ink` 배경·`--dims-on-primary` 글자·13px·`--dims-shadow-popover`, 동작 버튼("편집")은 같은 글자에 밑줄·Bold, 닫기 × 버튼은 접근성을 위해 유지한다. 폰에서는 오른쪽 16px·최대 폭 `calc(100vw - 32px)`로 두고 아래쪽 탭을 가리지 않도록 탭 위(아래 76px + 안전 영역)에 띄운다. `aria-live="polite"`·`role="status"`/`alert`와 4초 큐·닫기 동작은 바꾸지 않는다.
 
+### 알림 배너
+- **공통 규격(`AlertBanner`·`OnlineRequired` C7 모바일 오프라인 띠)**: Figma Alert Banner(`128:5724`, 다크 `66:3856`·`89:5195`) 기준으로 높이는 고정값이 아니라 최소 38px(`--dims-banner-min-h`)이며 위아래 8px(`--dims-banner-pad-y`)·좌우 14px(`--dims-banner-pad-x`) 패딩과 1px 테두리를 유지한다. 폰에서 긴 문구나 동작 버튼이 줄바꿈되어 높이가 늘어나도 최소 높이 38px와 패딩을 그대로 유지한다. 반경 8px(`--dims-banner-radius`), 폭은 부모를 채우고 왼쪽 문구와 오른쪽 링크·액션을 양끝 정렬(justify-between)한다. 안내 문구·제목은 13px Medium(500)/1.45(`--dims-banner-font-size`·`font-weight`·`line-height`), 오른쪽 링크·액션은 12px Bold(700)/1.45(`--dims-banner-action-font-size`·`font-weight`·`line-height`)이며 링크·버튼 모두 배경·테두리 없는 글자 동작으로 통일한다. 인라인 배너의 아이콘은 16px(`--dims-icon`)이다. 폰에서는 동작 링크·버튼의 시각 높이를 키우지 않고 `::after` 히트 영역으로 최소 44×44px 터치 영역을 확보한다. `role`(`alert` 톤은 `alert`, 나머지는 `status`)·`aria-live`·`data-testid`·동작은 바꾸지 않는다.
+- **3톤 색 토큰**: 색은 `tokens.css`에 새로 추가한 `--dims-banner-{tone}-*` 토큰만 쓴다(기존 토큰 값은 바꾸지 않는다). `color-mix(...)`로 테두리 색을 계산하지 않는다.
+
+| 톤 | 밝게 배경·테두리·글자 | 어둡게 배경·테두리·글자 |
+|---|---|---|
+| Warning | `--dims-banner-warning-bg` `#fdf6ec`(Figma surface/warning)·`--dims-banner-warning-border` `#f2d9b1`(Figma border/warning)·`--dims-banner-warning-color` `#9a560b`(Figma content-warning) | `#2a2013`(기존 `--dims-surface-warning` 유지, Figma 다크 값 미정의)·`#745c47`(기존 `color-mix` 계산값 `rgb(116, 92, 71)`을 토큰으로 고정, Figma 다크 값 미정의)·`#f0a14a`(Figma content-warning) |
+| Neutral | `--dims-banner-neutral-bg` `#f4f4f5`(surface/soft)·`--dims-banner-neutral-border` `#d4d4d8`(border/control)·`--dims-banner-neutral-color` `#141414`(ink) | `#1c1c1f`(surface/soft)·`#3f3f46`(border/control)·`#f4f4f5`(ink) |
+| Action | `--dims-banner-action-bg` `#141414`(surface/action)·테두리 없음·`--dims-banner-action-color` `#ffffff`(inverse) | `#f4f4f5`(surface/action)·테두리 없음·`#111113`(content-inverse) |
+
+- **톤 이름 매핑**: Figma 3톤(Warning·Neutral·Action)에 기존 사용처 의미를 보존해 대응한다. `warning`과 `alert`(오류·경고, `role="alert"`)는 Warning, `neutral`과 `success`(중립 안내·성공 알림, `role="status"`)는 Neutral, `action`(세션·시스템 강조 안내)은 Action이다. 화면별로 C2·C9는 Neutral, C3·C8은 Warning, C7 모바일 오프라인 띠는 Warning, P05 노트 편집의 성공 알림(`success`)은 Neutral이고 경고·오류 배너(`warning`·`alert`)는 Warning이다. Action은 현재 호출 화면이 없으며 강조 배너가 필요한 곳에 쓴다. 기존 `--dims-surface-success`·`--dims-surface-alert`는 상태 배경(`StatusPill`·`Badge` 등)으로 그대로 둔다.
+
 ### 화면 상태
 | 상태 | 표시 |
 |---|---|
