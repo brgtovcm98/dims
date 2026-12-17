@@ -8,6 +8,7 @@
    */
   import { onDestroy, tick } from 'svelte';
   import Button from '../components/Button.svelte';
+  import Tabs from '../components/Tabs.svelte';
   import CardView from '../components/CardView.svelte';
   import {
     analyzeTemplateCode,
@@ -262,22 +263,6 @@
     if (lineNumbersInitialized) displayedLineNumbers = activeLineNumbers;
   }
 
-  function onTabKeydown(event: KeyboardEvent, index: number): void {
-    let nextIndex = index;
-    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
-    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
-    else if (event.key === 'Home') nextIndex = 0;
-    else if (event.key === 'End') nextIndex = tabs.length - 1;
-    else return;
-    event.preventDefault();
-    const nextTab = tabs[nextIndex];
-    if (!nextTab) return;
-    selectTab(nextTab.id);
-    const tablist = (event.currentTarget as HTMLElement).closest('[role="tablist"]');
-    const buttons = tablist ? [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')] : [];
-    void tick().then(() => buttons[nextIndex]?.focus());
-  }
-
   function onCodeInput(tab: HtmlCssTab, event: Event): void {
     if (readonly) return;
     setCode(tab, (event.currentTarget as HTMLTextAreaElement).value);
@@ -435,23 +420,18 @@
       aria-label="코드 편집"
     >
       <div class="toolbar">
-        <div class="tabs" role="tablist" aria-label="템플릿 코드 종류">
-          {#each tabs as tab, index (tab.id)}
-            <button
-              type="button"
-              role="tab"
-              id={`html-css-tab-${tab.id}`}
-              class:active={activeTab === tab.id}
-              aria-selected={activeTab === tab.id}
-              aria-controls={`html-css-panel-${tab.id}`}
-              tabindex={activeTab === tab.id ? 0 : -1}
-              onclick={() => selectTab(tab.id)}
-              onkeydown={(event) => onTabKeydown(event, index)}
-            >
-              {tab.label}
-            </button>
-          {/each}
-        </div>
+        <Tabs
+          size="code"
+          ariaLabel="템플릿 코드 종류"
+          items={tabs.map((tab) => ({
+            id: tab.id,
+            label: tab.label,
+            idAttr: `html-css-tab-${tab.id}`,
+            controls: `html-css-panel-${tab.id}`
+          }))}
+          value={activeTab}
+          onchange={(id) => selectTab(id as HtmlCssTab)}
+        />
         <Button variant="secondary" disabled={readonly} onclick={resetToStarter}>
           시작 코드로 되돌리기
         </Button>
@@ -672,31 +652,6 @@
     align-items: center;
     gap: var(--dims-space-1);
     flex-wrap: wrap;
-  }
-
-  .tabs {
-    display: flex;
-    gap: 2px;
-    flex: 1;
-    min-width: 0;
-    border-bottom: 1px solid var(--dims-border);
-    overflow-x: auto;
-  }
-
-  .tabs button {
-    border: 0;
-    border-bottom: 2px solid transparent;
-    background: transparent;
-    padding: var(--dims-space-1) 10px;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .tabs button.active {
-    border-bottom-color: var(--dims-ink);
-    color: var(--dims-ink);
   }
 
   .scope-note {

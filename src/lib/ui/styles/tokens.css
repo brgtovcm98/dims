@@ -193,6 +193,52 @@
   --dims-table-header-color: var(--dims-ink-muted);
   --dims-table-divider-width: 1px;
   --dims-table-divider-color: var(--dims-line);
+  /* Tabs (H 2절, J 10절) */
+  --dims-tabs-underline-h: 46px;
+  --dims-tabs-underline-h-compact: 39px;
+  --dims-tabs-underline-h-code: 36px;
+  --dims-tabs-underline-h-phone: 40px;
+  --dims-tabs-underline-gap: 30px;
+  --dims-tabs-underline-gap-settings: 28px;
+  --dims-tabs-underline-indicator: 3px;
+  --dims-tabs-underline-indicator-compact: 2px;
+  --dims-tabs-underline-font-size: 15px;
+  --dims-tabs-underline-font-size-phone: 14px;
+  --dims-tabs-underline-font-weight: 500;
+  --dims-tabs-underline-font-weight-active: 700;
+  --dims-tabs-segmented-h: 34px;
+  --dims-tabs-segmented-pad: 4px;
+  --dims-tabs-segmented-item-h: 26px;
+  --dims-tabs-segmented-radius: 8px;
+  --dims-tabs-segmented-item-radius: 6px;
+  --dims-tabs-segmented-font-size: 12px;
+  --dims-tabs-segmented-font-weight: 500;
+  --dims-tabs-segmented-font-weight-active: 600;
+  --dims-tabs-count-h: 22px;
+  --dims-tabs-count-pad-x: 8px;
+  --dims-tabs-count-radius: 4px;
+  --dims-tabs-count-font-size: 12px;
+
+  /* Badge·StatusPill (H 2절, J 10절) */
+  --dims-badge-h: 22px;
+  --dims-badge-pad-x: 8px;
+  --dims-badge-radius: 4px;
+  --dims-badge-font-size: 12px;
+  --dims-badge-font-weight: 600;
+  --dims-badge-sm-size: 18px;
+  --dims-badge-sm-font-size: 11px;
+  --dims-status-pill-h: 24px;
+  --dims-status-pill-pad-x: 8px;
+  --dims-status-pill-radius: 999px;
+  --dims-status-pill-font-size: 12px;
+  --dims-status-pill-font-weight: 600;
+
+  /* Toast (H 2절, J 10절) */
+  --dims-toast-radius: 8px;
+  --dims-toast-pad-x: 16px;
+  --dims-toast-pad-y: 12px;
+  --dims-toast-font-size: 13px;
+  --dims-toast-gap: 14px;
 }
 
 :root[data-theme='dark'] {

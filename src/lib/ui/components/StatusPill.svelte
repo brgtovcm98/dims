@@ -16,11 +16,14 @@
   .pill {
     display: inline-flex;
     align-items: center;
-    min-height: 24px;
-    padding: 0 var(--dims-space-1);
-    border-radius: 999px;
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
+    justify-content: center;
+    height: var(--dims-status-pill-h);
+    min-height: var(--dims-status-pill-h);
+    padding: 0 var(--dims-status-pill-pad-x);
+    border-radius: var(--dims-status-pill-radius);
+    font-size: var(--dims-status-pill-font-size);
+    font-weight: var(--dims-status-pill-font-weight);
+    line-height: 1.45;
     background: var(--dims-soft);
     color: var(--dims-ink-muted);
     white-space: nowrap;

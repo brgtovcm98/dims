@@ -50,6 +50,7 @@
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
   import { loadNoteDeleteInfo, type NoteDeleteInfo } from './note-delete.js';
   import AlertBanner from '../components/AlertBanner.svelte';
+  import Tabs from '../components/Tabs.svelte';
   import Icon from '../components/Icon.svelte';
   import NoteEditorMeta from './NoteEditorMeta.svelte';
   import NoteEditorToolbar from './NoteEditorToolbar.svelte';
@@ -926,25 +927,18 @@
     <AlertBanner tone="alert">{error}</AlertBanner>
   {:else}
     {#if mode === 'study' && sheet}
-      <div class="study-mobile-tabs" role="tablist" aria-label="편집/미리보기 전환">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileTab === 'edit'}
-          class:active={mobileTab === 'edit'}
-          onclick={() => (mobileTab = 'edit')}
-        >
-          편집
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileTab === 'preview'}
-          class:active={mobileTab === 'preview'}
-          onclick={() => (mobileTab = 'preview')}
-        >
-          미리보기
-        </button>
+      <div class="study-mobile-tabs">
+        <Tabs
+          variant="segmented"
+          full
+          ariaLabel="편집/미리보기 전환"
+          items={[
+            { id: 'edit', label: '편집' },
+            { id: 'preview', label: '미리보기' }
+          ]}
+          value={mobileTab}
+          onchange={(id) => (mobileTab = id as 'edit' | 'preview')}
+        />
       </div>
     {/if}
     {#if mode === 'study' && definition}
@@ -955,25 +949,18 @@
     {/if}
 
     {#if mode !== 'panel' && mode !== 'study'}
-      <div class="mobile-tabs" role="tablist" aria-label="편집/미리보기 전환">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileTab === 'edit'}
-          class:active={mobileTab === 'edit'}
-          onclick={() => (mobileTab = 'edit')}
-        >
-          편집
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileTab === 'preview'}
-          class:active={mobileTab === 'preview'}
-          onclick={() => (mobileTab = 'preview')}
-        >
-          미리보기
-        </button>
+      <div class="mobile-tabs">
+        <Tabs
+          variant="segmented"
+          full
+          ariaLabel="편집/미리보기 전환"
+          items={[
+            { id: 'edit', label: '편집' },
+            { id: 'preview', label: '미리보기' }
+          ]}
+          value={mobileTab}
+          onchange={(id) => (mobileTab = id as 'edit' | 'preview')}
+        />
       </div>
     {/if}
 
@@ -1216,7 +1203,6 @@
     opacity: 0.5;
     cursor: not-allowed;
   }
-
   .mobile-tabs {
     display: none;
   }
@@ -1458,32 +1444,8 @@
       padding-bottom: calc(84px + env(safe-area-inset-bottom));
       gap: var(--dims-space-2);
     }
-
     .mobile-tabs {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 4px;
-      padding: 4px;
-      border-radius: var(--dims-radius);
-      background: var(--dims-soft);
-    }
-
-    .mobile-tabs button {
-      min-height: 26px;
-      border: 0;
-      border-radius: var(--dims-radius-sm);
-      background: transparent;
-      color: var(--dims-ink-muted);
-      font: inherit;
-      font-size: var(--dims-text-xs);
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .mobile-tabs button.active {
-      background: var(--dims-paper);
-      color: var(--dims-ink);
-      box-shadow: var(--dims-shadow-control);
+      display: block;
     }
 
     .editor.mobile-preview .editor-pane {
@@ -1540,32 +1502,8 @@
     padding-bottom: calc(84px + env(safe-area-inset-bottom));
     gap: var(--dims-space-2);
   }
-
-  :global(html[data-device='phone']) .mobile-tabs {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
-    padding: 4px;
-    border-radius: var(--dims-radius);
-    background: var(--dims-soft);
-  }
-
-  :global(html[data-device='phone']) .mobile-tabs button {
-    min-height: 26px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font: inherit;
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  :global(html[data-device='phone']) .mobile-tabs button.active {
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    box-shadow: var(--dims-shadow-control);
+  .mobile-tabs {
+    display: block;
   }
 
   :global(html[data-device='phone']) .editor.mobile-preview .editor-pane {
@@ -1644,26 +1582,6 @@
     background: var(--dims-paper);
     color: var(--dims-body);
     box-shadow: var(--dims-shadow-panel);
-  }
-
-  .study-mobile-tabs button {
-    min-height: 31px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font: inherit;
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .study-mobile-tabs button.active {
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    box-shadow: var(--dims-shadow-control);
   }
 
   .study-info-row {
@@ -1784,19 +1702,8 @@
     border-radius: 0;
     box-shadow: none;
   }
-
   .study-mobile-tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
     margin: 12px var(--dims-space-2) 0;
-    padding: 4px;
-    border-radius: var(--dims-radius);
-    background: var(--dims-soft);
-  }
-
-  .study-mobile-tabs button {
-    min-height: 28px;
   }
 
   .editor.study.sheet .study-info-row {

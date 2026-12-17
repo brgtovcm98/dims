@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import AlertBanner from '../components/AlertBanner.svelte';
+  import Tabs from '../components/Tabs.svelte';
   import { app } from '../state/app.svelte.js';
-  import { SETTINGS_TABS, settingsTabIndexForKey, type SettingsTab } from './model.js';
+  import { SETTINGS_TABS, type SettingsTab } from './model.js';
   import { SettingsState } from './state.svelte.js';
   import GeneralSettingsSection from './GeneralSettingsSection.svelte';
   import NoteTypesSection from './NoteTypesSection.svelte';
@@ -15,28 +16,12 @@
 
   const settingsState = new SettingsState();
   let showSkeleton = $state(false);
-  let tabList: HTMLDivElement | undefined = $state();
-  let pendingFocusTab = $state<SettingsTab | null>(null);
-
-  $effect(() => {
-    if (!tabList) return;
-    const active = tabList.querySelector<HTMLButtonElement>(`#settings-tab-${tab}`);
-    if (active && typeof active.scrollIntoView === 'function') {
-      active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
-  });
-
-  $effect(() => {
-    const target = pendingFocusTab;
-    if (!target || tab !== target) return;
-    const button = tabList?.querySelector<HTMLButtonElement>(`#settings-tab-${target}`);
-    if (!button) return;
-    button.focus();
-    if (typeof button.scrollIntoView === 'function') {
-      button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
-    pendingFocusTab = null;
-  });
+  const tabItems = SETTINGS_TABS.map((item) => ({
+    id: item.id,
+    label: item.label,
+    idAttr: `settings-tab-${item.id}`,
+    controls: 'settings-panel'
+  }));
 
   onMount(() => {
     app.init();
@@ -47,16 +32,6 @@
       settingsState.stop();
     };
   });
-
-  function onTabKeydown(event: KeyboardEvent, index: number): void {
-    const nextIndex = settingsTabIndexForKey(event.key, index);
-    if (nextIndex === null) return;
-    event.preventDefault();
-    const nextTab = SETTINGS_TABS[nextIndex];
-    if (!nextTab) return;
-    pendingFocusTab = nextTab.id;
-    ontabchange(nextTab.id);
-  }
 </script>
 
 <svelte:head>
@@ -68,23 +43,13 @@
     <h1>설정</h1>
   </header>
 
-  <div class="tabs" role="tablist" aria-label="설정 섹션" bind:this={tabList}>
-    {#each SETTINGS_TABS as item, index (item.id)}
-      <button
-        type="button"
-        role="tab"
-        id={`settings-tab-${item.id}`}
-        aria-selected={tab === item.id}
-        aria-controls="settings-panel"
-        tabindex={tab === item.id ? 0 : -1}
-        class:active={tab === item.id}
-        onclick={() => ontabchange(item.id)}
-        onkeydown={(event) => onTabKeydown(event, index)}
-      >
-        {item.label}
-      </button>
-    {/each}
-  </div>
+  <Tabs
+    items={tabItems}
+    value={tab}
+    onchange={(id) => ontabchange(id as SettingsTab)}
+    size="sm"
+    ariaLabel="설정 섹션"
+  />
 
   <div id="settings-panel" class="panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`}>
     {#if settingsState.legacyValuesAdjusted && settingsState.row}
@@ -142,40 +107,6 @@
     font-weight: var(--dims-font-weight-bold);
   }
 
-  .tabs {
-    display: flex;
-    gap: var(--dims-space-3);
-    overflow-x: auto;
-    padding: 0;
-    white-space: nowrap;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: thin;
-    border-bottom: 1px solid var(--dims-line);
-  }
-
-  .tabs button {
-    flex: 0 0 auto;
-    min-height: 39px;
-    padding: 0 0 10px;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-md);
-    font-weight: 600;
-  }
-
-  .tabs button:hover {
-    color: var(--dims-ink);
-  }
-
-  .tabs button.active {
-    color: var(--dims-ink);
-    border-bottom-color: var(--dims-ink);
-    font-weight: 700;
-  }
-
   .panel {
     min-width: 0;
   }
@@ -189,34 +120,14 @@
   }
 
   @media (max-width: 767px) {
-    .tabs {
-      gap: var(--dims-space-1);
-    }
-
     .head h1 {
       font-size: var(--dims-text-22);
       line-height: var(--dims-leading-snug);
     }
-
-    .tabs button {
-      min-height: var(--dims-field-h);
-      padding-bottom: var(--dims-space-1);
-      font-size: var(--dims-text-xs);
-    }
-  }
-
-  :global(html[data-device='phone']) .tabs {
-    gap: var(--dims-space-1);
   }
 
   :global(html[data-device='phone']) .head h1 {
     font-size: var(--dims-text-22);
     line-height: var(--dims-leading-snug);
-  }
-
-  :global(html[data-device='phone']) .tabs button {
-    min-height: var(--dims-field-h);
-    padding-bottom: var(--dims-space-1);
-    font-size: var(--dims-text-xs);
   }
 </style>

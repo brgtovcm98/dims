@@ -1,6 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import Icon from '../components/Icon.svelte';
+  import StatusPill from '../components/StatusPill.svelte';
+  import Tabs from '../components/Tabs.svelte';
 
   let {
     mode,
@@ -56,28 +58,19 @@
       <div class="study-head-row">
         <div class="study-title-group">
           <h1 id="study-editor-title">노트 편집</h1>
-          <span class="study-shortcut-chip">단축키 E</span>
+          <StatusPill label="단축키 E" tone="neutral" />
         </div>
-        <div class="study-tabs" role="tablist" aria-label="편집/미리보기 전환">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === 'edit'}
-            class:active={mobileTab === 'edit'}
-            onclick={() => onTabChange('edit')}
-          >
-            편집
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === 'preview'}
-            class:active={mobileTab === 'preview'}
-            onclick={() => onTabChange('preview')}
-          >
-            미리보기
-          </button>
-        </div>
+        <Tabs
+          variant="segmented"
+          class="study-tabs"
+          ariaLabel="편집/미리보기 전환"
+          items={[
+            { id: 'edit', label: '편집' },
+            { id: 'preview', label: '미리보기' }
+          ]}
+          value={mobileTab}
+          onchange={(id) => onTabChange(id as 'edit' | 'preview')}
+        />
         <button
           type="button"
           class="icon-close"
@@ -99,26 +92,17 @@
           {/if}
         </div>
       </div>
-      <div class="panel-tabs" role="tablist" aria-label="편집/미리보기 전환">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileTab === 'edit'}
-          class:active={mobileTab === 'edit'}
-          onclick={() => onTabChange('edit')}
-        >
-          편집
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileTab === 'preview'}
-          class:active={mobileTab === 'preview'}
-          onclick={() => onTabChange('preview')}
-        >
-          미리보기
-        </button>
-      </div>
+      <Tabs
+        variant="segmented"
+        class="panel-tabs"
+        ariaLabel="편집/미리보기 전환"
+        items={[
+          { id: 'edit', label: '편집' },
+          { id: 'preview', label: '미리보기' }
+        ]}
+        value={mobileTab}
+        onchange={(id) => onTabChange(id as 'edit' | 'preview')}
+      />
       <div class="panel-head-actions">
         {#if noteId}
           <a
@@ -181,35 +165,6 @@
 
   .panel-head-row .title-group {
     flex: 0 1 auto;
-  }
-
-  .panel-tabs {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 3px;
-    border-radius: var(--dims-radius);
-    background: var(--dims-soft);
-  }
-
-  .panel-tabs button {
-    min-height: 31px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font: inherit;
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .panel-tabs button.active {
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    box-shadow: var(--dims-shadow-control);
   }
 
   .panel-head-actions {
@@ -437,49 +392,6 @@
     line-height: 1.3;
     font-weight: 700;
     white-space: nowrap;
-  }
-
-  .study-shortcut-chip {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 0 var(--dims-space-1);
-    border-radius: 999px;
-    background: var(--dims-soft);
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .study-tabs {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 3px;
-    border-radius: var(--dims-radius);
-    background: var(--dims-soft);
-    flex: 0 0 auto;
-  }
-
-  .study-tabs button {
-    min-height: 31px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font: inherit;
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .study-tabs button.active {
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    box-shadow: var(--dims-shadow-control);
   }
 
   .editor-header.study.sheet {
