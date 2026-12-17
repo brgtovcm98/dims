@@ -37,6 +37,7 @@
   import BulkActionDialog from './BulkActionDialog.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import NoteDeleteDialog from '../components/NoteDeleteDialog.svelte';
+  import Tabs from '../components/Tabs.svelte';
   import MenuItem from '../components/MenuItem.svelte';
   import MenuPanel from '../components/MenuPanel.svelte';
   import NoteCardList from './NoteCardList.svelte';
@@ -537,25 +538,17 @@
     </div>
   </header>
 
-  <nav class="tabs" aria-label="노트 보기">
-    <button
-      type="button"
-      class:active={filters.tab === 'notes'}
-      aria-pressed={filters.tab === 'notes'}
-      onclick={() => (filters.tab = 'notes')}
-    >
-      전체 노트
-    </button>
-    <button
-      type="button"
-      class:active={filters.tab === 'review'}
-      aria-pressed={filters.tab === 'review'}
-      onclick={() => (filters.tab = 'review')}
-    >
-      AI 검토
-      {#if reviewBadge > 0}<span class="badge">{reviewBadge}</span>{/if}
-    </button>
-  </nav>
+  <Tabs
+    tag="nav"
+    semantics="pressed"
+    ariaLabel="노트 보기"
+    items={[
+      { id: 'notes', label: '전체 노트' },
+      { id: 'review', label: 'AI 검토', count: reviewBadge > 0 ? reviewBadge : null }
+    ]}
+    value={filters.tab}
+    onchange={(id) => (filters.tab = id as NoteFilters['tab'])}
+  />
 
   {#if filters.tab === 'review'}
     <ReviewPanel
@@ -785,41 +778,6 @@
     white-space: nowrap;
   }
 
-  .tabs {
-    display: flex;
-    gap: var(--dims-space-1);
-    border-bottom: 1px solid var(--dims-line);
-  }
-
-  .tabs button {
-    position: relative;
-    min-height: 40px;
-    padding: 0 12px;
-    border: 0;
-    border-bottom: 3px solid transparent;
-    background: none;
-    color: var(--dims-ink-muted);
-    font: inherit;
-    font-size: var(--dims-text-sm);
-    font-weight: 650;
-    cursor: pointer;
-  }
-
-  .tabs button.active {
-    border-bottom-color: var(--dims-ink);
-    color: var(--dims-ink);
-  }
-
-  .badge {
-    margin-left: 6px;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--dims-soft);
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-  }
-
   .body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -919,11 +877,6 @@
       line-height: var(--dims-leading-snug);
     }
 
-    .tabs button {
-      min-height: 36px;
-      padding: 0 var(--dims-space-1);
-    }
-
     .empty .primary {
       margin-top: var(--dims-space-1);
     }
@@ -942,11 +895,6 @@
   :global(html[data-device='phone']) h1 {
     font-size: var(--dims-text-22);
     line-height: var(--dims-leading-snug);
-  }
-
-  :global(html[data-device='phone']) .tabs button {
-    min-height: 36px;
-    padding: 0 var(--dims-space-1);
   }
 
   :global(html[data-device='phone']) .empty .primary {

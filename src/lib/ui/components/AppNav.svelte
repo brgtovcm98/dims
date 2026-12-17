@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import Badge from './Badge.svelte';
   import BrandMark from './BrandMark.svelte';
   import Icon from './Icon.svelte';
   import StatusBar from './StatusBar.svelte';
@@ -91,9 +92,11 @@
         >
           <span class="icon-wrap">
             <Icon name={item.icon} size={20} />
-            {#if item.id === 'notes' && badgeText}<span class="badge" aria-hidden="true">
-                {badgeText}
-              </span>{/if}
+            {#if item.id === 'notes' && badgeText}
+              <span class="badge-wrap" aria-hidden="true">
+                <Badge label={badgeText} tone="active" small round />
+              </span>
+            {/if}
           </span>
           <span>{item.label}</span>
         </a>
@@ -142,9 +145,9 @@
         >
           <Icon name={item.icon} />
           {#if !collapsed}<span class="link-label">{item.label}</span>{/if}
-          {#if item.id === 'notes' && badgeText}<span class="badge" aria-hidden="true">
-              {badgeText}
-            </span>{/if}
+          {#if item.id === 'notes' && badgeText}
+            <Badge label={badgeText} />
+          {/if}
         </a>
       {/each}
     </nav>
@@ -161,8 +164,8 @@
     top: 0;
     height: 100dvh;
     width: var(--dims-sidebar-w);
-    padding: var(--dims-space-2) 12px;
-    border-right: 1px solid var(--dims-border);
+    padding: var(--dims-space-2) 14px;
+    border-right: 1px solid var(--dims-line);
     background: var(--dims-paper);
     display: flex;
     flex-direction: column;
@@ -233,8 +236,8 @@
     border-radius: var(--dims-radius);
     background: var(--dims-ink);
     color: var(--dims-on-primary);
-    font-size: var(--dims-text-sm);
-    font-weight: 650;
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-semibold);
   }
 
   .sidebar.collapsed .cta {
@@ -252,13 +255,14 @@
     display: flex;
     align-items: center;
     gap: var(--dims-space-1);
-    min-height: 40px;
-    padding: 0 10px;
+    min-height: 42px;
+    padding: 0 12px;
     border: 0;
-    border-radius: var(--dims-radius-sm);
+    border-radius: var(--dims-radius);
     background: transparent;
     color: var(--dims-ink-muted);
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-tabs-underline-font-weight);
     text-align: left;
     min-width: 0;
   }
@@ -271,7 +275,7 @@
   .links a.active {
     background: var(--dims-active);
     color: var(--dims-ink);
-    font-weight: 650;
+    font-weight: var(--dims-font-weight-semibold);
   }
 
   .link-label {
@@ -286,33 +290,12 @@
     padding: 0;
   }
 
-  .sidebar.collapsed .links .badge {
-    display: none;
-  }
-
-  .links .badge {
-    margin-left: auto;
-    min-width: auto;
-    height: auto;
-    padding: 0 4px;
-    border-radius: 0;
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    line-height: 1.2;
-    font-weight: 600;
-  }
-
-  .links a.active .badge {
-    color: var(--dims-ink);
-  }
-
   .spacer {
     flex: 1;
   }
 
   .status-block {
-    border-top: 1px solid var(--dims-border);
+    border-top: 1px solid var(--dims-line);
     padding-top: var(--dims-space-1);
   }
 
@@ -328,7 +311,7 @@
     bottom: 0;
     z-index: 40;
     background: var(--dims-paper);
-    border-top: 1px solid var(--dims-border);
+    border-top: 1px solid var(--dims-line);
     padding-bottom: env(safe-area-inset-bottom);
   }
 
@@ -345,13 +328,14 @@
     justify-content: center;
     gap: 2px;
     font-size: 11px;
+    font-weight: var(--dims-tabs-underline-font-weight);
     color: var(--dims-ink-muted);
     min-height: 52px;
   }
 
   .tabs a.active {
     color: var(--dims-ink);
-    font-weight: 650;
+    font-weight: var(--dims-font-weight-semibold);
   }
 
   .icon-wrap {
@@ -359,23 +343,15 @@
     display: inline-flex;
   }
 
-  .badge {
-    min-width: 20px;
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--dims-danger);
-    color: var(--dims-on-danger);
-    font-size: 11px;
-    line-height: 20px;
-    text-align: center;
-  }
-
-  .icon-wrap .badge {
+  .badge-wrap {
     position: absolute;
     top: -6px;
     left: 10px;
-    margin: 0;
+    display: inline-flex;
+  }
+
+  :global(.sidebar.collapsed .links .badge) {
+    display: none;
   }
 
   @media (max-width: 359px) {
