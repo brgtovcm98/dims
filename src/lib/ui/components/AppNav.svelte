@@ -166,7 +166,7 @@
     width: var(--dims-sidebar-w);
     padding: var(--dims-space-2) 14px;
     border-right: 1px solid var(--dims-line);
-    background: var(--dims-paper);
+    background: var(--dims-canvas);
     display: flex;
     flex-direction: column;
     gap: var(--dims-space-1);
@@ -230,6 +230,7 @@
   .cta {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: var(--dims-space-1);
     min-height: var(--dims-button-h);
     padding: 0 12px;
@@ -237,7 +238,7 @@
     background: var(--dims-ink);
     color: var(--dims-on-primary);
     font-size: var(--dims-text-14);
-    font-weight: var(--dims-font-weight-semibold);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   .sidebar.collapsed .cta {
@@ -248,7 +249,7 @@
   .links {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 6px;
   }
 
   .links a {
@@ -260,9 +261,9 @@
     border: 0;
     border-radius: var(--dims-radius);
     background: transparent;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-14);
-    font-weight: var(--dims-tabs-underline-font-weight);
+    color: var(--dims-body);
+    font-size: var(--dims-text-md);
+    font-weight: var(--dims-font-weight-medium);
     text-align: left;
     min-width: 0;
   }
@@ -275,7 +276,7 @@
   .links a.active {
     background: var(--dims-active);
     color: var(--dims-ink);
-    font-weight: var(--dims-font-weight-semibold);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   .link-label {
@@ -295,6 +296,8 @@
   }
 
   .status-block {
+    height: 76px;
+    margin: 0 7px 0 8px;
     border-top: 1px solid var(--dims-line);
     padding-top: var(--dims-space-1);
   }
@@ -302,6 +305,8 @@
   .sidebar.collapsed .status-block {
     display: flex;
     justify-content: center;
+    height: auto;
+    margin: 0;
   }
 
   .bottom {
@@ -348,6 +353,13 @@
     top: -6px;
     left: 10px;
     display: inline-flex;
+  }
+
+  :global(.sidebar .links .badge) {
+    min-width: 24px;
+    height: 22px;
+    border-radius: var(--dims-radius);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   :global(.sidebar.collapsed .links .badge) {

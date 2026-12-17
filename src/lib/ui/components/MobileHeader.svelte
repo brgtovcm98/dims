@@ -23,7 +23,7 @@
     min-height: 56px;
     padding: var(--dims-space-1) var(--dims-space-2);
     padding-top: calc(var(--dims-space-1) + env(safe-area-inset-top));
-    background: var(--dims-canvas);
+    background: var(--dims-paper);
     min-width: 0;
   }
 

@@ -592,7 +592,7 @@ describe('Figma typography scale and input specs (H 2절, J 10절)', () => {
     expect(tokensCss).toContain('--dims-table-cell-pad-x: 12px;');
     expect(tokensCss).toContain('--dims-table-cell-pad-y: 8px;');
     expect(tokensCss).toContain('--dims-table-header-font-size: 13px;');
-    expect(tokensCss).toContain('--dims-table-header-font-weight: 600;');
+    expect(tokensCss).toContain('--dims-table-header-font-weight: 500;');
     expect(tokensCss).toContain('--dims-table-header-line-height: 1.45;');
 
     expect(baseCss).toMatch(
@@ -616,7 +616,9 @@ describe('Figma typography scale and input specs (H 2절, J 10절)', () => {
     expect(homePage).toMatch(
       /\.home-page\s*\{[^}]*max-width:\s*calc\(var\(--dims-page-w\) \+ var\(--dims-page-pad-x\) \* 2\);/s
     );
-    expect(homePage).toMatch(/\.today-card\s*\{[^}]*border-radius:\s*var\(--dims-radius-card\);/s);
+    expect(homePage).toMatch(
+      /\.today-card\s*\{[^}]*border-radius:\s*var\(--dims-radius-summary\);/s
+    );
     expect(noteList).toMatch(
       /\.notes-screen\s*\{[^}]*width:\s*min\(100%,\s*calc\(var\(--dims-page-w\) \+ var\(--dims-page-pad-x\) \* 2\)\);/s
     );
@@ -877,6 +879,132 @@ describe('design final B: detail, import, settings, note types and phone fixes (
     );
     expect(noteEditorHeader).toMatch(
       /\.study-head-cancel\s*\{[^}]*min-width:\s*var\(--dims-field-h\);[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+  });
+});
+
+describe('Figma design final A (H 2절, J 10절)', () => {
+  const appNavSource = appNav;
+  const emptyState = read('components/EmptyState.svelte');
+  const mobileHeader = read('components/MobileHeader.svelte');
+  const loginPage = read('../../routes/login/+page.svelte');
+  const layout = read('../../routes/+layout.svelte');
+  const studyHeader = read('components/StudyHeader.svelte');
+  const studyScreen = read('components/StudyScreen.svelte');
+  const studyCard = read('components/StudyCard.svelte');
+  const studyCompletion = read('components/StudyCompletion.svelte');
+
+  it('defines the summary radius, metric leading and Medium table header tokens', () => {
+    expect(tokensCss).toContain('--dims-radius-summary: 16px;');
+    expect(tokensCss).toContain('--dims-leading-metric: 1.2;');
+    expect(tokensCss).toContain('--dims-table-header-font-weight: 500;');
+    expect(deckTableSource()).toContain('font-weight: var(--dims-table-header-font-weight);');
+  });
+
+  function deckTableSource(): string {
+    return read('components/DeckTable.svelte');
+  }
+
+  it('inverts sidebar/body surfaces and keeps phone header/tab paper', () => {
+    expect(baseCss).toMatch(/body\s*\{[^}]*background:\s*var\(--dims-paper\);/s);
+    expect(layout).toMatch(/\.app\s*\{[^}]*background:\s*var\(--dims-paper\);/s);
+    expect(mobileHeader).toMatch(/\.mobile-header\s*\{[^}]*background:\s*var\(--dims-paper\);/s);
+    expect(appNavSource).toMatch(/\.sidebar\s*\{[^}]*background:\s*var\(--dims-canvas\);/s);
+    expect(appNavSource).toMatch(/\.bottom\s*\{[^}]*background:\s*var\(--dims-paper\);/s);
+    expect(loginPage).toMatch(/\.login-shell\s*\{[^}]*background:\s*var\(--dims-canvas\);/s);
+    expect(studyScreen).toMatch(/\.study-shell\s*\{[^}]*background:\s*var\(--dims-canvas\);/s);
+    expect(studyHeader).toMatch(/\.study-header\s*\{[^}]*background:\s*var\(--dims-paper\);/s);
+  });
+
+  it('aligns sidebar, status block and note badges with Figma', () => {
+    expect(appNavSource).toMatch(
+      /\.sidebar\s*\{[^}]*padding:\s*var\(--dims-space-2\) 14px;[^}]*border-right:\s*1px solid var\(--dims-line\);[^}]*background:\s*var\(--dims-canvas\);/s
+    );
+    expect(appNavSource).toMatch(
+      /\.cta\s*\{[^}]*justify-content:\s*center;[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(appNavSource).toMatch(/\.links\s*\{[^}]*gap:\s*6px;/s);
+    expect(appNavSource).toMatch(
+      /\.links a\s*\{[^}]*min-height:\s*42px;[^}]*border-radius:\s*var\(--dims-radius\);[^}]*color:\s*var\(--dims-body\);[^}]*font-size:\s*var\(--dims-text-md\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
+    );
+    expect(appNavSource).toMatch(
+      /\.links a\.active\s*\{[^}]*background:\s*var\(--dims-active\);[^}]*color:\s*var\(--dims-ink\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(appNavSource).toMatch(
+      /:global\(\.sidebar \.links \.badge\)\s*\{[^}]*min-width:\s*24px;[^}]*height:\s*22px;[^}]*border-radius:\s*var\(--dims-radius\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(appNavSource).toMatch(
+      /\.status-block\s*\{[^}]*height:\s*76px;[^}]*margin:\s*0 7px 0 8px;[^}]*border-top:\s*1px solid var\(--dims-line\);/s
+    );
+    const statusBar = read('components/StatusBar.svelte');
+    expect(statusBar).toMatch(
+      /\.sidebar \.title\s*\{[^}]*font-size:\s*var\(--dims-text-sm\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
+    );
+    expect(statusBar).toMatch(
+      /\.meta\s*\{[^}]*font-size:\s*var\(--dims-text-xs\);[^}]*font-weight:\s*var\(--dims-font-weight-regular\);/s
+    );
+  });
+
+  it('aligns home summary, empty state and login card with Figma', () => {
+    expect(homePage).toMatch(
+      /\.today-card\s*\{[^}]*border-radius:\s*var\(--dims-radius-summary\);/s
+    );
+    expect(homePage).toMatch(
+      /\.today-date\s*\{[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-regular\);/s
+    );
+    expect(homePage).toMatch(
+      /\.metric::before\s*\{[^}]*top:\s*33px;[^}]*width:\s*1px;[^}]*height:\s*62px;[^}]*background:\s*var\(--dims-border-control\);/s
+    );
+    expect(homePage).toMatch(
+      /\.metric-label\s*\{[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
+    );
+    expect(homePage).toMatch(
+      /\.metric-value strong\s*\{[^}]*font-size:\s*var\(--dims-text-28\);[^}]*line-height:\s*var\(--dims-leading-metric\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(homePage).toMatch(
+      /\.unit\s*\{[^}]*font-size:\s*var\(--dims-text-md\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
+    );
+    expect(emptyState).toMatch(/\.empty\s*\{[^}]*padding:\s*64px var\(--dims-space-2\);/s);
+    expect(emptyState).toMatch(
+      /h3\s*\{[^}]*font-size:\s*var\(--dims-text-lg\);[^}]*line-height:\s*var\(--dims-leading-snug\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
+    );
+    expect(emptyState).toMatch(
+      /p\s*\{[^}]*font-size:\s*var\(--dims-text-14\);[^}]*line-height:\s*var\(--dims-leading-normal\);/s
+    );
+    expect(emptyState).toMatch(
+      /\.action\s*\{[^}]*gap:\s*10px;[^}]*margin-top:\s*var\(--dims-space-2\);/s
+    );
+    expect(homePage).toMatch(
+      /:global\(\.empty-card \.action \.btn\)\s*\{[^}]*min-width:\s*102px;/s
+    );
+    expect(homePage).toMatch(/\.empty-card \.secondary-link\s*\{[^}]*min-width:\s*105px;/s);
+    expect(loginPage).toMatch(/\.login-card\s*\{[^}]*padding:\s*40px 36px 36px;/s);
+    expect(loginPage).toMatch(/\.brand-desktop\s*\{[^}]*gap:\s*12px;/s);
+    expect(loginPage).toMatch(/\.brand-sub\s*\{[^}]*font-size:\s*var\(--dims-text-14\);/s);
+  });
+
+  it('aligns study header/area/card and completion title with Figma', () => {
+    expect(studyHeader).toMatch(/\.study-header\s*\{[^}]*background:\s*var\(--dims-paper\);/s);
+    expect(studyScreen).toMatch(/\.study-main\s*\{[^}]*padding:\s*74px 0 2rem;/s);
+    expect(studyCard).toMatch(/\.card-area\s*\{[^}]*min-height:\s*480px;/s);
+    expect(studyCompletion).toMatch(
+      /h1\s*\{[^}]*font-size:\s*var\(--dims-text-26\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
+    );
+  });
+
+  it('uses shared Button/Select filter specs on the note list', () => {
+    expect(noteList).toMatch(/<a class="primary" href=\{resolve\('\/\(local\)\/notes\/new'\)\}>/);
+    expect(noteList).toMatch(/\.head-actions \.primary\s*\{[^}]*min-width:\s*116px;/s);
+    expect(noteList).toMatch(
+      /\.primary\s*\{[^}]*min-height:\s*var\(--dims-button-h\);[^}]*padding:\s*0 var\(--dims-button-pad-x\);[^}]*border-radius:\s*var\(--dims-button-radius\);[^}]*font-size:\s*var\(--dims-button-font-size\);[^}]*font-weight:\s*var\(--dims-button-font-weight\);[^}]*line-height:\s*var\(--dims-button-line-height\);[^}]*letter-spacing:\s*var\(--dims-button-letter-spacing\);/s
+    );
+    expect(noteFilters).toMatch(/class="chip-select"\s*size="filter"/);
+    expect(noteFilters.match(/size="filter"/g)?.length).toBe(3);
+    expect(selectComponent).toMatch(
+      /\.filter select\s*\{[^}]*height:\s*var\(--dims-field-filter-h\);/s
+    );
+    expect(noteFilters).toMatch(
+      /\.filter-button\s*\{[^}]*min-width:\s*127px;[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
     );
   });
 });

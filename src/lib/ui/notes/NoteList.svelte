@@ -763,17 +763,24 @@
     color: var(--dims-ink);
   }
 
+  .head-actions .primary {
+    min-width: 116px;
+  }
+
   .primary {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: 40px;
-    padding: 0 var(--dims-space-2);
-    border-radius: var(--dims-radius);
+    justify-content: center;
+    gap: var(--dims-space-1);
+    min-height: var(--dims-button-h);
+    padding: 0 var(--dims-button-pad-x);
+    border-radius: var(--dims-button-radius);
     background: var(--dims-ink);
     color: var(--dims-on-primary);
-    font-size: var(--dims-text-sm);
-    font-weight: 650;
+    font-size: var(--dims-button-font-size);
+    font-weight: var(--dims-button-font-weight);
+    line-height: var(--dims-button-line-height);
+    letter-spacing: var(--dims-button-letter-spacing);
     text-decoration: none;
     white-space: nowrap;
   }

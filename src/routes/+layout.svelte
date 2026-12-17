@@ -184,7 +184,7 @@
   .app {
     display: flex;
     min-height: 100dvh;
-    background: var(--dims-canvas);
+    background: var(--dims-paper);
   }
 
   .app.phone {
