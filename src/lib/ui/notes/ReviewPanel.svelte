@@ -20,6 +20,7 @@
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
   import CardView from '../components/CardView.svelte';
+  import Checkbox from '../components/Checkbox.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import StatusPill from '../components/StatusPill.svelte';
   import { createHttpReviewApi } from './review-api.js';
@@ -218,8 +219,8 @@
   <li class="review-row" class:selected={selected.has(item.id)}>
     <div class="row-main">
       <label class="check">
-        <input
-          type="checkbox"
+        <Checkbox
+          size={16}
           aria-label={`${item.sortText || '(빈 노트)'} 선택`}
           checked={selected.has(item.id)}
           onchange={() => toggle(item.id)}
@@ -344,8 +345,8 @@
           <h3>추가 제안 <span class="count">{groups.drafts.length}</span></h3>
           {#if groups.drafts.length > 0}
             <label class="select-all">
-              <input
-                type="checkbox"
+              <Checkbox
+                size={16}
                 aria-label="추가 제안 전체 선택"
                 checked={groups.drafts.length > 0 &&
                   groups.drafts.every((item) => selected.has(item.id))}
@@ -374,8 +375,8 @@
           </h3>
           {#if groups.pendingDeletes.length > 0}
             <label class="select-all">
-              <input
-                type="checkbox"
+              <Checkbox
+                size={16}
                 aria-label="삭제 제안 전체 선택"
                 checked={groups.pendingDeletes.length > 0 &&
                   groups.pendingDeletes.every((item) => selected.has(item.id))}
@@ -666,11 +667,6 @@
     align-items: center;
     padding-top: 2px;
     cursor: pointer;
-  }
-
-  .check input {
-    width: 18px;
-    height: 18px;
   }
 
   .row-text {

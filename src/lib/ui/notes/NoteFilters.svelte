@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Checkbox from '../components/Checkbox.svelte';
   import Icon from '../components/Icon.svelte';
   import Select from '../components/Select.svelte';
   import { countAdvancedFilters, type DeckFilterOption, type NoteFilters } from './model.js';
@@ -193,8 +194,8 @@
       </label>
 
       <label class="check">
-        <input
-          type="checkbox"
+        <Checkbox
+          size={16}
           checked={filters.leech}
           onchange={(event) => update('leech', event.currentTarget.checked)}
         />
@@ -392,13 +393,6 @@
     min-height: 36px;
     color: var(--dims-body);
     font-size: var(--dims-text-sm);
-  }
-
-  .check input {
-    width: 20px;
-    height: 20px;
-    min-height: 20px;
-    padding: 0;
   }
 
   .sr-only {

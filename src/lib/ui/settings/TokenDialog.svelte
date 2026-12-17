@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
+  import Checkbox from '../components/Checkbox.svelte';
   import {
     formatTokenScopeSummary,
     tokenScopeLabel,
@@ -163,19 +164,11 @@
         <fieldset class="scopes">
           <legend>권한 범위</legend>
           <label class="check">
-            <input
-              type="checkbox"
-              checked={scopes.includes('read')}
-              onchange={() => toggleScope('read')}
-            />
+            <Checkbox checked={scopes.includes('read')} onchange={() => toggleScope('read')} />
             <span>read <span class="muted">— 노트·덱·통계 읽기</span></span>
           </label>
           <label class="check">
-            <input
-              type="checkbox"
-              checked={scopes.includes('write')}
-              onchange={() => toggleScope('write')}
-            />
+            <Checkbox checked={scopes.includes('write')} onchange={() => toggleScope('write')} />
             <span>write <span class="muted">— 쓰기·삭제 제안 (읽기 포함)</span></span>
           </label>
           {#if errors.scopes}<span class="field-error" role="alert">{errors.scopes}</span>{/if}
@@ -315,11 +308,6 @@
     gap: var(--dims-space-1);
     font-size: var(--dims-text-sm);
     cursor: pointer;
-  }
-
-  .check input {
-    width: 18px;
-    height: 18px;
   }
 
   .muted {

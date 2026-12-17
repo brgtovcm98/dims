@@ -12,6 +12,7 @@
     pageSizeForViewport,
     scrollTopForRow
   } from './virtual.js';
+  import Checkbox from '../components/Checkbox.svelte';
   import Icon from '../components/Icon.svelte';
   import MenuItem from '../components/MenuItem.svelte';
   import MenuPanel from '../components/MenuPanel.svelte';
@@ -47,7 +48,6 @@
   const FALLBACK_VIEWPORT_ROWS = 7;
 
   let scrollerEl = $state<HTMLDivElement>();
-  let selectAllEl = $state<HTMLInputElement>();
   let scrollTop = $state(0);
   let viewportHeight = $state(NOTE_TABLE_ROW_HEIGHT * FALLBACK_VIEWPORT_ROWS);
   let focusedIndex = $state<number | null>(null);
@@ -92,10 +92,6 @@
     focusedIndex = null;
     scrollTop = 0;
     if (scrollerEl) scrollerEl.scrollTop = 0;
-  });
-
-  $effect(() => {
-    if (selectAllEl) selectAllEl.indeterminate = !allSelected && someSelected;
   });
 
   function handleScroll(): void {
@@ -186,11 +182,11 @@
     <thead>
       <tr aria-rowindex="1">
         <th class="select" scope="col">
-          <input
-            bind:this={selectAllEl}
-            type="checkbox"
+          <Checkbox
+            size={16}
             aria-label="전체 선택"
             checked={allSelected}
+            indeterminate={!allSelected && someSelected}
             onchange={() => onToggleAll?.()}
           />
         </th>
@@ -229,8 +225,8 @@
               onkeydown={(event) => handleRowKeydown(event, rowIndex)}
             >
               <td class="select">
-                <input
-                  type="checkbox"
+                <Checkbox
+                  size={16}
                   aria-label={`${row.sortText} 선택`}
                   checked={selected.has(row.id)}
                   onchange={() => onToggle?.(row.id)}
@@ -424,13 +420,6 @@
   .select {
     padding-right: 4px;
     text-align: center;
-  }
-
-  .select input {
-    width: 18px;
-    height: 18px;
-    margin: 0;
-    accent-color: var(--dims-ink);
   }
 
   .note a {

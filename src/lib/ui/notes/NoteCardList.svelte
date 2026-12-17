@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import Checkbox from '../components/Checkbox.svelte';
   import { formatDue, statusLabel, type NoteListItem } from './model.js';
   import {
     buildVirtualPlan,
@@ -35,7 +36,6 @@
   } = $props();
 
   let scrollerEl = $state<HTMLDivElement>();
-  let selectAllEl = $state<HTMLInputElement>();
   let scrollTop = $state(0);
   let viewportHeight = $state(NOTE_CARD_ROW_HEIGHT * 4);
 
@@ -73,10 +73,6 @@
     if (scrollerEl) scrollerEl.scrollTop = 0;
   });
 
-  $effect(() => {
-    if (selectAllEl) selectAllEl.indeterminate = !allSelected && someSelected;
-  });
-
   function handleScroll(): void {
     if (scrollerEl) scrollTop = scrollerEl.scrollTop;
   }
@@ -84,11 +80,11 @@
 
 <div class="card-toolbar">
   <label class="select-all">
-    <input
-      bind:this={selectAllEl}
-      type="checkbox"
+    <Checkbox
+      size={16}
       aria-label="전체 선택"
       checked={allSelected}
+      indeterminate={!allSelected && someSelected}
       onchange={() => onToggleAll?.()}
     />
     <span>전체 선택</span>
@@ -117,8 +113,8 @@
             data-row-index={slice.start + offset}
           >
             <div class="card-top">
-              <input
-                type="checkbox"
+              <Checkbox
+                size={16}
                 aria-label={`${row.sortText} 선택`}
                 checked={selected.has(row.id)}
                 onchange={() => onToggle?.(row.id)}
@@ -170,13 +166,6 @@
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
     cursor: pointer;
-  }
-
-  .select-all input {
-    width: 18px;
-    height: 18px;
-    margin: 0;
-    accent-color: var(--dims-ink);
   }
 
   .card-scroller {
@@ -243,14 +232,6 @@
     gap: var(--dims-space-1);
     min-width: 0;
     height: 24px;
-  }
-
-  .card-top input {
-    width: 18px;
-    height: 18px;
-    margin: 0;
-    flex: 0 0 auto;
-    accent-color: var(--dims-ink);
   }
 
   .card-title {

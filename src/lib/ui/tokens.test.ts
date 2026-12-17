@@ -74,6 +74,11 @@ describe('design tokens', () => {
     expect(css).toContain('--dims-button-h: 40px');
     expect(css).toContain('--dims-rating-w: 116px');
     expect(css).toContain('--dims-rating-h: 56px');
+    expect(css).toContain('--dims-check-size-sm: 16px');
+    expect(css).toContain('--dims-check-size-md: 18px');
+    expect(css).toContain('--dims-check-radius: 4px');
+    expect(css).toContain('--dims-switch-w: 40px');
+    expect(css).toContain('--dims-switch-h: 22px');
   });
 
   it('defines every --dims-* variable used by src (tests excluded)', () => {
@@ -135,7 +140,8 @@ describe('design token contrast', () => {
       ['--dims-danger', '--dims-on-danger'],
       ['--dims-learning', '--dims-surface-warning'],
       ['--dims-review', '--dims-surface-success'],
-      ['--dims-danger', '--dims-surface-alert']
+      ['--dims-danger', '--dims-surface-alert'],
+      ['--dims-check-mark', '--dims-check-checked-bg']
     ] as const;
 
     for (const theme of ['light', 'dark'] as const) {
