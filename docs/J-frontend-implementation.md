@@ -234,6 +234,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 - 가로 모바일(`max-height: 500px and orientation: landscape`)은 카드를 행 배치로 유지하되 새 카드 모양·토글을 그대로 쓴다.
 
 ### 학습 (P03) — `StudySession`
+- 화면은 `StudyScreen`이 상태·단축키·완료 타이머·편집/도움말 대화상자와 단계 전환을 소유하고, 상단 바는 `StudyHeader`, 남은 카드 줄과 카드 영역은 `StudyCard`, 정답 보기·평가 조작은 `StudyControls` 컴포넌트로 나눈다. 완료 문구·빈칸 표시·입력형 정답 판정·간격 라벨 같은 순수 계산은 `study-view.ts`에 둔다.
 - 진입 시 `requestSync('study')`를 기다리지 않고 로컬 큐로 시작한다.
 - 큐 계산: 대상 덱(또는 그룹의 덱 목록)의 카드를 `[deck_id+suspended+state+due_at]` 인덱스로 거른 뒤 `core/queue.build`에 넣는다. 홈처럼 여러 덱·그룹을 한 번에 계산해도 대상 덱마다 같은 인덱스 범위로 후보 카드와 활성 노트 ID 집합만 읽고 표 전체 스캔은 하지 않는다(I 3절, J 3절). 입력은 카드 ID 오름차순으로 고정한다. 오늘 로그 요약은 `review_log`의 `review_time ≥ dayStart`로 센다.
 - 상태: `current`, `revealed`, `typedAnswer`, `undoStack`(최대 10, 같은 세션), `remaining`. 회전이나 화면 크기 변경에도 이 객체를 그대로 두므로 카드·공개 여부·입력값이 유지된다(H P03).
