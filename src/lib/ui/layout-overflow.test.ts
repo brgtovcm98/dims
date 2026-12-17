@@ -20,6 +20,11 @@ const settings = read('settings/SettingsScreen.svelte');
 const selectComponent = read('components/Select.svelte');
 const noteTypeEditor = read('notetypes/NoteTypeEditor.svelte');
 const noteTypeFieldTable = read('notetypes/NoteTypeFieldTable.svelte');
+const noteTypeList = read('notetypes/NoteTypeList.svelte');
+const blockTemplateEditor = read('notetypes/BlockTemplateEditor.svelte');
+const homePage = read('../../routes/(local)/+page.svelte');
+const menuItem = read('components/MenuItem.svelte');
+const button = read('components/Button.svelte');
 const importScreen = read('import/ImportScreen.svelte');
 const importSources = [
   importScreen,
@@ -158,6 +163,46 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(onlineRequired).toContain('인터넷에 연결되면 사용할 수 있습니다');
     expect(onlineRequired).toContain("href={resolve('/(local)')}>홈으로</a>");
     expect(onlineRequired).toContain('연결 다시 확인');
+  });
+
+  it('guards the 768~1023px tablet intermediate layout without changing desktop or phone', () => {
+    expect(homePage).toMatch(
+      /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.home-page\s*\{[^}]*padding:\s*var\(--dims-space-4\) var\(--dims-space-3\)/s
+    );
+    expect(homePage).toMatch(
+      /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.today-card\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/s
+    );
+    expect(noteTypeList).toMatch(
+      /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.types-page\s*\{[^}]*padding:\s*32px var\(--dims-space-3\)/s
+    );
+    expect(noteTypeList).toMatch(
+      /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.builtin-row\s*\{[^}]*grid-template-areas:/s
+    );
+    expect(noteTypeEditor).toMatch(
+      /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.editor-page\s*\{[^}]*padding:\s*32px var\(--dims-space-3\)/s
+    );
+    expect(blockTemplateEditor).toMatch(
+      /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.blocks-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s
+    );
+  });
+
+  it('applies phone body rules by device kind (html[data-device=phone]) as well as width', () => {
+    expect(baseCss).toMatch(/html\[data-device='phone'\]\s*\{[^}]*scroll-padding-bottom:/s);
+    expect(menuItem).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.menu-item\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+    expect(button).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.btn\s*\{[^}]*min-height:\s*44px;/s
+    );
+    expect(confirmDialog).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.overlay\s*\{[^}]*place-items:\s*end center;/s
+    );
+    expect(settings).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.tabs button\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+    expect(homePage).toMatch(
+      /@media \(orientation: landscape\) and \(max-height: 500px\)[\s\S]*:global\(html\[data-device='phone'\]\) \.home-page\s*\{[^}]*grid-template-columns:\s*240px minmax\(0,\s*1fr\);/s
+    );
   });
 
   it('keeps phone touch targets at 44px with hit-area expansion', () => {

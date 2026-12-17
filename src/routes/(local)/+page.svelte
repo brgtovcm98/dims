@@ -369,6 +369,33 @@
     height: 240px;
   }
 
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .home-page {
+      padding: var(--dims-space-4) var(--dims-space-3) var(--dims-space-4);
+    }
+
+    .today-card {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .today-head {
+      padding: var(--dims-space-3) var(--dims-space-4);
+    }
+
+    .metric {
+      padding: var(--dims-space-3) var(--dims-space-4);
+    }
+
+    .today-head + .metric + .metric {
+      border-left: 0;
+      border-top: 1px solid var(--dims-line);
+    }
+
+    .metric:last-child {
+      border-top: 1px solid var(--dims-line);
+    }
+  }
+
   @media (max-width: 767px) {
     .home-page {
       padding: var(--dims-space-2);
@@ -462,9 +489,162 @@
     }
   }
 
+  :global(html[data-device='phone']) .home-page {
+    padding: var(--dims-space-2);
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+
+  :global(html[data-device='phone']) .today-card {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-height: 134px;
+    margin-bottom: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .today-head {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+    padding: 15px 18px 10px;
+  }
+
+  :global(html[data-device='phone']) .today-head h1 {
+    font-size: var(--dims-text-lg);
+    line-height: 1.35;
+  }
+
+  :global(html[data-device='phone']) .today-date {
+    font-size: var(--dims-text-xs);
+    white-space: nowrap;
+  }
+
+  :global(html[data-device='phone']) .date-full {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .date-compact {
+    display: inline;
+  }
+
+  :global(html[data-device='phone']) .metric {
+    gap: 6px;
+    padding: 10px 10px var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .today-head + .metric {
+    border-left: 0;
+  }
+
+  :global(html[data-device='phone']) .metric + .metric {
+    border-left: 1px solid var(--dims-line);
+  }
+
+  :global(html[data-device='phone']) .metric-label {
+    gap: 5px;
+    font-size: var(--dims-text-xs);
+    white-space: nowrap;
+  }
+
+  :global(html[data-device='phone']) .metric-label :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+
+  :global(html[data-device='phone']) .metric-value strong {
+    font-size: var(--dims-text-xl);
+  }
+
+  :global(html[data-device='phone']) .metric-value.time strong {
+    font-size: var(--dims-text-lg);
+  }
+
+  :global(html[data-device='phone']) .unit {
+    font-size: var(--dims-text-sm);
+  }
+
+  :global(html[data-device='phone']) .section-head {
+    min-height: 40px;
+    margin-bottom: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .section-head h2 {
+    font-size: var(--dims-text-lg);
+  }
+
+  :global(html[data-device='phone']) .section-head :global(.btn) {
+    min-height: var(--dims-button-h);
+  }
+
+  :global(html[data-device='phone']) .secondary-link {
+    min-height: var(--dims-button-h);
+  }
+
   @media (max-width: 359px) {
     .metric-label {
       white-space: normal;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) {
+    :global(html[data-device='phone']) .home-page {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      align-items: start;
+      gap: var(--dims-space-3);
+      padding: var(--dims-space-2);
+      padding-bottom: calc(68px + env(safe-area-inset-bottom));
+    }
+
+    :global(html[data-device='phone']) .today-card {
+      display: flex;
+      flex-direction: column;
+      grid-template-columns: none;
+      min-height: 0;
+      margin-bottom: 0;
+    }
+
+    :global(html[data-device='phone']) .today-head {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 2px;
+      padding: var(--dims-space-2) 12px;
+    }
+
+    :global(html[data-device='phone']) .metric {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--dims-space-1);
+      padding: 8px 12px;
+      border-left: 0;
+      border-top: 1px solid var(--dims-line);
+    }
+
+    :global(html[data-device='phone']) .metric + .metric {
+      border-left: 0;
+    }
+
+    :global(html[data-device='phone']) .metric-label {
+      font-size: var(--dims-text-xs);
+      white-space: nowrap;
+    }
+
+    :global(html[data-device='phone']) .metric-value strong {
+      font-size: var(--dims-text-lg);
+    }
+
+    :global(html[data-device='phone']) .metric-value.time strong {
+      font-size: var(--dims-text-md);
+    }
+
+    :global(html[data-device='phone']) .deck-section {
+      min-width: 0;
+    }
+
+    :global(html[data-device='phone']) .section-head {
+      margin-bottom: var(--dims-space-1);
     }
   }
 </style>

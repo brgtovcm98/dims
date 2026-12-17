@@ -708,4 +708,12 @@
       grid-template-columns: 1fr;
     }
   }
+
+  :global(html[data-device='phone']) .settings-card {
+    padding: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .grid-2 {
+    grid-template-columns: 1fr;
+  }
 </style>

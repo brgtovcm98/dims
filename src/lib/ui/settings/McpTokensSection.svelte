@@ -702,4 +702,17 @@
       min-width: 0;
     }
   }
+
+  :global(html[data-device='phone']) .copy-row {
+    flex-direction: column;
+  }
+
+  :global(html[data-device='phone']) .audit-filters {
+    width: 100%;
+  }
+
+  :global(html[data-device='phone']) .audit-filters label {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
 </style>

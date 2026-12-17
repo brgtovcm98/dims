@@ -193,4 +193,14 @@
       font-size: var(--dims-text-xs);
     }
   }
+
+  :global(html[data-device='phone']) .tabs {
+    gap: var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .tabs button {
+    min-height: var(--dims-field-h);
+    padding-bottom: var(--dims-space-1);
+    font-size: var(--dims-text-xs);
+  }
 </style>

@@ -993,4 +993,38 @@
       width: 100%;
     }
   }
+
+  :global(html[data-device='phone']) .view-toggle {
+    display: flex;
+  }
+
+  :global(html[data-device='phone']) .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :global(html[data-device='phone']) .palette-pane {
+    order: 2;
+  }
+
+  :global(html[data-device='phone']) .editor-pane {
+    order: 1;
+  }
+
+  :global(html[data-device='phone']) .preview-pane {
+    order: 1;
+    grid-column: auto;
+  }
+
+  :global(html[data-device='phone']) .mobile-hidden {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  :global(html[data-device='phone']) .toolbar :global(.btn) {
+    width: 100%;
+  }
 </style>

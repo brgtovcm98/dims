@@ -287,4 +287,60 @@
       text-overflow: ellipsis;
     }
   }
+
+  :global(html[data-device='phone']) .import-screen {
+    padding: var(--dims-space-2);
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    gap: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .online-chip {
+    display: inline-flex;
+  }
+
+  :global(html[data-device='phone']) .head {
+    align-items: center;
+  }
+
+  :global(html[data-device='phone']) .head-file {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  :global(html[data-device='phone']) .steps {
+    padding: 5px;
+    gap: 2px;
+    border: 1px solid var(--dims-line);
+    background: var(--dims-paper);
+  }
+
+  :global(html[data-device='phone']) .steps li,
+  :global(html[data-device='phone']) .steps li:not(:last-child) {
+    flex: 1 1 0;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px 2px;
+    border-radius: 999px;
+    font-size: var(--dims-text-xs);
+    white-space: nowrap;
+  }
+
+  :global(html[data-device='phone']) .steps li.active {
+    background: var(--dims-soft);
+  }
+
+  :global(html[data-device='phone']) .steps li:not(:last-child)::after {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .step-marker {
+    width: 18px;
+    height: 18px;
+    font-size: 10px;
+  }
+
+  :global(html[data-device='phone']) .step-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 </style>

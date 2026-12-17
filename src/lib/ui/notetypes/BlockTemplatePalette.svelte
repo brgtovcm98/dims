@@ -188,4 +188,35 @@
       font-size: 10px;
     }
   }
+
+  :global(html[data-device='phone']) .mobile-hidden {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .palette-pane {
+    padding: var(--dims-space-1) 0;
+  }
+
+  :global(html[data-device='phone']) .field-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 5px var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .field-main {
+    flex: 1;
+  }
+
+  :global(html[data-device='phone']) .field-add-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+  }
+
+  :global(html[data-device='phone']) .field-add-actions button {
+    min-height: 30px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
 </style>

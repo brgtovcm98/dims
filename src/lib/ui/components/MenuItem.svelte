@@ -119,4 +119,8 @@
       min-height: var(--dims-field-h);
     }
   }
+
+  :global(html[data-device='phone']) .menu-item {
+    min-height: var(--dims-field-h);
+  }
 </style>

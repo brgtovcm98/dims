@@ -117,4 +117,8 @@
       font-size: var(--dims-text-xs);
     }
   }
+
+  :global(html[data-device='phone']) .warning {
+    font-size: var(--dims-text-xs);
+  }
 </style>

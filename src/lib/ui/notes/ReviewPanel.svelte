@@ -854,4 +854,8 @@
       order: -1;
     }
   }
+
+  :global(html[data-device='phone']) .review-layout.has-detail .detail {
+    order: -1;
+  }
 </style>

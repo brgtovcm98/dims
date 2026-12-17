@@ -45,6 +45,7 @@
   import Icon from '../components/Icon.svelte';
   import { getRuntime } from '../runtime.js';
   import { app } from '../state/app.svelte.js';
+  import { detectDevice } from '../device.js';
 
   const store = getNoteScreenStore();
   const deleteReady = noteDeleteAvailable();
@@ -126,13 +127,16 @@
     const skeletonTimer = window.setTimeout(() => (showSkeleton = true), 300);
     void load();
     const media = window.matchMedia(NOTE_LIST_PHONE_QUERY);
-    const updateDevice = () => (isPhone = media.matches);
+    const panelMedia = window.matchMedia(NOTE_LIST_PANEL_QUERY);
+    const updateDevice = () => {
+      const phoneDevice = detectDevice() === 'phone' || media.matches;
+      isPhone = phoneDevice;
+      panelLayout = !phoneDevice && panelMedia.matches;
+    };
     updateDevice();
     media.addEventListener('change', updateDevice);
-    const panelMedia = window.matchMedia(NOTE_LIST_PANEL_QUERY);
-    const updatePanelLayout = () => (panelLayout = panelMedia.matches);
-    updatePanelLayout();
-    panelMedia.addEventListener('change', updatePanelLayout);
+    panelMedia.addEventListener('change', updateDevice);
+    window.addEventListener('resize', updateDevice);
     const onPageHide = () => cancelActivePhase2();
     window.addEventListener('pagehide', onPageHide);
     const unsubscribe = getRuntime().bus.subscribe((message) => {
@@ -151,7 +155,8 @@
       cancelActivePhase2();
       unsubscribe();
       media.removeEventListener('change', updateDevice);
-      panelMedia.removeEventListener('change', updatePanelLayout);
+      panelMedia.removeEventListener('change', updateDevice);
+      window.removeEventListener('resize', updateDevice);
     };
   });
 
@@ -878,5 +883,28 @@
     .empty .primary {
       margin-top: var(--dims-space-1);
     }
+  }
+
+  :global(html[data-device='phone']) .notes-screen {
+    padding: var(--dims-space-2);
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    gap: 12px;
+  }
+
+  :global(html[data-device='phone']) .notes-screen.with-bulk {
+    padding-bottom: calc(184px + env(safe-area-inset-bottom));
+  }
+
+  :global(html[data-device='phone']) h1 {
+    font-size: var(--dims-text-xl);
+  }
+
+  :global(html[data-device='phone']) .tabs button {
+    min-height: 36px;
+    padding: 0 var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .empty .primary {
+    margin-top: var(--dims-space-1);
   }
 </style>

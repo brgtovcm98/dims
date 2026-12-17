@@ -12,6 +12,7 @@
   import StudyControls from './StudyControls.svelte';
   import StudyHeader from './StudyHeader.svelte';
   import { studyState, type StudyTarget } from '../state/study.svelte.js';
+  import { detectDevice } from '../device.js';
   import { resolveStudyKey } from '../shortcuts.js';
   import { isBuiltinNoteTypeId } from '#lib/core/notetype/index.js';
   import { typedDiffRuns, type TypeDiffRun } from '#lib/core/render/typediff.js';
@@ -61,12 +62,10 @@
   });
 
   onMount(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const media = window.matchMedia('(max-width: 767px)');
-    const update = () => (sheet = media.matches);
+    const update = () => (sheet = detectDevice() === 'phone');
     update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
   });
 
   // Completion waiting text is recalculated when the earliest learning card

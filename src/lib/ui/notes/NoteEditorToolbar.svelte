@@ -166,4 +166,8 @@
       display: none;
     }
   }
+
+  :global(html[data-device='phone']) .format-toolbar {
+    display: none;
+  }
 </style>

@@ -677,6 +677,12 @@
     background: var(--dims-paper);
   }
 
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .blocks-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   @media (max-width: 767px) {
     .mobile-toggle {
       display: flex;
@@ -698,5 +704,26 @@
     .block-main {
       font-size: var(--dims-text-xs);
     }
+  }
+
+  :global(html[data-device='phone']) .mobile-toggle {
+    display: flex;
+  }
+
+  :global(html[data-device='phone']) .blocks-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :global(html[data-device='phone']) .mobile-hidden {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .block-row {
+    min-height: 34px;
+    padding: 2px 2px 2px var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .block-main {
+    font-size: var(--dims-text-xs);
   }
 </style>

@@ -114,4 +114,17 @@
       border-top: 1px solid var(--dims-line);
     }
   }
+
+  :global(html[data-device='phone']) .first-template-card {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--dims-space-2);
+    gap: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .back-face {
+    padding-left: 0;
+    padding-top: var(--dims-space-2);
+    border-left: 0;
+    border-top: 1px solid var(--dims-line);
+  }
 </style>

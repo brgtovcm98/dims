@@ -1508,6 +1508,82 @@
     }
   }
 
+  :global(html[data-device='phone']) .editor:not(.panel) {
+    padding: var(--dims-space-2);
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    gap: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .mobile-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
+  }
+
+  :global(html[data-device='phone']) .mobile-tabs button {
+    min-height: 26px;
+    border: 0;
+    border-radius: var(--dims-radius-sm);
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font: inherit;
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  :global(html[data-device='phone']) .mobile-tabs button.active {
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    box-shadow: var(--dims-shadow-control);
+  }
+
+  :global(html[data-device='phone']) .editor.mobile-preview .editor-pane {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .editor:not(.mobile-preview) .preview-pane {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .editor-body {
+    gap: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) input {
+    min-height: var(--dims-field-compact-h);
+    padding: 0 var(--dims-space-1);
+    font-size: var(--dims-text-sm);
+  }
+
+  :global(html[data-device='phone']) .field {
+    padding: 12px 14px;
+  }
+
+  :global(html[data-device='phone']) .field.compact {
+    grid-template-columns: 84px minmax(0, 1fr);
+    min-height: 44px;
+    padding: 0 14px;
+  }
+
+  :global(html[data-device='phone']) .field-label {
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .field.block textarea {
+    min-height: 64px;
+    font-size: var(--dims-text-sm);
+  }
+
+  :global(html[data-device='phone']) .field.compact textarea {
+    min-height: 48px;
+    padding: 10px 0;
+    font-size: var(--dims-text-sm);
+  }
+
   .study-backdrop {
     position: fixed;
     inset: 0;

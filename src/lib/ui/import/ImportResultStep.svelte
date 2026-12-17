@@ -307,4 +307,26 @@
       align-items: flex-start;
     }
   }
+
+  :global(html[data-device='phone']) .totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .total:nth-child(odd) {
+    border-left: 0;
+  }
+
+  :global(html[data-device='phone']) .result-actions :global(.btn) {
+    flex: 1 1 0;
+  }
+
+  :global(html[data-device='phone']) .result-error-list li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  :global(html[data-device='phone']) .section-head {
+    align-items: flex-start;
+  }
 </style>

@@ -347,4 +347,30 @@
       display: none;
     }
   }
+
+  :global(html[data-device='phone']) .template-toolbar {
+    gap: 6px;
+  }
+
+  :global(html[data-device='phone']) .template-select {
+    flex: 1 1 100%;
+  }
+
+  :global(html[data-device='phone']) .template-toolbar :global(.btn) {
+    flex: 1 1 auto;
+  }
+
+  :global(html[data-device='phone']) .mode-switch {
+    flex: 1 1 100%;
+  }
+
+  :global(html[data-device='phone']) .mode-switch button {
+    flex: 1;
+    justify-content: center;
+    min-height: 34px;
+  }
+
+  :global(html[data-device='phone']) .toolbar-hint {
+    display: none;
+  }
 </style>

@@ -798,4 +798,64 @@
       flex: 1;
     }
   }
+
+  :global(html[data-device='phone']) .settings-card {
+    padding: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .device-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :global(html[data-device='phone']) .device-table-head {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .device-list {
+    border: 0;
+    border-top: 1px solid var(--dims-line);
+    border-radius: 0;
+  }
+
+  :global(html[data-device='phone']) .device-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title action'
+      'sync action';
+    row-gap: 2px;
+    padding: 10px 0;
+  }
+
+  :global(html[data-device='phone']) .device-title {
+    grid-area: title;
+  }
+
+  :global(html[data-device='phone']) .device-sync {
+    grid-area: sync;
+  }
+
+  :global(html[data-device='phone']) .device-action {
+    grid-area: action;
+  }
+
+  :global(html[data-device='phone']) .reset-dialog {
+    padding: var(--dims-space-3);
+  }
+
+  :global(html[data-device='phone']) .reset-footer {
+    align-items: stretch;
+  }
+
+  :global(html[data-device='phone']) .reset-footer > :global(.btn) {
+    width: 100%;
+  }
+
+  :global(html[data-device='phone']) .reset-footer-right {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  :global(html[data-device='phone']) .reset-footer-right :global(.btn) {
+    flex: 1;
+  }
 </style>

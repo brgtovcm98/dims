@@ -261,4 +261,12 @@
       font-size: var(--dims-text-md);
     }
   }
+
+  :global(html[data-device='phone']) .apply-summary {
+    padding: 12px 14px;
+  }
+
+  :global(html[data-device='phone']) .apply-stat-value {
+    font-size: var(--dims-text-md);
+  }
 </style>
