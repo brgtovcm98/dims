@@ -1,13 +1,14 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
-  import Button from '../components/Button.svelte';
-  import CardView from '../components/CardView.svelte';
   import Icon from '../components/Icon.svelte';
   import MenuItem from '../components/MenuItem.svelte';
   import MenuPanel from '../components/MenuPanel.svelte';
-  import Select from '../components/Select.svelte';
   import { app } from '../state/app.svelte.js';
   import type { BlockStyle, NoteTypeDefinition, NoteTypeTemplateHtml } from '#lib/shared/types.js';
+  import BlockTemplateToolbar from './BlockTemplateToolbar.svelte';
+  import BlockTemplatePalette from './BlockTemplatePalette.svelte';
+  import BlockTemplatePreview from './BlockTemplatePreview.svelte';
+  import { blockAvailabilityMessage, blockMenuKey, blockStyleLabel } from './block-editor.js';
   import {
     BLOCK_STYLES,
     addBlock,
@@ -56,7 +57,6 @@
   } = $props();
 
   const FACES: readonly TemplateFace[] = ['front', 'back'];
-  const KIND_LABELS = { markdown: '텍스트', image: '이미지', audio: '오디오' } as const;
 
   let internalSelection = $state<string | null>(null);
   let mobileView = $state<'edit' | 'preview'>('edit');
@@ -93,17 +93,7 @@
   );
   const activeHtmlTemplate = $derived(activeTemplate?.mode === 'html' ? activeTemplate : null);
   const modeChangeAvailable = $derived(!readonly && Boolean(onModeChange));
-  const availabilityMessage = $derived.by(() => {
-    if (!availability) return '';
-    if (availability.requiredMissing.length > 0) {
-      const names = availability.requiredMissing.map((id) => fieldName(definition, id));
-      return `필수 필드가 비어 있습니다: ${names.join(', ')}. 카드가 생성되지 않습니다.`;
-    }
-    const emptyFaces: string[] = [];
-    if (!availability.frontFilled) emptyFaces.push('앞면');
-    if (!availability.backFilled) emptyFaces.push('뒷면');
-    return `${emptyFaces.join('·')}에 값이 있는 블록이 없어 이 방향의 카드는 생성되지 않습니다.`;
-  });
+  const availabilityMessage = $derived(blockAvailabilityMessage(availability, definition));
 
   function emit(next: NoteTypeDefinition): void {
     if (readonly) return;
@@ -122,10 +112,6 @@
     const id = (event.currentTarget as HTMLSelectElement).value;
     if (!id) return;
     selectTemplate(id);
-  }
-
-  function styleLabel(style: BlockStyle): string {
-    return BLOCK_STYLES.find((option) => option.id === style)?.label ?? style;
   }
 
   function placedOn(face: TemplateFace, fieldId: string): boolean {
@@ -243,10 +229,6 @@
     event.stopPropagation();
     openStyleKey = key;
   }
-
-  function blockMenuKey(face: TemplateFace, fieldId: string): string {
-    return `${face}:${fieldId}`;
-  }
 </script>
 
 <section class="block-template-editor" aria-label="블록 템플릿 편집" bind:this={rootElement}>
@@ -256,125 +238,23 @@
     <p class="readonly-note" role="note">기본 유형은 복제 후 편집할 수 있습니다.</p>
   {/if}
 
-  <div class="template-toolbar">
-    <label class="template-select">
-      <span class="visually-hidden">템플릿 선택</span>
-      <Select
-        size="standard"
-        aria-label="템플릿 선택"
-        value={activeTemplateId}
-        disabled={readonly || definition.templates.length === 0}
-        onchange={handleTemplateSelect}
-      >
-        {#if definition.templates.length === 0}
-          <option value="">템플릿 없음</option>
-        {:else}
-          {#each definition.templates as template (template.id)}
-            <option value={template.id}>{template.name || '이름 없음'}</option>
-          {/each}
-        {/if}
-      </Select>
-    </label>
-
-    <Button variant="secondary" disabled={readonly} onclick={handleAddTemplate}>
-      + 템플릿 추가
-    </Button>
-
-    {#if activeTemplate}
-      <details class="template-menu">
-        <summary aria-label="템플릿 메뉴" class:disabled={readonly}>
-          <Icon name="more" size={18} />
-        </summary>
-        <div class="menu-pop template-pop">
-          <MenuPanel role="menu">
-            <label class="menu-name-field">
-              <span>방향 이름</span>
-              <input
-                type="text"
-                value={activeTemplate.name}
-                disabled={readonly}
-                aria-label="방향 이름"
-                oninput={handleRenameTemplate}
-              />
-            </label>
-            <MenuItem
-              role="menuitem"
-              disabled={readonly}
-              onclick={(event) => {
-                closeMenu(event);
-                handleDuplicateTemplate();
-              }}
-            >
-              <Icon name="copy" size={15} /> 복제
-            </MenuItem>
-            <MenuItem
-              role="menuitem"
-              disabled={readonly || selectedIndex === 0}
-              onclick={(event) => {
-                closeMenu(event);
-                handleMoveTemplate(activeTemplate.id, -1);
-              }}
-            >
-              ↑ 위로 이동
-            </MenuItem>
-            <MenuItem
-              role="menuitem"
-              disabled={readonly || selectedIndex === definition.templates.length - 1}
-              onclick={(event) => {
-                closeMenu(event);
-                handleMoveTemplate(activeTemplate.id, 1);
-              }}
-            >
-              ↓ 아래로 이동
-            </MenuItem>
-            <MenuItem
-              role="menuitem"
-              danger
-              disabled={readonly || definition.templates.length <= 1}
-              onclick={(event) => {
-                closeMenu(event);
-                handleDeleteTemplate();
-              }}
-            >
-              <Icon name="trash" size={15} /> 삭제
-            </MenuItem>
-          </MenuPanel>
-        </div>
-      </details>
-    {/if}
-
-    {#if activeTemplate}
-      <div class="mode-switch" role="group" aria-label="템플릿 방식">
-        <button
-          type="button"
-          class:active={activeTemplate.mode === 'blocks'}
-          aria-pressed={activeTemplate.mode === 'blocks'}
-          disabled={!modeChangeAvailable || activeTemplate.mode === 'blocks'}
-          onclick={() => requestMode('blocks')}
-        >
-          블록
-        </button>
-        <button
-          type="button"
-          class:active={activeTemplate.mode === 'html'}
-          aria-pressed={activeTemplate.mode === 'html'}
-          disabled={!modeChangeAvailable || activeTemplate.mode === 'html'}
-          onclick={() => requestMode('html')}
-        >
-          HTML/CSS
-          {#if !onModeChange}<span class="soon">다음 단계</span>{/if}
-        </button>
-      </div>
-    {/if}
-
-    <p class="toolbar-hint muted small">
-      {#if activeTemplate?.mode === 'html'}
-        필드를 누르면 커서 위치에 {'{{필드}}'} 삽입
-      {:else}
-        필드 버튼으로 앞면·뒷면에 추가하고 블록 ⋯ 메뉴에서 순서와 스타일을 바꿉니다.
-      {/if}
-    </p>
-  </div>
+  <BlockTemplateToolbar
+    {definition}
+    {readonly}
+    {activeTemplate}
+    {activeTemplateId}
+    {selectedIndex}
+    {modeChangeAvailable}
+    hasModeChange={Boolean(onModeChange)}
+    onSelectTemplate={handleTemplateSelect}
+    onAddTemplate={handleAddTemplate}
+    onDuplicateTemplate={handleDuplicateTemplate}
+    onDeleteTemplate={handleDeleteTemplate}
+    onMoveTemplate={handleMoveTemplate}
+    onRenameTemplate={handleRenameTemplate}
+    onRequestMode={requestMode}
+    onMenuClose={closeMenu}
+  />
 
   {#if !activeTemplate}
     <p class="plain-note muted small">템플릿이 없습니다. [+ 템플릿 추가]로 새 템플릿을 만드세요.</p>
@@ -403,52 +283,13 @@
     </div>
 
     <div class="blocks-layout">
-      <aside class="palette-pane" class:mobile-hidden={mobileView !== 'edit'} aria-label="필드">
-        <div class="pane-head">
-          <h3>필드</h3>
-        </div>
-        {#if definition.fields.length === 0}
-          <p class="muted small">필드가 없습니다. 필드 탭에서 필드를 추가하세요.</p>
-        {:else}
-          <ul class="field-list">
-            {#each definition.fields as field (field.id)}
-              <li
-                class="field-row"
-                title={`${field.required ? '필수' : '선택'} · ${KIND_LABELS[field.kind]}`}
-              >
-                <div class="field-main" role="group" aria-label={`${field.name || field.id} 필드`}>
-                  <span class="field-kind-icon" aria-hidden="true">
-                    {#if field.kind === 'image'}
-                      <Icon name="image" size={15} />
-                    {:else if field.kind === 'audio'}
-                      <Icon name="audio" size={15} />
-                    {:else}
-                      T
-                    {/if}
-                  </span>
-                  <strong>{field.name || field.id}</strong>
-                </div>
-                <div class="field-add-actions">
-                  <button
-                    type="button"
-                    disabled={readonly || placedOn('front', field.id)}
-                    onclick={() => addField(field.id, 'front')}
-                  >
-                    앞면에 추가
-                  </button>
-                  <button
-                    type="button"
-                    disabled={readonly || placedOn('back', field.id)}
-                    onclick={() => addField(field.id, 'back')}
-                  >
-                    뒷면에 추가
-                  </button>
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </aside>
+      <BlockTemplatePalette
+        {definition}
+        {readonly}
+        mobileHidden={mobileView !== 'edit'}
+        {placedOn}
+        onAddField={addField}
+      />
 
       <section
         class="editor-pane"
@@ -486,7 +327,7 @@
                     >
                       <div class="block-main">
                         <strong>{fieldName(definition, block.field_id)}</strong>
-                        <span class="style-label">{styleLabel(block.style)}</span>
+                        <span class="style-label">{blockStyleLabel(block.style)}</span>
                       </div>
                       <details class="block-menu">
                         <summary
@@ -591,62 +432,17 @@
         </div>
       </section>
 
-      <section
-        class="preview-pane"
-        class:mobile-hidden={mobileView !== 'preview'}
-        aria-label="미리보기"
-      >
-        <div class="preview-head">
-          <div class="preview-title">
-            <Icon name="eye" size={18} />
-            <h3>카드 미리보기</h3>
-          </div>
-          <span class="preview-index">
-            {selectedIndex + 1} / {definition.templates.length}
-          </span>
-        </div>
-        <div class="preview-face-toggle" role="group" aria-label="미리보기 면 전환">
-          <button
-            type="button"
-            class:active={previewFace === 'front'}
-            aria-pressed={previewFace === 'front'}
-            onclick={() => (previewFace = 'front')}
-          >
-            앞면
-          </button>
-          <button
-            type="button"
-            class:active={previewFace === 'back'}
-            aria-pressed={previewFace === 'back'}
-            onclick={() => (previewFace = 'back')}
-          >
-            뒷면
-          </button>
-        </div>
-        {#if availability}
-          <p class="status" class:warning={!availability.generatesCard} role="status">
-            {#if availability.generatesCard}
-              이 예시 값으로 카드가 생성됩니다.
-            {:else}
-              {availabilityMessage}
-            {/if}
-          </p>
-        {/if}
-        {#if preview}
-          <div class="preview-stage">
-            <CardView
-              html={previewFace === 'front' ? preview.front : preview.back}
-              mode={preview.mode}
-              face={previewFace}
-              css={preview.mode === 'html' ? definition.css : ''}
-              online={app.online}
-            />
-          </div>
-        {:else}
-          <p class="muted small">미리보기할 방향이 없습니다.</p>
-        {/if}
-        <p class="muted small preview-note">값이 없는 선택 필드는 카드에서 숨깁니다.</p>
-      </section>
+      <BlockTemplatePreview
+        {definition}
+        {preview}
+        {availability}
+        {availabilityMessage}
+        {previewFace}
+        {selectedIndex}
+        mobileHidden={mobileView !== 'preview'}
+        online={app.online}
+        onPreviewFaceChange={(face) => (previewFace = face)}
+      />
     </div>
   {:else}
     <p class="muted small plain-note html-note">
@@ -686,29 +482,11 @@
     font-size: var(--dims-text-sm);
   }
 
-  .template-toolbar {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-
-  .template-select {
-    position: relative;
-    flex: 0 1 230px;
-    min-width: 170px;
-    display: flex;
-    align-items: center;
-  }
-
-  .template-menu,
   .block-menu {
     position: relative;
     flex: 0 0 auto;
   }
 
-  .template-menu > summary,
   .block-menu > summary {
     display: grid;
     place-items: center;
@@ -717,81 +495,17 @@
     color: var(--dims-ink-muted);
   }
 
-  .template-menu > summary::-webkit-details-marker,
   .block-menu > summary::-webkit-details-marker {
     display: none;
   }
 
-  .template-menu > summary {
-    width: 36px;
-    height: 40px;
-    border-radius: var(--dims-radius-sm);
-  }
-
-  .template-menu > summary:hover,
   .block-menu > summary:hover {
     background: var(--dims-soft);
     color: var(--dims-ink);
   }
 
-  .template-menu > summary.disabled,
   .block-menu > summary.disabled {
     opacity: 0.5;
-  }
-
-  .mode-switch {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-soft);
-  }
-
-  .mode-switch button {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 30px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .mode-switch button.active {
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    box-shadow: var(--dims-shadow-control);
-  }
-
-  .mode-switch button:disabled:not(.active) {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .mode-switch button.active:disabled {
-    opacity: 1;
-    cursor: default;
-  }
-
-  .soon {
-    padding: 1px 5px;
-    border-radius: 999px;
-    background: var(--dims-active);
-    font-size: 10px;
-    font-weight: 500;
-  }
-
-  .toolbar-hint {
-    flex: 1 1 180px;
-    margin: 0;
-    text-align: right;
   }
 
   .small {
@@ -806,38 +520,12 @@
     min-width: 194px;
   }
 
-  .template-pop {
-    left: 0;
-    right: auto;
-    min-width: 220px;
-  }
-
   .menu-heading {
     margin: 0;
     padding: 6px 10px 4px;
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
     font-weight: 700;
-  }
-
-  .menu-name-field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 4px 4px 6px;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-  }
-
-  .menu-name-field input {
-    min-height: 34px;
-    padding: 0 var(--dims-space-1);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
-    color: var(--dims-ink);
-    font-size: var(--dims-text-sm);
   }
 
   .mobile-toggle {
@@ -877,102 +565,28 @@
     min-width: 0;
   }
 
-  .palette-pane,
-  .editor-pane,
-  .preview-pane {
+  .editor-pane {
     min-width: 0;
   }
 
-  .palette-pane,
-  .face-column,
-  .preview-pane {
+  .face-column {
     background: var(--dims-paper);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-lg);
   }
 
-  .palette-pane {
-    padding: var(--dims-space-2) 0;
-  }
-
-  .pane-head {
-    padding: 0 var(--dims-space-2) var(--dims-space-1);
-  }
-
-  .pane-head h3,
-  .face-head h3,
-  .preview-title h3 {
+  .face-head h3 {
     margin: 0;
     font-size: var(--dims-text-sm);
     font-weight: 700;
   }
 
-  .field-list,
   .block-list {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-  }
-
-  .field-row {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: var(--dims-space-1) var(--dims-space-2);
-    border-top: 1px solid var(--dims-line);
-  }
-
-  .field-main {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .field-main strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--dims-text-sm);
-  }
-
-  .field-kind-icon {
-    display: inline-grid;
-    place-items: center;
-    width: 16px;
-    flex: 0 0 auto;
-    color: var(--dims-ink-muted);
-    font-size: 11px;
-  }
-
-  .field-add-actions {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-  }
-
-  .field-add-actions button {
-    min-height: 28px;
-    padding: 0 var(--dims-space-1);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-paper);
-    color: var(--dims-ink-muted);
-    font-size: 11px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .field-add-actions button:hover:not(:disabled) {
-    background: var(--dims-soft);
-    color: var(--dims-ink);
-  }
-
-  .field-add-actions button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
   }
 
   .editor-pane {
@@ -994,8 +608,7 @@
     gap: var(--dims-space-1);
   }
 
-  .face-head,
-  .preview-head {
+  .face-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1060,121 +673,13 @@
     border-radius: var(--dims-radius-sm);
   }
 
-  .preview-pane {
-    padding: var(--dims-space-2);
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-1);
-    background: var(--dims-soft);
-  }
-
-  .preview-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--dims-ink);
-  }
-
-  .preview-index {
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .preview-face-toggle {
-    display: inline-flex;
-    align-self: flex-start;
-    gap: 2px;
-    padding: 3px;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-  }
-
-  .preview-face-toggle button {
-    min-height: 28px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-  }
-
-  .preview-face-toggle button.active {
-    background: var(--dims-ink);
-    color: var(--dims-on-primary);
-  }
-
-  .status {
-    margin: 0;
-    padding: var(--dims-space-1) 10px;
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-surface-success);
-    color: var(--dims-review);
-    font-size: var(--dims-text-xs);
-  }
-
-  .status.warning {
-    background: var(--dims-surface-warning);
-    color: var(--dims-learning);
-  }
-
-  .preview-stage {
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-lg);
-    background: var(--dims-paper);
-    padding: var(--dims-space-3) var(--dims-space-2);
-    min-height: 280px;
-  }
-
-  .preview-note {
-    margin: 0;
-    text-align: center;
-  }
-
   .plain-note {
     background: var(--dims-paper);
-  }
-
-  @media (max-width: 1023px) {
-    .toolbar-hint {
-      flex-basis: 100%;
-      text-align: left;
-    }
   }
 
   @media (max-width: 767px) {
     .mobile-toggle {
       display: flex;
-    }
-
-    .template-toolbar {
-      gap: 6px;
-    }
-
-    .template-select {
-      flex: 1 1 100%;
-    }
-
-    .template-toolbar :global(.btn) {
-      flex: 1 1 auto;
-    }
-
-    .mode-switch {
-      flex: 1 1 100%;
-    }
-
-    .mode-switch button {
-      flex: 1;
-      justify-content: center;
-      min-height: 34px;
-    }
-
-    .toolbar-hint {
-      display: none;
     }
 
     .blocks-layout {
@@ -1185,33 +690,6 @@
       display: none;
     }
 
-    .palette-pane {
-      padding: var(--dims-space-1) 0;
-    }
-
-    .field-row {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px;
-      padding: 5px var(--dims-space-1);
-    }
-
-    .field-main {
-      flex: 1;
-    }
-
-    .field-add-actions {
-      flex: 0 0 auto;
-      flex-wrap: nowrap;
-    }
-
-    .field-add-actions button {
-      min-height: 30px;
-      padding: 0 6px;
-      font-size: 10px;
-    }
-
     .block-row {
       min-height: 34px;
       padding: 2px 2px 2px var(--dims-space-1);
@@ -1219,16 +697,6 @@
 
     .block-main {
       font-size: var(--dims-text-xs);
-    }
-
-    .preview-face-toggle {
-      align-self: stretch;
-      justify-content: center;
-    }
-
-    .preview-face-toggle button {
-      flex: 1;
-      min-height: 34px;
     }
   }
 </style>
