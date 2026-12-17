@@ -11,6 +11,8 @@ const noteFilters = read('notes/NoteFilters.svelte');
 const noteCardList = read('notes/NoteCardList.svelte');
 const bulkActionBar = read('notes/BulkActionBar.svelte');
 const noteEditor = read('notes/NoteEditor.svelte');
+const noteEditorMeta = read('notes/NoteEditorMeta.svelte');
+const noteEditorDialogs = read('notes/NoteEditorDialogs.svelte');
 const confirmDialog = read('components/ConfirmDialog.svelte');
 const appNav = read('components/AppNav.svelte');
 const baseCss = read('styles/base.css');
@@ -54,7 +56,7 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     );
     expect(bulkActionBar).toContain('bottom: calc(68px + env(safe-area-inset-bottom));');
     expect(noteList).toContain('padding-bottom: calc(84px + env(safe-area-inset-bottom));');
-    expect(noteEditor).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
+    expect(noteEditorMeta).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
     expect(baseCss).toContain('scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom));');
   });
 
@@ -72,21 +74,24 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
       /@media \(max-width: 767px\)[\s\S]*\.dialog\s*\{[^}]*width:\s*100%;[^}]*max-height:\s*88vh;/
     );
     expect(noteList).toContain("import ConfirmDialog from '../components/ConfirmDialog.svelte';");
-    expect(noteEditor).toContain("import ConfirmDialog from '../components/ConfirmDialog.svelte';");
+    expect(noteEditorDialogs).toContain(
+      "import ConfirmDialog from '../components/ConfirmDialog.svelte';"
+    );
+    expect(noteEditor).toContain('<NoteEditorDialogs');
     expect(noteList).not.toContain('./ConfirmDialog.svelte');
-    expect(noteEditor).not.toContain('./ConfirmDialog.svelte');
+    expect(noteEditorDialogs).not.toContain('./ConfirmDialog.svelte');
     expect(() => read('notes/ConfirmDialog.svelte')).toThrow();
   });
 
   it('keeps select/form widths constrained in the P04 panel, P07 and P09', () => {
     expect(noteEditor).toMatch(/\.editor\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s);
-    expect(noteEditor).toMatch(
+    expect(noteEditorMeta).toMatch(
       /\.form-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(200px,\s*100%\),\s*1fr\)\);/s
     );
     expect(noteEditor).toMatch(
       /input,\s*textarea\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
-    expect(noteEditor).toContain("import Select from '../components/Select.svelte';");
+    expect(noteEditorMeta).toContain("import Select from '../components/Select.svelte';");
     expect(selectComponent).toMatch(
       /\.select-field\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
