@@ -85,8 +85,8 @@ describe('design tokens', () => {
       ['--dims-banner-neutral-bg', '#f4f4f5', '#1c1c1f'],
       ['--dims-banner-neutral-border', '#d4d4d8', '#3f3f46'],
       ['--dims-banner-neutral-color', '#141414', '#f4f4f5'],
-      ['--dims-banner-warning-bg', '#fdf6ec', '#2a2013'],
-      ['--dims-banner-warning-border', '#f2d9b1', '#745c47'],
+      ['--dims-banner-warning-bg', '#fdf6ec', '#2e271c'],
+      ['--dims-banner-warning-border', '#f2d9b1', '#564026'],
       ['--dims-banner-warning-color', '#9a560b', '#f0a14a'],
       ['--dims-banner-action-bg', '#141414', '#f4f4f5'],
       ['--dims-banner-action-color', '#ffffff', '#111113']
@@ -230,6 +230,17 @@ describe('design token contrast', () => {
         ).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+
+  it('keeps the dark Warning banner text at WCAG AA (4.5:1)', () => {
+    const ratio = contrastRatio(
+      themeColor('dark', '--dims-banner-warning-color'),
+      themeColor('dark', '--dims-banner-warning-bg')
+    );
+    expect(
+      ratio,
+      `dark --dims-banner-warning-color on --dims-banner-warning-bg is ${ratio.toFixed(2)}:1`
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it('uses the Figma content-inverse values for danger button text', () => {
