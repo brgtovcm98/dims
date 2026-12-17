@@ -1,27 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   SIDEBAR_STORAGE_KEY,
-  formatNoteBadge,
+  formatReviewBadge,
   formatSyncMeta,
   formatSyncTime,
-  isCountedNote,
   loginNextSuffix,
-  noteCountAriaLabel,
   readSidebarCollapsed,
+  reviewCountAriaLabel,
   syncDisplay,
   writeSidebarCollapsed,
   type ShellStorage
 } from './shell.js';
-
-function countVisibleNotes(
-  notes: readonly { deleted_at: number | null; status: string }[]
-): number {
-  let count = 0;
-  for (const note of notes) {
-    if (isCountedNote(note)) count += 1;
-  }
-  return count;
-}
+import { countReviewPendingNotesFromRows, isReviewPendingNote } from './notes/review-count.js';
 
 function memoryStorage(initial: Record<string, string> = {}): ShellStorage & {
   values: Map<string, string>;
@@ -68,30 +58,45 @@ describe('C1 shell helpers (H 2절, J 2절)', () => {
     expect(() => writeSidebarCollapsed(true, broken)).not.toThrow();
   });
 
-  it('hides zero counts, keeps 1..99 and caps at 99+', () => {
-    expect(formatNoteBadge(0)).toBeNull();
-    expect(formatNoteBadge(-3)).toBeNull();
-    expect(formatNoteBadge(1)).toBe('1');
-    expect(formatNoteBadge(42)).toBe('42');
-    expect(formatNoteBadge(99)).toBe('99');
-    expect(formatNoteBadge(100)).toBe('99+');
-    expect(formatNoteBadge(50_000)).toBe('99+');
-    expect(noteCountAriaLabel(0)).toBe('노트 0건');
-    expect(noteCountAriaLabel(3)).toBe('노트 3건');
-    expect(noteCountAriaLabel(123)).toBe('노트 123건');
+  it('hides zero review counts, keeps 1..99 and caps at 99+', () => {
+    expect(formatReviewBadge(0)).toBeNull();
+    expect(formatReviewBadge(-3)).toBeNull();
+    expect(formatReviewBadge(Number.NaN)).toBeNull();
+    expect(formatReviewBadge(1)).toBe('1');
+    expect(formatReviewBadge(42)).toBe('42');
+    expect(formatReviewBadge(99)).toBe('99');
+    expect(formatReviewBadge(100)).toBe('99+');
+    expect(formatReviewBadge(50_000)).toBe('99+');
+    expect(reviewCountAriaLabel(0)).toBe('검토 대기 0건');
+    expect(reviewCountAriaLabel(3)).toBe('검토 대기 3건');
+    expect(reviewCountAriaLabel(123)).toBe('검토 대기 123건');
   });
 
-  it('counts active notes excluding deleted and pending_delete', () => {
+  it('counts AI review pending notes: draft and pending_delete, excluding active and deleted', () => {
     const notes = [
       { deleted_at: null, status: 'active' },
       { deleted_at: null, status: 'draft' },
       { deleted_at: null, status: 'pending_delete' },
       { deleted_at: 123, status: 'active' },
-      { deleted_at: 456, status: 'draft' }
+      { deleted_at: 456, status: 'draft' },
+      { deleted_at: 789, status: 'pending_delete' }
     ];
-    expect(isCountedNote(notes[0]!)).toBe(true);
-    expect(isCountedNote(notes[2]!)).toBe(false);
-    expect(countVisibleNotes(notes)).toBe(2);
+    expect(isReviewPendingNote(notes[0]!)).toBe(false);
+    expect(isReviewPendingNote(notes[1]!)).toBe(true);
+    expect(isReviewPendingNote(notes[2]!)).toBe(true);
+    expect(isReviewPendingNote(notes[3]!)).toBe(false);
+    expect(isReviewPendingNote(notes[4]!)).toBe(false);
+    expect(isReviewPendingNote(notes[5]!)).toBe(false);
+    expect(countReviewPendingNotesFromRows(notes)).toBe(2);
+    const mixed = [
+      { deleted_at: null, status: 'active' },
+      { deleted_at: null, status: 'active' },
+      { deleted_at: null, status: 'draft' },
+      { deleted_at: null, status: 'draft' },
+      { deleted_at: null, status: 'pending_delete' },
+      { deleted_at: 123, status: 'pending_delete' }
+    ];
+    expect(countReviewPendingNotesFromRows(mixed)).toBe(3);
   });
 
   it('formats the sidebar sync block title and metadata', () => {

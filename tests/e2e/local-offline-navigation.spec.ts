@@ -58,7 +58,7 @@ test('local routes navigate client-side after the network is blocked', async ({ 
     expect(digest).toBe(EXPECTED_DIMS_M0_SHA256);
   });
 
-  const notesLink = page.getByRole('link', { name: /^노트 \d+건$/ });
+  const notesLink = page.getByRole('link', { name: /^검토 대기 \d+건$/ });
   const homeLink = page.getByRole('link', { name: '홈', exact: true });
 
   await test.step('pre-visit both local routes while online', async () => {
