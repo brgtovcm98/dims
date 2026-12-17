@@ -19,6 +19,17 @@ const selectComponent = read('components/Select.svelte');
 const noteTypeEditor = read('notetypes/NoteTypeEditor.svelte');
 const noteTypeFieldTable = read('notetypes/NoteTypeFieldTable.svelte');
 const importScreen = read('import/ImportScreen.svelte');
+const importSources = [
+  importScreen,
+  read('import/ImportFileStep.svelte'),
+  read('import/ImportSettingsStep.svelte'),
+  read('import/ImportSettingsNotices.svelte'),
+  read('import/ImportSettingsForm.svelte'),
+  read('import/ImportMappingSection.svelte'),
+  read('import/ImportPreviewStep.svelte'),
+  read('import/ImportResultStep.svelte')
+];
+const importSourceText = importSources.join('\n');
 const importRoute = read('../../routes/(online)/import/+page.svelte');
 const onlineLayout = read('../../routes/(online)/+layout.svelte');
 const onlineRequired = read('components/OnlineRequired.svelte');
@@ -120,16 +131,18 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(selectComponent).toMatch(
       /select\s*\{[^}]*width:\s*calc\(100% \+ var\(--dims-select-chevron-size\)\);[^}]*min-width:\s*0;[^}]*max-width:\s*calc\(100% \+ var\(--dims-select-chevron-size\)\);/s
     );
-    expect(importScreen).toContain("import Select from '../components/Select.svelte';");
-    expect(importScreen).toMatch(
+    expect(importSourceText).toContain("import Select from '../components/Select.svelte';");
+    expect(importSourceText).toMatch(
       /\.table-scroll\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/s
     );
     expect(importScreen).toContain('padding-bottom: calc(84px + env(safe-area-inset-bottom));');
-    expect(importScreen).toMatch(
+    expect(importSourceText).toMatch(
       /@media \(max-width: 767px\)[\s\S]*\.mapping-table tr\.mapping-row\s*\{[^}]*flex-direction:\s*column;/s
     );
-    expect(importScreen).not.toContain('CardView');
-    expect(importScreen).not.toContain('{@html');
+    for (const source of importSources) {
+      expect(source).not.toContain('CardView');
+      expect(source).not.toContain('{@html');
+    }
     expect(importRoute).not.toContain('{@html');
   });
 
