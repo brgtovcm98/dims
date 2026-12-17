@@ -311,6 +311,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 
 ### 임포트 (P06)
 - `(online)` 경로이지만 4단계 상태를 한 페이지에서 다루므로 form action 없이 `fetch`로 임포트 API를 부른다(E 2절). `(online)` 레이아웃의 load는 로그인 검사만 한다. 3단계 미리보기는 서버가 준 미리보기 행의 필드 값을 `CardView` 없이 이스케이프된 텍스트 표로 그린다.
+- 화면은 단계별 컴포넌트를 조립하는 `ImportScreen`이 소유한다. 파일 선택은 `ImportFileStep`, 설정 단계의 오류·동기화 안내는 `ImportSettingsNotices`, 덱·유형·공통 태그 선택은 `ImportSettingsForm`, 열 매핑은 `ImportMappingSection`, 미리보기는 `ImportPreviewStep`, 결과·오류 CSV는 `ImportResultStep`이 담당한다. 화면 상태와 API 호출 흐름은 `flow.svelte.ts`의 `ImportFlowState`, 순수 계산·표시 문구는 `model.ts`에 둔다.
 - 실행 결과의 노트는 다음 풀로 로컬 사본에 들어온다. 결과 화면의 "노트 목록으로"는 풀을 한 번 요청한 뒤 이동한다. 2단계 대상 버전은 현재 버전만 허용하므로 선택 UI를 두지 않고 노트 유형 옆에 "현재 버전 vN"을 표시하되 요청 본문의 `version_id`는 기존처럼 현재 버전 ID를 보낸다.
 
 ## 9. 공통 요소 구현
