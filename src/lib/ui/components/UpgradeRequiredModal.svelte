@@ -53,11 +53,11 @@
     display: grid;
     place-items: center;
     padding: var(--dims-space-2);
-    background: var(--dims-scrim);
+    background: var(--dims-dialog-scrim);
   }
 
   .dialog {
-    width: min(480px, 100%);
+    width: min(var(--dims-dialog-width-narrow), 100%);
     max-height: calc(100dvh - var(--dims-space-4));
     overflow: auto;
     display: flex;
@@ -65,15 +65,17 @@
     align-items: flex-start;
     gap: var(--dims-space-2);
     padding: var(--dims-space-4);
+    border: 1px solid var(--dims-line);
     background: var(--dims-paper);
-    border-radius: var(--dims-radius-lg);
-    box-shadow: var(--dims-shadow-popover);
+    border-radius: var(--dims-dialog-radius);
+    box-shadow: var(--dims-shadow-dialog);
   }
 
   h2 {
     margin: 0;
-    font-size: var(--dims-text-xl);
-    line-height: 1.3;
+    color: var(--dims-ink);
+    font-size: var(--dims-dialog-title-size);
+    line-height: var(--dims-dialog-title-line-height);
     font-weight: 700;
   }
 

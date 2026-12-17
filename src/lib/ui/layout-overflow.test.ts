@@ -14,6 +14,12 @@ const noteEditor = read('notes/NoteEditor.svelte');
 const noteEditorMeta = read('notes/NoteEditorMeta.svelte');
 const noteEditorDialogs = read('notes/NoteEditorDialogs.svelte');
 const confirmDialog = read('components/ConfirmDialog.svelte');
+const deckDeleteDialog = read('components/DeckDeleteDialog.svelte');
+const noteDeleteDialog = read('components/NoteDeleteDialog.svelte');
+const studyHelpDialog = read('components/StudyHelpDialog.svelte');
+const tokenDialog = read('settings/TokenDialog.svelte');
+const upgradeRequiredModal = read('components/UpgradeRequiredModal.svelte');
+const tokensCss = read('styles/tokens.css');
 const appNav = read('components/AppNav.svelte');
 const baseCss = read('styles/base.css');
 const settings = read('settings/SettingsScreen.svelte');
@@ -81,13 +87,13 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     const navZ = zIndex(appNav, '.bottom');
     expect(dialogZ).toBeGreaterThan(navZ);
     expect(confirmDialog).toMatch(
-      /\.dialog\s*\{[^}]*width:\s*min\(440px,\s*100%\);[^}]*max-height:[^}]*overflow:\s*auto;/s
+      /\.dialog\s*\{[^}]*width:\s*min\(var\(--dims-dialog-width\),\s*100%\);[^}]*max-height:\s*min\(80vh,\s*640px\);[^}]*overflow:\s*auto;/s
     );
     expect(confirmDialog).toMatch(
       /@media \(max-width: 767px\)[\s\S]*\.overlay\s*\{[^}]*place-items:\s*end center;/
     );
     expect(confirmDialog).toMatch(
-      /@media \(max-width: 767px\)[\s\S]*\.dialog\s*\{[^}]*width:\s*100%;[^}]*max-height:\s*88vh;/
+      /@media \(max-width: 767px\)[\s\S]*\.dialog\s*\{[^}]*width:\s*100%;[^}]*max-height:\s*88vh;[^}]*border-radius:\s*var\(--dims-dialog-radius\) var\(--dims-dialog-radius\) 0 0;/s
     );
     expect(noteList).toContain("import ConfirmDialog from '../components/ConfirmDialog.svelte';");
     expect(noteEditorDialogs).toContain(
@@ -97,6 +103,67 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(noteList).not.toContain('./ConfirmDialog.svelte');
     expect(noteEditorDialogs).not.toContain('./ConfirmDialog.svelte');
     expect(() => read('notes/ConfirmDialog.svelte')).toThrow();
+  });
+
+  it('uses the Figma dialog shell tokens for shell structure and widths', () => {
+    expect(tokensCss).toContain('--dims-dialog-width: 528px;');
+    expect(tokensCss).toContain('--dims-dialog-width-help: 520px;');
+    expect(tokensCss).toContain('--dims-dialog-width-narrow: 480px;');
+    expect(tokensCss).toContain('--dims-dialog-radius: 16px;');
+    expect(tokensCss).toContain('--dims-dialog-title-size: 22px;');
+    expect(tokensCss).toContain('--dims-dialog-title-size-help: 20px;');
+    expect(tokensCss).toContain('--dims-dialog-section-radius: 12px;');
+    expect(tokensCss).toContain('--dims-shadow-dialog: 0 16px 36px rgb(0 0 0 / 16%);');
+    expect(tokensCss).toContain('--dims-dialog-scrim: rgb(0 0 0 / 24%);');
+    expect(tokensCss).toContain('--dims-dialog-scrim-help: rgb(0 0 0 / 45%);');
+
+    expect(confirmDialog).toMatch(/\.overlay\s*\{[^}]*background:\s*var\(--dims-dialog-scrim\);/s);
+    expect(confirmDialog).toMatch(
+      /\.overlay\.help\s*\{[^}]*background:\s*var\(--dims-dialog-scrim-help\);/s
+    );
+    expect(confirmDialog).toMatch(
+      /\.dialog\s*\{[^}]*padding:\s*0;[^}]*border:\s*1px solid var\(--dims-line\);[^}]*border-radius:\s*var\(--dims-dialog-radius\);[^}]*box-shadow:\s*var\(--dims-shadow-dialog\);/s
+    );
+    expect(confirmDialog).toMatch(
+      /\.dialog\.help\s*\{[^}]*width:\s*min\(var\(--dims-dialog-width-help\),\s*100%\);[^}]*padding:\s*28px;[^}]*gap:\s*var\(--dims-space-2\);/s
+    );
+    expect(confirmDialog).toMatch(
+      /\.head\s*\{[^}]*padding:\s*var\(--dims-dialog-header-padding-top\) var\(--dims-dialog-header-padding-right\) 0\s+var\(--dims-dialog-padding-x\);/s
+    );
+    expect(confirmDialog).toMatch(
+      /\.head\.has-close\s*\{[^}]*padding-top:\s*var\(--dims-dialog-header-padding-top-close\);/s
+    );
+    expect(confirmDialog).toMatch(
+      /\.head h2\s*\{[^}]*font-size:\s*var\(--dims-dialog-title-size\);[^}]*line-height:\s*var\(--dims-dialog-title-line-height\);[^}]*font-weight:\s*700;/s
+    );
+    expect(confirmDialog).toMatch(
+      /\.body\s*\{[^}]*gap:\s*var\(--dims-dialog-body-gap\);[^}]*padding:\s*0 var\(--dims-dialog-padding-x\) var\(--dims-space-3\);/s
+    );
+    expect(confirmDialog).toMatch(
+      /\.actions\s*\{[^}]*padding:\s*var\(--dims-dialog-footer-padding-y\) var\(--dims-dialog-padding-x\);[^}]*border-top:\s*1px solid var\(--dims-line\);/s
+    );
+    expect(confirmDialog).toMatch(
+      /\.help \.head h2\s*\{[^}]*font-size:\s*var\(--dims-dialog-title-size-help\);/s
+    );
+    expect(confirmDialog).toMatch(/\.help \.actions\s*\{[^}]*border-top:\s*0;/s);
+
+    expect(studyHelpDialog).toContain('variant="help"');
+    expect(deckDeleteDialog).toMatch(
+      /\.stats\s*\{[^}]*min-height:\s*80px;[^}]*background:\s*var\(--dims-canvas\);[^}]*border-radius:\s*var\(--dims-dialog-section-radius\);/s
+    );
+    expect(noteDeleteDialog).toMatch(
+      /\.stats\s*\{[^}]*min-height:\s*80px;[^}]*background:\s*var\(--dims-canvas\);[^}]*border-radius:\s*var\(--dims-dialog-section-radius\);/s
+    );
+    expect(tokenDialog).toMatch(
+      /\.dialog\s*\{[^}]*width:\s*min\(var\(--dims-dialog-width-help\),\s*100%\);[^}]*border:\s*1px solid var\(--dims-line\);[^}]*border-radius:\s*var\(--dims-dialog-radius\);[^}]*box-shadow:\s*var\(--dims-shadow-dialog\);/s
+    );
+    expect(tokenDialog).toMatch(/\.overlay\s*\{[^}]*background:\s*var\(--dims-dialog-scrim\);/s);
+    expect(upgradeRequiredModal).toMatch(
+      /\.dialog\s*\{[^}]*width:\s*min\(var\(--dims-dialog-width-narrow\),\s*100%\);[^}]*border:\s*1px solid var\(--dims-line\);[^}]*border-radius:\s*var\(--dims-dialog-radius\);[^}]*box-shadow:\s*var\(--dims-shadow-dialog\);/s
+    );
+    expect(upgradeRequiredModal).toMatch(
+      /\.overlay\s*\{[^}]*background:\s*var\(--dims-dialog-scrim\);/s
+    );
   });
 
   it('keeps select/form widths constrained in the P04 panel, P07 and P09', () => {

@@ -22,7 +22,6 @@
 
 <ConfirmDialog
   {open}
-  wide
   title="덱을 삭제할까요?"
   confirmLabel="덱 삭제"
   confirmIcon="trash"
@@ -48,8 +47,9 @@
 <style>
   .path {
     margin: 0;
-    color: var(--dims-body);
+    color: var(--dims-ink-muted);
     font-size: var(--dims-text-md);
+    font-weight: 500;
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
@@ -57,31 +57,34 @@
   .stats {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-height: 80px;
     padding: 14px 22px;
     background: var(--dims-canvas);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-dialog-section-radius);
   }
 
   .stat {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--dims-space-1);
     min-width: 0;
   }
 
   .stat + .stat {
-    padding-left: var(--dims-space-4);
+    padding-left: 22px;
     border-left: 1px solid var(--dims-line);
   }
 
   .stat-label {
     color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
+    font-size: var(--dims-text-sm);
+    font-weight: 500;
+    line-height: 1.45;
   }
 
   .stat-value {
     font-size: var(--dims-text-lg);
-    line-height: 1.25;
+    line-height: 1.35;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
@@ -89,7 +92,8 @@
   .warning {
     margin: 0;
     color: var(--dims-danger);
-    font-size: var(--dims-text-sm);
+    font-size: 14px;
+    font-weight: 500;
     line-height: 1.5;
   }
 

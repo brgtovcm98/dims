@@ -678,11 +678,11 @@
     display: grid;
     place-items: center;
     padding: var(--dims-space-2);
-    background: var(--dims-scrim);
+    background: var(--dims-dialog-scrim);
   }
 
   .reset-dialog {
-    width: min(480px, 100%);
+    width: min(var(--dims-dialog-width-narrow), 100%);
     max-height: min(85vh, 680px);
     overflow: auto;
     display: flex;
@@ -690,15 +690,17 @@
     align-items: flex-start;
     gap: var(--dims-space-2);
     padding: var(--dims-space-4);
+    border: 1px solid var(--dims-line);
     background: var(--dims-paper);
-    border-radius: var(--dims-radius);
-    box-shadow: var(--dims-shadow-popover);
+    border-radius: var(--dims-dialog-radius);
+    box-shadow: var(--dims-shadow-dialog);
   }
 
   .reset-dialog h2 {
     margin: 0;
-    font-size: var(--dims-text-lg);
-    line-height: 1.3;
+    color: var(--dims-ink);
+    font-size: var(--dims-dialog-title-size);
+    line-height: var(--dims-dialog-title-line-height);
     font-weight: 700;
   }
 
