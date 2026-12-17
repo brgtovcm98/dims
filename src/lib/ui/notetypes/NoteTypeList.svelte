@@ -429,9 +429,9 @@
 <style>
   .types-page {
     width: 100%;
-    max-width: 1056px;
+    max-width: calc(var(--dims-page-w) + var(--dims-page-pad-x) * 2);
     margin: 0 auto;
-    padding: 42px 60px var(--dims-space-4);
+    padding: 42px var(--dims-page-pad-x) var(--dims-space-4);
     display: grid;
     gap: var(--dims-space-3);
     min-width: 0;
@@ -522,7 +522,7 @@
 
   .skeleton-card {
     height: 72px;
-    border-radius: var(--dims-radius-lg);
+    border-radius: var(--dims-radius-card);
   }
 
   .type-section {
@@ -576,7 +576,7 @@
     width: 52px;
     height: 52px;
     flex: 0 0 auto;
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-soft);
     color: var(--dims-ink);
   }
@@ -736,7 +736,7 @@
     gap: var(--dims-space-2);
     padding: var(--dims-space-2);
     border: 1px dashed var(--dims-border);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
   }
 
   .secondary-link {
@@ -910,7 +910,7 @@
     }
 
     .builtin-list {
-      border-radius: var(--dims-radius);
+      border-radius: var(--dims-radius-card);
     }
 
     .builtin-row {
@@ -1048,7 +1048,7 @@
   }
 
   :global(html[data-device='phone']) .builtin-list {
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
   }
 
   :global(html[data-device='phone']) .builtin-row {

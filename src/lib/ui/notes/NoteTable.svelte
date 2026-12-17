@@ -322,14 +322,14 @@
     /* Keep wide table overflow inside this scroller at the 768px tablet width. */
     contain: paint;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius-lg);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     overscroll-behavior: contain;
   }
 
   table {
     width: 100%;
-    min-width: 980px;
+    min-width: 936px;
     table-layout: fixed;
     border-collapse: separate;
     border-spacing: 0;
@@ -366,8 +366,8 @@
 
   th,
   td {
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--dims-line);
+    padding: var(--dims-table-cell-pad-y) var(--dims-table-cell-pad-x);
+    border-bottom: var(--dims-table-divider-width) solid var(--dims-table-divider-color);
     text-align: left;
     vertical-align: middle;
     box-sizing: border-box;
@@ -378,22 +378,23 @@
     position: sticky;
     top: 0;
     z-index: 3;
-    height: 48px;
+    height: var(--dims-table-header-h);
     padding-top: 0;
     padding-bottom: 0;
-    background: var(--dims-tint);
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
+    background: var(--dims-table-header-bg);
+    color: var(--dims-table-header-color);
+    font-size: var(--dims-table-header-font-size);
+    font-weight: var(--dims-table-header-font-weight);
+    line-height: var(--dims-table-header-line-height);
     white-space: nowrap;
   }
 
   tbody tr[data-note-row] {
-    height: var(--note-row-height, 84px);
+    height: var(--note-row-height, var(--dims-table-row-h-note));
   }
 
   tbody tr[data-note-row] td {
-    height: var(--note-row-height, 84px);
+    height: var(--note-row-height, var(--dims-table-row-h-note));
   }
 
   tbody tr.spacer td {

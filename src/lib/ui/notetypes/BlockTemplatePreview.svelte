@@ -164,7 +164,7 @@
 
   .preview-stage {
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-lg);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     padding: var(--dims-space-3) var(--dims-space-2);
     min-height: 280px;

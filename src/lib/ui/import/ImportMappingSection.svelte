@@ -116,7 +116,7 @@
     max-width: 100%;
     overflow-x: auto;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
   }
 
@@ -250,7 +250,7 @@
       margin-bottom: var(--dims-space-1);
       padding: 10px;
       border: 1px solid var(--dims-border);
-      border-radius: var(--dims-radius);
+      border-radius: var(--dims-radius-card);
       background: var(--dims-soft);
     }
 
@@ -302,7 +302,7 @@
     margin-bottom: var(--dims-space-1);
     padding: 10px;
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-soft);
   }
 

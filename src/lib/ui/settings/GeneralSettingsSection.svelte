@@ -422,7 +422,7 @@
   .card {
     background: var(--dims-paper);
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     padding: var(--dims-space-2);
     display: flex;
     flex-direction: column;

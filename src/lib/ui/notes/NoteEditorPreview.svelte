@@ -217,7 +217,7 @@
     min-height: 423px;
     padding: 20px;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     justify-content: center;
     min-width: 0;
@@ -246,7 +246,7 @@
     gap: 12px;
     padding: 18px 20px;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     min-width: 0;
   }

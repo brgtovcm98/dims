@@ -389,6 +389,7 @@
       min-height: 200px;
       padding: var(--dims-space-3) var(--dims-space-2);
       overflow: auto;
+      border-radius: var(--dims-radius-card);
     }
 
     .typed-input {

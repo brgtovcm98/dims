@@ -153,7 +153,7 @@
     border-collapse: separate;
     border-spacing: 0;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     overflow: visible;
   }
@@ -168,29 +168,30 @@
 
   .deck-table th,
   .deck-table td {
-    padding: 0;
+    padding: var(--dims-table-cell-pad-y) var(--dims-table-cell-pad-x);
     border: 0;
     text-align: left;
     vertical-align: middle;
   }
 
   .deck-table thead th {
-    height: 48px;
-    padding: 0 12px;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    background: var(--dims-canvas);
-    border-bottom: 1px solid var(--dims-line);
+    height: var(--dims-table-header-h);
+    padding: 0 var(--dims-table-cell-pad-x);
+    color: var(--dims-table-header-color);
+    font-size: var(--dims-table-header-font-size);
+    font-weight: var(--dims-table-header-font-weight);
+    line-height: var(--dims-table-header-line-height);
+    background: var(--dims-table-header-bg);
+    border-bottom: var(--dims-table-divider-width) solid var(--dims-table-divider-color);
   }
 
   .deck-table thead th:first-child {
     padding-left: var(--dims-space-3);
-    border-top-left-radius: var(--dims-radius);
+    border-top-left-radius: var(--dims-radius-card);
   }
 
   .deck-table thead th:last-child {
-    border-top-right-radius: var(--dims-radius);
+    border-top-right-radius: var(--dims-radius-card);
   }
 
   .count-head {
@@ -221,16 +222,16 @@
   }
 
   .deck-table tbody tr + tr > * {
-    border-top: 1px solid var(--dims-line);
+    border-top: var(--dims-table-divider-width) solid var(--dims-table-divider-color);
   }
 
   .group-row > * {
-    height: 64px;
+    height: var(--dims-table-row-h);
     background: var(--dims-tint);
   }
 
   .deck-row > * {
-    height: 64px;
+    height: var(--dims-table-row-h);
     background: var(--dims-paper);
   }
 
@@ -399,11 +400,11 @@
   }
 
   .deck-table tbody tr:last-child > *:first-child {
-    border-bottom-left-radius: var(--dims-radius);
+    border-bottom-left-radius: var(--dims-radius-card);
   }
 
   .deck-table tbody tr:last-child > *:last-child {
-    border-bottom-right-radius: var(--dims-radius);
+    border-bottom-right-radius: var(--dims-radius-card);
   }
 
   @media (max-width: 767px) {

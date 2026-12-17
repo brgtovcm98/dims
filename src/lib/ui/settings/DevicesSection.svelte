@@ -468,7 +468,7 @@
   .card {
     background: var(--dims-paper);
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     padding: var(--dims-space-2);
     display: flex;
     flex-direction: column;
@@ -523,7 +523,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--dims-space-2);
     padding: var(--dims-space-2);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-soft);
   }
 
@@ -608,7 +608,7 @@
     padding: 10px 12px;
     border: 1px solid var(--dims-line);
     border-bottom: 0;
-    border-radius: var(--dims-radius) var(--dims-radius) 0 0;
+    border-radius: var(--dims-radius-card) var(--dims-radius-card) 0 0;
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
     font-weight: 600;
@@ -621,12 +621,12 @@
     display: flex;
     flex-direction: column;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
   }
 
   .device-table-head + .device-list {
     border-top: 0;
-    border-radius: 0 0 var(--dims-radius) var(--dims-radius);
+    border-radius: 0 0 var(--dims-radius-card) var(--dims-radius-card);
   }
 
   .device-row {

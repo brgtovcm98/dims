@@ -494,7 +494,7 @@
     gap: var(--dims-space-2);
     padding: var(--dims-space-2);
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     min-width: 0;
   }

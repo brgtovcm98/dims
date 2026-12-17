@@ -1014,9 +1014,9 @@
 
   .editor-page {
     width: 100%;
-    max-width: 1056px;
+    max-width: calc(var(--dims-page-w) + var(--dims-page-pad-x) * 2);
     margin: 0 auto;
-    padding: 42px 60px var(--dims-space-4);
+    padding: 42px var(--dims-page-pad-x) var(--dims-space-4);
     gap: var(--dims-space-3);
   }
 

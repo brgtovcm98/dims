@@ -71,7 +71,7 @@
     min-width: 0;
     background: var(--dims-paper);
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-lg);
+    border-radius: var(--dims-radius-card);
     padding: var(--dims-space-2) 0;
   }
 

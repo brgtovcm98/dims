@@ -643,9 +643,13 @@
   .preview-pane {
     background: var(--dims-paper);
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius-lg);
+    border-radius: var(--dims-radius-card);
     padding: var(--dims-space-2);
     gap: var(--dims-space-1);
+  }
+
+  .preview-pane {
+    border-radius: var(--dims-radius-lg);
   }
 
   .palette-head h4,
@@ -934,7 +938,7 @@
     gap: 6px;
     padding: var(--dims-space-2);
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     min-width: 0;
   }

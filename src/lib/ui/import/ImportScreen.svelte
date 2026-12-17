@@ -100,10 +100,10 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--dims-space-3);
     width: 100%;
-    max-width: 1120px;
+    max-width: calc(var(--dims-page-w) + var(--dims-page-pad-x) * 2);
     min-width: 0;
     margin: 0 auto;
-    padding: var(--dims-space-4);
+    padding: 42px var(--dims-page-pad-x) var(--dims-space-4);
     color: var(--dims-ink);
   }
 
@@ -168,7 +168,7 @@
     align-items: center;
     gap: 0;
     min-width: 0;
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-soft);
   }
 
@@ -228,6 +228,12 @@
 
   .step-label {
     white-space: nowrap;
+  }
+
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .import-screen {
+      padding: 32px var(--dims-space-3) var(--dims-space-4);
+    }
   }
 
   @media (max-width: 767px) {

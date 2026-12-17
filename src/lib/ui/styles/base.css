@@ -88,8 +88,8 @@ button {
 }
 
 .dims-page {
-  padding: var(--dims-space-4);
-  max-width: 1120px;
+  padding: 42px var(--dims-page-pad-x) var(--dims-space-4);
+  max-width: calc(var(--dims-page-w) + var(--dims-page-pad-x) * 2);
   margin: 0 auto;
   width: 100%;
 }
@@ -105,7 +105,7 @@ button {
 .dims-card {
   background: var(--dims-paper);
   border: 1px solid var(--dims-border);
-  border-radius: var(--dims-radius);
+  border-radius: var(--dims-radius-card);
 }
 
 .dims-stack {
@@ -144,6 +144,12 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .skeleton {
     animation: none;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .dims-page {
+    padding: 32px var(--dims-space-3) var(--dims-space-4);
   }
 }
 

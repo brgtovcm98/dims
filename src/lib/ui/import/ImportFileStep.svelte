@@ -167,7 +167,7 @@
     gap: var(--dims-space-1);
     padding: var(--dims-space-4) var(--dims-space-2);
     border: 1px dashed var(--dims-border-strong);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     text-align: center;
     min-width: 0;
@@ -183,7 +183,7 @@
     place-items: center;
     width: 54px;
     height: 54px;
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-soft);
     color: var(--dims-ink);
   }
@@ -233,7 +233,7 @@
     gap: 6px;
     padding: var(--dims-space-2);
     border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     color: var(--dims-body);
     font-size: var(--dims-text-sm);
@@ -249,7 +249,7 @@
     max-width: 100%;
     overflow-x: auto;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
   }
 
