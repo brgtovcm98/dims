@@ -129,6 +129,65 @@ describe('NoteEditor delete (P05)', () => {
     expect(deleteOps[0]).toMatchObject({ entity: 'note', entity_id: 'note-1' });
     expect(deleteOps[0]!.payload).toMatchObject({ deleted_at: expect.any(Number) });
   });
+
+  it('shows the restored D04 info and keeps the note when canceled', async () => {
+    const runtime = getRuntime();
+    await seedBuiltinData(runtime.db, NOW);
+    await runtime.db.outbox.clear();
+    await seedNote(runtime.db);
+    await runtime.db.card.clear();
+    const seeded = (await runtime.db.note.get('note-1'))!;
+    await runtime.db.note.put({
+      ...seeded,
+      notetype: 'reversed',
+      version_id: 'reversed@1',
+      fields: { front: '見直す', back: '다시 검토하다' },
+      sort_text: '見直す'
+    });
+
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    instances.push(
+      mount(NoteEditor, {
+        target,
+        props: { noteId: 'note-1', mode: 'panel' }
+      })
+    );
+
+    await waitFor(() => buttonByTextOrNull(target, '노트 삭제') !== null);
+    buttonByText(target, '노트 삭제').click();
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    const dialog = document.querySelector<HTMLElement>('.dialog')!;
+    expect(dialog.querySelector('h2')?.textContent).toBe('노트를 삭제할까요?');
+    expect(dialog.querySelector('.path')?.textContent).toBe(
+      'Group / Deck / 見直す · 다시 검토하다'
+    );
+    const labels = [...dialog.querySelectorAll('.stat-label')].map((item) =>
+      item.textContent?.trim()
+    );
+    const values = [...dialog.querySelectorAll('.stat-value')].map((item) =>
+      item.textContent?.trim()
+    );
+    expect(labels).toEqual(['삭제할 노트', '삭제할 카드']);
+    expect(values).toEqual(['1개', '2장']);
+    expect(dialog.querySelector('.warning')?.textContent).toBe(
+      '이 노트에서 만든 카드도 함께 삭제됩니다. 복구할 수 없습니다.'
+    );
+    const confirm = [...dialog.querySelectorAll<HTMLButtonElement>('.actions button')].find(
+      (candidate) => candidate.textContent?.trim() === '노트 삭제'
+    )!;
+    expect(confirm.querySelector('svg')).not.toBeNull();
+
+    [...dialog.querySelectorAll<HTMLButtonElement>('.actions button')]
+      .find((candidate) => candidate.textContent?.trim() === '취소')!
+      .click();
+    await waitFor(() => document.querySelector('.dialog') === null);
+
+    expect((await runtime.db.note.get('note-1'))?.deleted_at).toBeNull();
+    const deleteOps = (await runtime.db.outbox.toArray()).filter((op) => op.kind === 'delete');
+    expect(deleteOps).toHaveLength(0);
+  });
 });
 
 function buttonByTextOrNull(root: ParentNode, text: string): HTMLButtonElement | null {

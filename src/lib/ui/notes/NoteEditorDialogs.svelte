@@ -3,10 +3,13 @@
   import type { NoteTypeDefinition } from '../../shared/types.js';
   import AlertBanner from '../components/AlertBanner.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import NoteDeleteDialog from '../components/NoteDeleteDialog.svelte';
+  import type { NoteDeleteInfo } from './note-delete.js';
   import { buildApplyChangeLine, buildApplySummary } from './note-editor-version.js';
 
   let {
     confirmOpen,
+    deleteInfo,
     onConfirmDelete,
     onCancelDelete,
     leaveOpen,
@@ -24,6 +27,7 @@
     onCancelApply
   }: {
     confirmOpen: boolean;
+    deleteInfo: NoteDeleteInfo | null;
     onConfirmDelete: () => void;
     onCancelDelete: () => void;
     leaveOpen: boolean;
@@ -47,12 +51,9 @@
   );
 </script>
 
-<ConfirmDialog
+<NoteDeleteDialog
   open={confirmOpen}
-  title="노트를 삭제할까요?"
-  description="이 노트와 카드, 태그를 삭제합니다. 삭제 후에는 되돌릴 수 없습니다."
-  confirmLabel="노트 삭제"
-  tone="danger"
+  info={deleteInfo}
   onconfirm={onConfirmDelete}
   oncancel={onCancelDelete}
 />
