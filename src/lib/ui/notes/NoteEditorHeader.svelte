@@ -386,6 +386,29 @@
     }
   }
 
+  :global(html[data-device='phone']) .editor-header.page {
+    padding-bottom: var(--dims-space-2);
+    align-items: center;
+  }
+
+  :global(html[data-device='phone']) .editor-header.page h1 {
+    font-size: var(--dims-text-xl);
+  }
+
+  :global(html[data-device='phone']) .desktop-actions {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .mobile-actions {
+    display: flex;
+  }
+
+  :global(html[data-device='phone']) .mobile-actions .btn {
+    min-height: var(--dims-field-compact-h);
+    padding: 0 12px;
+    border-radius: var(--dims-radius);
+  }
+
   .editor-header.study {
     padding: 0;
     border-bottom: 0;

@@ -548,4 +548,140 @@
       border-radius: var(--dims-radius);
     }
   }
+
+  :global(html[data-device='phone']) .filters {
+    flex-wrap: wrap;
+    gap: var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .search {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+
+  :global(html[data-device='phone']) .search input {
+    min-height: var(--dims-field-h);
+    border-radius: var(--dims-radius);
+  }
+
+  :global(html[data-device='phone']) .filter-chips {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--dims-space-1);
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
+  }
+
+  :global(html[data-device='phone']) .chip-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: var(--dims-field-h);
+    min-height: var(--dims-field-h);
+  }
+
+  :global(html[data-device='phone']) .select-chip,
+  :global(html[data-device='phone']) .type-filter,
+  :global(html[data-device='phone']) .tag-filter {
+    flex: 0 0 auto;
+    width: auto;
+  }
+
+  :global(html[data-device='phone']) .select-chip {
+    padding: 9px 0;
+  }
+
+  :global(html[data-device='phone']) .filter-chips :global(.chip-select select) {
+    height: 26px;
+    min-height: 26px;
+    padding: 4px 8px;
+    border-color: var(--dims-line);
+    border-radius: 999px;
+    background: var(--dims-soft);
+    color: var(--dims-body);
+    font-size: 11px;
+    line-height: 1.45;
+  }
+
+  :global(html[data-device='phone']) .filter-chips :global(.chip-select .select-chevron) {
+    right: 8px;
+  }
+
+  :global(html[data-device='phone']) .filter-chips button {
+    height: 26px;
+    min-height: 26px;
+    padding: 4px 8px;
+    border: 1px solid var(--dims-line);
+    border-radius: 999px;
+    background: var(--dims-soft);
+    color: var(--dims-body);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.45;
+    position: relative;
+  }
+
+  :global(html[data-device='phone']) .filter-chips button::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, var(--dims-field-h));
+    height: max(100%, var(--dims-field-h));
+    transform: translate(-50%, -50%);
+  }
+
+  :global(html[data-device='phone']) .filter-panel .reset {
+    min-height: var(--dims-field-h);
+  }
+
+  :global(html[data-device='phone']) .filter-panel .check {
+    min-height: var(--dims-field-h);
+  }
+
+  :global(html[data-device='phone']) .deck-filter :global(.select-field) {
+    max-width: 92px;
+  }
+
+  :global(html[data-device='phone']) .type-filter :global(.select-field) {
+    max-width: 86px;
+  }
+
+  :global(html[data-device='phone']) .tag-filter :global(.select-field) {
+    max-width: 64px;
+  }
+
+  :global(html[data-device='phone']) .leech-chip {
+    display: inline-flex;
+    flex: 0 0 auto;
+  }
+
+  :global(html[data-device='phone']) .filter-button {
+    min-width: var(--dims-field-h);
+    gap: 4px;
+  }
+
+  :global(html[data-device='phone']) .filter-label,
+  :global(html[data-device='phone']) .filter-chevron {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .leech-chip.active {
+    border-color: var(--dims-ink);
+    background: var(--dims-active);
+    color: var(--dims-ink);
+  }
+
+  :global(html[data-device='phone']) .filter-panel {
+    position: static;
+    width: 100%;
+    max-height: none;
+    margin-top: var(--dims-space-1);
+    border-radius: var(--dims-radius);
+  }
 </style>

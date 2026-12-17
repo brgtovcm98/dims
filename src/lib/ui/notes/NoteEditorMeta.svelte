@@ -181,4 +181,29 @@
       font-size: 11px;
     }
   }
+
+  :global(html[data-device='phone']) .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .deck-field {
+    order: 2;
+  }
+
+  :global(html[data-device='phone']) .type-field {
+    order: 1;
+  }
+
+  :global(html[data-device='phone']) .label-desktop {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .label-mobile {
+    display: inline;
+  }
+
+  :global(html[data-device='phone']) .type-manage {
+    font-size: 11px;
+  }
 </style>

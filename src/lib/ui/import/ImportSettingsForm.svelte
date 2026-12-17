@@ -226,4 +226,14 @@
       padding-top: 0;
     }
   }
+
+  :global(html[data-device='phone']) .settings-row,
+  :global(html[data-device='phone']) .tags-header-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .header-check {
+    padding-top: 0;
+  }
 </style>

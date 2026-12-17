@@ -190,4 +190,18 @@
       min-height: 34px;
     }
   }
+
+  :global(html[data-device='phone']) .mobile-hidden {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .preview-face-toggle {
+    align-self: stretch;
+    justify-content: center;
+  }
+
+  :global(html[data-device='phone']) .preview-face-toggle button {
+    flex: 1;
+    min-height: 34px;
+  }
 </style>

@@ -359,4 +359,75 @@
       content: '취소';
     }
   }
+
+  :global(html[data-device='phone']) .top-bar {
+    min-height: 56px;
+    padding: env(safe-area-inset-top) 0 0;
+    margin: 0 calc(var(--dims-space-2) * -1);
+    padding-left: var(--dims-space-2);
+    padding-right: var(--dims-space-2);
+    background: var(--dims-canvas);
+  }
+
+  :global(html[data-device='phone']) .top-left {
+    gap: 0.25rem;
+  }
+
+  :global(html[data-device='phone']) .header-divider,
+  :global(html[data-device='phone']) .cancel-btn {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .back {
+    min-width: 44px;
+    padding: 0 0.25rem;
+    justify-content: flex-start;
+  }
+
+  :global(html[data-device='phone']) .back span {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .back::after {
+    content: '목록';
+    font-size: var(--dims-text-sm);
+  }
+
+  :global(html[data-device='phone']) .title-wrap h1 {
+    font-size: var(--dims-text-md);
+  }
+
+  :global(html[data-device='phone']) .title-pencil {
+    width: 32px;
+    height: 32px;
+  }
+
+  :global(html[data-device='phone']) .save {
+    min-height: 36px;
+    padding: 0 0.75rem;
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .save-label-full {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .save-label-short {
+    display: inline;
+  }
+
+  :global(html[data-device='phone']) .top-bar.templates-tab .title-wrap h1,
+  :global(html[data-device='phone']) .top-bar.templates-tab .title-pencil {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .top-bar.templates-tab .mobile-template-label {
+    display: inline;
+    font-size: var(--dims-text-md);
+    font-weight: 700;
+  }
+
+  :global(html[data-device='phone']) .top-bar.templates-tab .back::after {
+    content: '취소';
+  }
 </style>

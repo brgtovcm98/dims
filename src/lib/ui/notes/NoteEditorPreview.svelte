@@ -350,6 +350,19 @@
     }
   }
 
+  :global(html[data-device='phone']) .preview-panel {
+    padding: 14px;
+  }
+
+  :global(html[data-device='phone']) .preview-card {
+    min-height: 300px;
+    padding: 14px;
+  }
+
+  :global(html[data-device='phone']) .generated-panel {
+    padding: 14px;
+  }
+
   .preview-panel.study {
     padding: var(--dims-space-2);
     background: var(--dims-tint);

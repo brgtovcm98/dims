@@ -271,4 +271,55 @@
       align-items: flex-start;
     }
   }
+
+  :global(html[data-device='phone']) .mapping-scroll {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+
+  :global(html[data-device='phone']) .mapping-table {
+    min-width: 0;
+    table-layout: auto;
+  }
+
+  :global(html[data-device='phone']) .mapping-table thead {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .mapping-table,
+  :global(html[data-device='phone']) .mapping-table tbody,
+  :global(html[data-device='phone']) .mapping-table tr,
+  :global(html[data-device='phone']) .mapping-table td {
+    display: block;
+    width: 100%;
+  }
+
+  :global(html[data-device='phone']) .mapping-table tr.mapping-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: var(--dims-space-1);
+    padding: 10px;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
+  }
+
+  :global(html[data-device='phone']) .mapping-table td {
+    border: 0;
+    padding: 0;
+  }
+
+  :global(html[data-device='phone']) .mapping-target {
+    display: flex;
+  }
+
+  :global(html[data-device='phone']) .mapping-arrow {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .section-head {
+    align-items: flex-start;
+  }
 </style>

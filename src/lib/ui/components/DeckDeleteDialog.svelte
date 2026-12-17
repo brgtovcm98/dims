@@ -102,4 +102,12 @@
       padding-left: var(--dims-space-2);
     }
   }
+
+  :global(html[data-device='phone']) .stats {
+    padding: 12px var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .stat + .stat {
+    padding-left: var(--dims-space-2);
+  }
 </style>

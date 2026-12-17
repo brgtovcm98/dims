@@ -112,4 +112,8 @@
       padding: var(--dims-space-3);
     }
   }
+
+  :global(html[data-device='phone']) .card {
+    padding: var(--dims-space-3);
+  }
 </style>

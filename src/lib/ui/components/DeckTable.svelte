@@ -466,4 +466,63 @@
       display: none;
     }
   }
+
+  :global(html[data-device='phone']) .col-count {
+    width: 14.5%;
+  }
+
+  :global(html[data-device='phone']) .col-actions {
+    width: 44px;
+  }
+
+  :global(html[data-device='phone']) .deck-table thead th {
+    height: 36px;
+    padding: 0 4px;
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .deck-table thead th:first-child {
+    padding-left: 14px;
+  }
+
+  :global(html[data-device='phone']) .group-row > *,
+  :global(html[data-device='phone']) .deck-row > * {
+    height: 50px;
+  }
+
+  :global(html[data-device='phone']) .name-cell {
+    padding-left: 0 !important;
+    padding-right: 4px !important;
+  }
+
+  :global(html[data-device='phone']) .group-toggle {
+    gap: 6px;
+    padding-left: 10px;
+    font-size: var(--dims-text-md);
+  }
+
+  :global(html[data-device='phone']) .deck-link {
+    gap: 6px;
+    padding-left: 12px;
+  }
+
+  :global(html[data-device='phone']) .deck-row.nested .deck-link {
+    padding-left: var(--dims-space-4);
+  }
+
+  :global(html[data-device='phone']) .count-cell {
+    font-size: var(--dims-text-sm);
+  }
+
+  :global(html[data-device='phone']) .done {
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .actions-cell {
+    padding-right: 2px !important;
+  }
+
+  :global(html[data-device='phone']) .group-study {
+    display: none;
+  }
 </style>

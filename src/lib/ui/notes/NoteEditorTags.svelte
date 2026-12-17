@@ -214,6 +214,30 @@
     }
   }
 
+  :global(html[data-device='phone']) .tag-box {
+    min-height: 41px;
+    padding: 4px 10px;
+    gap: 4px;
+  }
+
+  :global(html[data-device='phone']) .chip {
+    min-height: 24px;
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .tag-box input {
+    min-height: 30px;
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .mobile-tools {
+    display: flex;
+  }
+
+  :global(html[data-device='phone']) .persist-note {
+    font-size: var(--dims-text-xs);
+  }
+
   .tags.study {
     gap: 6px;
   }

@@ -1103,6 +1103,12 @@
     color: var(--dims-ink-muted);
   }
 
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .editor-page {
+      padding: 32px var(--dims-space-3) var(--dims-space-4);
+    }
+  }
+
   @media (max-width: 767px) {
     .editor-page {
       padding: 0 var(--dims-space-2) calc(var(--dims-space-3) + env(safe-area-inset-bottom));
@@ -1124,5 +1130,26 @@
       font-size: var(--dims-text-sm);
       white-space: nowrap;
     }
+  }
+
+  :global(html[data-device='phone']) .editor-page {
+    padding: 0 var(--dims-space-2) calc(var(--dims-space-3) + env(safe-area-inset-bottom));
+    gap: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .new-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .tabs {
+    gap: 1.25rem;
+    overflow-x: auto;
+  }
+
+  :global(html[data-device='phone']) .tabs button {
+    min-height: 44px;
+    font-size: var(--dims-text-sm);
+    white-space: nowrap;
   }
 </style>

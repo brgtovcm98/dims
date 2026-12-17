@@ -36,6 +36,11 @@ test('phone landscape 844×390: home, study and note list keep bottom tabs witho
     await expect(bottomNav.getByRole('link', { name: '홈', exact: true })).toBeVisible();
     await expect(page.locator('aside.sidebar')).toHaveCount(0);
     await expect(page.locator('tr.deck-row').filter({ hasText: deckName })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-device', 'phone');
+    const todayBox = await page.locator('.today-card').boundingBox();
+    const tableBox = await page.locator('.deck-table').boundingBox();
+    expect(todayBox?.width ?? 0).toBeCloseTo(240, 0);
+    expect(tableBox?.x ?? 0).toBeGreaterThan((todayBox?.x ?? 0) + (todayBox?.width ?? 0));
     await expectNoHorizontalOverflow(page);
   });
 
@@ -65,7 +70,48 @@ test('phone landscape 844×390: home, study and note list keep bottom tabs witho
       timeout: 20_000
     });
     await expect(await revealNoteRow(page, front)).toBeVisible();
+    await expect(page.locator('ul.card-list')).toBeVisible();
+    await expect(page.locator('table')).toHaveCount(0);
     await expect(page.locator('nav.bottom')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+
+  await test.step('phone body screens stay on mobile rules in landscape', async () => {
+    await page.goto('/note-types');
+    await expect(page.locator('.mobile-top')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.desktop-header')).toBeHidden();
+    await expectNoHorizontalOverflow(page);
+
+    await page.goto('/note-types/basic');
+    await expect(page.locator('.top-bar')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: '카드 템플릿', exact: true }).click();
+    await expect(page.locator('.blocks-layout')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.mobile-toggle')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await page.goto('/settings');
+    await expect(page.locator('.settings-page')).toBeVisible({ timeout: 20_000 });
+    const settingsTabs = page.locator('.tabs button');
+    await expect(settingsTabs.first()).toHaveCSS('min-height', '44px');
+    await expectNoHorizontalOverflow(page);
+
+    await page.goto('/import');
+    await expect(page.locator('.import-screen')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.mobile-only').first()).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await page.goto(`/study/${deckId}`);
+    const cardArea = page.getByRole('group', { name: '학습 카드 (탭하면 정답 보기)' });
+    await expect(cardArea).toBeVisible({ timeout: 20_000 });
+    await page.locator('summary[aria-label="더보기"]').click();
+    await expect(page.locator('.menu-item').first()).toHaveCSS('min-height', '44px');
+    await page.keyboard.press('Escape');
+    await page.locator('.edit-button').first().click();
+    const editor = page.locator('.editor.study');
+    await expect(editor).toBeVisible({ timeout: 20_000 });
+    await expect(editor).toHaveClass(/sheet/);
+    const editorBox = await editor.boundingBox();
+    expect(editorBox?.width ?? 0).toBe(844);
     await expectNoHorizontalOverflow(page);
   });
 });

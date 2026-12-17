@@ -129,4 +129,8 @@
       min-height: 44px;
     }
   }
+
+  :global(html[data-device='phone']) .btn {
+    min-height: 44px;
+  }
 </style>

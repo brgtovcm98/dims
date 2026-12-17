@@ -439,4 +439,60 @@
       min-width: 128px;
     }
   }
+
+  :global(html[data-device='phone']) th,
+  :global(html[data-device='phone']) td {
+    padding: 0.375rem 0.25rem;
+  }
+
+  :global(html[data-device='phone']) th {
+    font-size: var(--dims-text-xs);
+    white-space: normal;
+    line-height: 1.3;
+  }
+
+  :global(html[data-device='phone']) th:nth-child(1),
+  :global(html[data-device='phone']) td:nth-child(1) {
+    width: 24px;
+  }
+
+  :global(html[data-device='phone']) th:nth-child(3),
+  :global(html[data-device='phone']) td:nth-child(3) {
+    width: 84px;
+  }
+
+  :global(html[data-device='phone']) th:nth-child(4),
+  :global(html[data-device='phone']) td:nth-child(4) {
+    width: 40px;
+  }
+
+  :global(html[data-device='phone']) th:nth-child(5),
+  :global(html[data-device='phone']) td:nth-child(5) {
+    width: 40px;
+  }
+
+  :global(html[data-device='phone']) th:nth-child(6),
+  :global(html[data-device='phone']) td:nth-child(6) {
+    width: 32px;
+  }
+
+  :global(html[data-device='phone']) .field-name {
+    font-size: var(--dims-text-sm);
+    overflow-wrap: anywhere;
+  }
+
+  :global(html[data-device='phone']) .check-cell input[type='checkbox'],
+  :global(html[data-device='phone']) .check-cell input[type='radio'] {
+    width: 16px;
+    height: 16px;
+  }
+
+  :global(html[data-device='phone']) .field-menu summary {
+    width: 28px;
+    height: 28px;
+  }
+
+  :global(html[data-device='phone']) .menu-pop {
+    min-width: 128px;
+  }
 </style>

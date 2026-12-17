@@ -198,4 +198,12 @@
       flex-wrap: wrap;
     }
   }
+
+  :global(html[data-device='phone']) .left-footer {
+    gap: var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .version-slot {
+    flex-wrap: wrap;
+  }
 </style>

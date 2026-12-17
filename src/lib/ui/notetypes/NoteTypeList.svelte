@@ -769,6 +769,41 @@
     font-weight: 600;
   }
 
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .types-page {
+      padding: 32px var(--dims-space-3) var(--dims-space-4);
+    }
+
+    .builtin-row {
+      grid-template-columns: 24px minmax(0, 1fr) auto;
+      grid-template-areas:
+        'lock name copy'
+        '. desc desc'
+        '. meta meta';
+      row-gap: 4px;
+    }
+
+    .lock-icon {
+      grid-area: lock;
+    }
+
+    .builtin-name {
+      grid-area: name;
+    }
+
+    .builtin-desc {
+      grid-area: desc;
+    }
+
+    .builtin-meta {
+      grid-area: meta;
+    }
+
+    .copy-action {
+      grid-area: copy;
+    }
+  }
+
   @media (max-width: 767px) {
     .types-page {
       padding: 0 0 calc(84px + env(safe-area-inset-bottom));
@@ -908,5 +943,144 @@
     .empty-custom {
       padding: var(--dims-space-2);
     }
+  }
+
+  :global(html[data-device='phone']) .types-page {
+    padding: 0 0 calc(84px + env(safe-area-inset-bottom));
+    gap: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .desktop-header,
+  :global(html[data-device='phone']) .section-note,
+  :global(html[data-device='phone']) .bottom-nav,
+  :global(html[data-device='phone']) .type-icon,
+  :global(html[data-device='phone']) .builtin-desc,
+  :global(html[data-device='phone']) .hint {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .mobile-top {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: var(--dims-space-1);
+    min-height: 56px;
+    padding: env(safe-area-inset-top) var(--dims-space-2) 0;
+    border-bottom: 1px solid var(--dims-line);
+    background: var(--dims-canvas);
+  }
+
+  :global(html[data-device='phone']) .mobile-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-sm);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  :global(html[data-device='phone']) .mobile-title {
+    color: var(--dims-ink);
+    font-size: var(--dims-text-md);
+    font-weight: 700;
+  }
+
+  :global(html[data-device='phone']) .mobile-create {
+    justify-self: end;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 32px;
+    padding: 0 10px;
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-ink);
+    color: var(--dims-on-primary);
+    font-size: var(--dims-text-sm);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  :global(html[data-device='phone']) .type-section {
+    padding: 0 var(--dims-space-2);
+    gap: var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .section-head h2 {
+    font-size: var(--dims-text-xs);
+    color: var(--dims-ink-muted);
+    font-weight: 600;
+  }
+
+  :global(html[data-device='phone']) .desktop-label {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .mobile-label {
+    display: inline;
+  }
+
+  :global(html[data-device='phone']) .type-card {
+    padding: var(--dims-space-2);
+    gap: var(--dims-space-1);
+    align-items: flex-start;
+  }
+
+  :global(html[data-device='phone']) .type-main {
+    gap: 4px;
+  }
+
+  :global(html[data-device='phone']) .type-name-link {
+    font-size: var(--dims-text-md);
+  }
+
+  :global(html[data-device='phone']) .meta {
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .row-actions .action-btn {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .more-menu summary {
+    width: 36px;
+    height: 36px;
+  }
+
+  :global(html[data-device='phone']) .builtin-list {
+    border-radius: var(--dims-radius);
+  }
+
+  :global(html[data-device='phone']) .builtin-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: var(--dims-space-1);
+    min-height: 0;
+    padding: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .lock-icon {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .builtin-name {
+    font-size: var(--dims-text-md);
+  }
+
+  :global(html[data-device='phone']) .builtin-meta {
+    grid-column: 1;
+    font-size: var(--dims-text-xs);
+    white-space: normal;
+  }
+
+  :global(html[data-device='phone']) .copy-action {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    min-height: 32px;
+    padding: 0 var(--dims-space-1);
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .empty-custom {
+    padding: var(--dims-space-2);
   }
 </style>

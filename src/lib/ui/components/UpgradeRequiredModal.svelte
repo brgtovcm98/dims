@@ -111,4 +111,8 @@
       padding: var(--dims-space-3);
     }
   }
+
+  :global(html[data-device='phone']) .dialog {
+    padding: var(--dims-space-3);
+  }
 </style>

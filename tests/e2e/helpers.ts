@@ -666,7 +666,11 @@ export async function openSecondDevice(
  * row enters the rendered window (docs/J 8절 "노트 목록").
  */
 export async function revealNoteRow(page: Page, text: string): Promise<Locator> {
-  const isPhone = await page.evaluate(() => window.matchMedia('(max-width: 767px)').matches);
+  const isPhone = await page.evaluate(
+    () =>
+      document.documentElement.dataset.device === 'phone' ||
+      window.matchMedia('(max-width: 767px)').matches
+  );
   const rowSelector = isPhone
     ? 'ul.card-list li.note-card[data-note-card]'
     : 'table[aria-label="노트 목록"] tbody tr[data-note-row]';

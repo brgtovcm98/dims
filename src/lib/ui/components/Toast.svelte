@@ -86,4 +86,8 @@
       bottom: calc(76px + env(safe-area-inset-bottom));
     }
   }
+
+  :global(html[data-device='phone']) .toasts {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
 </style>

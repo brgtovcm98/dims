@@ -34,6 +34,14 @@ test('tablet 768px: home, study and note list avoid overflow and keep the detail
     await expect(page.locator('aside.sidebar')).toBeVisible();
     await expect(page.locator('nav.bottom')).toHaveCount(0);
     await expect(page.locator('tr.deck-row').filter({ hasText: deckName })).toBeVisible();
+    const todayCard = page.locator('.today-card');
+    await expect
+      .poll(() =>
+        todayCard.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+      )
+      .toBe(2);
+    const titleBox = await page.locator('.today-head h1').boundingBox();
+    expect(titleBox?.height ?? 0).toBeLessThan(60);
     await expectNoHorizontalOverflow(page);
   });
 
@@ -73,5 +81,36 @@ test('tablet 768px: home, study and note list avoid overflow and keep the detail
 
     await panel.getByRole('button', { name: '편집 닫기' }).click();
     await expect(panel).toBeHidden();
+  });
+
+  await test.step('note type list and block template tablet layout', async () => {
+    await page.goto('/note-types');
+    await expect(page.locator('.desktop-header h1')).toBeVisible({ timeout: 20_000 });
+    const builtinDesc = page.locator('.builtin-desc').first();
+    await expect(builtinDesc).toBeVisible();
+    const descBox = await builtinDesc.boundingBox();
+    expect(descBox?.width ?? 0).toBeGreaterThan(200);
+    expect(descBox?.height ?? 0).toBeLessThan(40);
+    const copyButton = page.locator('.copy-action').first();
+    const copyBox = await copyButton.boundingBox();
+    expect((copyBox?.x ?? 0) + (copyBox?.width ?? 0)).toBeLessThanOrEqual(768);
+    await expectNoHorizontalOverflow(page);
+
+    await page.goto('/note-types/basic');
+    await expect(page.locator('.top-bar')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: '카드 템플릿', exact: true }).click();
+    const layout = page.locator('.blocks-layout');
+    await expect(layout).toBeVisible({ timeout: 20_000 });
+    await expect
+      .poll(() =>
+        layout.evaluate((el) => getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length)
+      )
+      .toBe(1);
+    await expect(page.locator('.palette-pane')).toBeVisible();
+    await expect(page.locator('.editor-pane')).toBeVisible();
+    await expect(page.locator('.preview-pane')).toBeVisible();
+    const previewBox = await page.locator('.preview-pane').boundingBox();
+    expect((previewBox?.x ?? 0) + (previewBox?.width ?? 0)).toBeLessThanOrEqual(768);
+    await expectNoHorizontalOverflow(page);
   });
 });

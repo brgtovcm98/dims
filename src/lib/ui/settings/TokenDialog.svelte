@@ -388,4 +388,26 @@
       flex: 1 1 auto;
     }
   }
+
+  :global(html[data-device='phone']) .overlay {
+    place-items: end center;
+    padding: 0;
+  }
+
+  :global(html[data-device='phone']) .dialog {
+    width: 100%;
+    max-height: 90vh;
+    border-radius: var(--dims-radius) var(--dims-radius) 0 0;
+    padding: var(--dims-space-2);
+    padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
+  }
+
+  :global(html[data-device='phone']) .token-box {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  :global(html[data-device='phone']) .actions :global(.btn) {
+    flex: 1 1 auto;
+  }
 </style>

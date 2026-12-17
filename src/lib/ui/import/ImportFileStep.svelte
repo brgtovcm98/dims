@@ -320,4 +320,35 @@
       display: none;
     }
   }
+
+  :global(html[data-device='phone']) .desktop-only {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .mobile-only {
+    display: inline;
+  }
+
+  :global(html[data-device='phone']) .dropzone {
+    padding: var(--dims-space-3) var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .upload-badge {
+    width: 44px;
+    height: 44px;
+    font-size: var(--dims-text-xs);
+    font-weight: 700;
+  }
+
+  :global(html[data-device='phone']) .drop-title {
+    font-size: var(--dims-text-md);
+  }
+
+  :global(html[data-device='phone']) .drop-limits {
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .format-example {
+    display: none;
+  }
 </style>

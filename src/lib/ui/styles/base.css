@@ -161,3 +161,16 @@ button {
     font-size: var(--dims-text-lg);
   }
 }
+
+html[data-device='phone'] {
+  scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+
+html[data-device='phone'] .dims-page {
+  padding: var(--dims-space-2);
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+
+html[data-device='phone'] h1 {
+  font-size: var(--dims-text-lg);
+}

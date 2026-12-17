@@ -289,4 +289,43 @@
       padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
     }
   }
+
+  :global(html[data-device='phone']) .overlay {
+    place-items: end center;
+    padding: 0;
+  }
+
+  :global(html[data-device='phone']) .dialog {
+    width: 100%;
+    max-height: 88vh;
+    border-radius: var(--dims-radius) var(--dims-radius) 0 0;
+    padding: var(--dims-space-2);
+    padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
+  }
+
+  :global(html[data-device='phone']) .dialog.wide {
+    padding: 0;
+  }
+
+  :global(html[data-device='phone']) .chip-row {
+    padding-bottom: var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .wide .chip-row {
+    padding: var(--dims-space-2) var(--dims-space-2) 0;
+  }
+
+  :global(html[data-device='phone']) .wide .head {
+    padding: var(--dims-space-2) var(--dims-space-2) 0;
+  }
+
+  :global(html[data-device='phone']) .wide .body {
+    padding: var(--dims-space-2) var(--dims-space-2) var(--dims-space-3);
+    gap: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .wide .actions {
+    padding: var(--dims-space-2);
+    padding-bottom: calc(var(--dims-space-2) + env(safe-area-inset-bottom));
+  }
 </style>

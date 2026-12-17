@@ -62,4 +62,12 @@
       flex: 1 1 0;
     }
   }
+
+  :global(html[data-device='phone']) .step-footer {
+    flex-wrap: nowrap;
+  }
+
+  :global(html[data-device='phone']) .step-footer :global(.btn) {
+    flex: 1 1 0;
+  }
 </style>

@@ -56,6 +56,7 @@
 
   function updateDevice(): void {
     phone = detectDevice() === 'phone';
+    document.documentElement.dataset.device = phone ? 'phone' : 'desktop';
   }
 
   onMount(() => {
@@ -75,7 +76,10 @@
         });
     }
     window.addEventListener('resize', updateDevice);
-    return () => window.removeEventListener('resize', updateDevice);
+    return () => {
+      window.removeEventListener('resize', updateDevice);
+      delete document.documentElement.dataset.device;
+    };
   });
 </script>
 
@@ -241,5 +245,15 @@
       min-width: 44px;
       padding: 0 12px;
     }
+  }
+
+  :global(html[data-device='phone']) .global-banner {
+    padding: var(--dims-space-2) var(--dims-space-2) 0;
+  }
+
+  :global(html[data-device='phone']) .banner-button {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
   }
 </style>

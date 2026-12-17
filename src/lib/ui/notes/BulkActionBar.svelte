@@ -260,4 +260,55 @@
       right: 0;
     }
   }
+
+  :global(html[data-device='phone']) .bulk {
+    left: 12px;
+    right: 12px;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    transform: none;
+    width: auto;
+    max-width: none;
+    flex-wrap: wrap;
+    gap: var(--dims-space-2);
+    padding: 10px 12px;
+  }
+
+  :global(html[data-device='phone']) .bulk-selection {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  :global(html[data-device='phone']) .bulk-actions {
+    flex-wrap: wrap;
+    width: 100%;
+    row-gap: var(--dims-space-2);
+    column-gap: var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .bulk button:not(.menu-item) {
+    min-height: 32px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  :global(html[data-device='phone']) .bulk .clear::after,
+  :global(html[data-device='phone']) .bulk .bulk-actions > button::after,
+  :global(html[data-device='phone']) .bulk .more-button::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, var(--dims-field-h));
+    height: max(100%, var(--dims-field-h));
+    transform: translate(-50%, -50%);
+  }
+
+  :global(html[data-device='phone']) .bulk .more-button {
+    min-width: 30px;
+    padding: 0 6px;
+  }
+
+  :global(html[data-device='phone']) .bulk .more-pop {
+    right: 0;
+  }
 </style>

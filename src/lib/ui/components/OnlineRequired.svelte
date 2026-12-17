@@ -193,4 +193,71 @@
       display: none;
     }
   }
+
+  :global(html[data-device='phone']) .online-required {
+    padding: var(--dims-space-2);
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+
+  :global(html[data-device='phone']) .offline-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+    min-height: 35px;
+    padding: var(--dims-space-1) 12px;
+    border: 1px solid color-mix(in srgb, var(--dims-learning) 30%, var(--dims-border));
+    border-radius: var(--dims-radius);
+    background: var(--dims-surface-warning);
+    color: var(--dims-learning);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  :global(html[data-device='phone']) .strip-left {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dims-space-1);
+  }
+
+  :global(html[data-device='phone']) .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  :global(html[data-device='phone']) .strip-age {
+    font-weight: 500;
+  }
+
+  :global(html[data-device='phone']) .center {
+    padding: var(--dims-space-2) 0;
+  }
+
+  :global(html[data-device='phone']) .box {
+    padding: var(--dims-space-3);
+  }
+
+  :global(html[data-device='phone']) .actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  :global(html[data-device='phone']) .home-link {
+    width: 100%;
+    min-height: var(--dims-field-h);
+  }
+
+  :global(html[data-device='phone']) .actions :global(.btn) {
+    width: 100%;
+    height: var(--dims-field-h);
+    min-height: var(--dims-field-h);
+  }
+
+  :global(html[data-device='phone']) .divider,
+  :global(html[data-device='phone']) .help {
+    display: none;
+  }
 </style>

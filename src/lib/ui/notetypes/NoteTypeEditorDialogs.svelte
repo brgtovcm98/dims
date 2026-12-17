@@ -348,4 +348,8 @@
       font-size: var(--dims-text-md);
     }
   }
+
+  :global(html[data-device='phone']) .save-stat-value {
+    font-size: var(--dims-text-md);
+  }
 </style>
