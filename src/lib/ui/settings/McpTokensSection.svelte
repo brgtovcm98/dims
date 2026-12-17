@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import AlertBanner from '../components/AlertBanner.svelte';
+  import Badge from '../components/Badge.svelte';
   import Button from '../components/Button.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import Select from '../components/Select.svelte';
@@ -441,7 +442,7 @@
                       item.token_id ? tokenNameById.get(item.token_id) : null
                     )}
                   </td>
-                  <td><span class="action-badge">{auditActionLabel(item.action)}</span></td>
+                  <td><Badge label={auditActionLabel(item.action)} /></td>
                   <td class="summary">{auditSummaryLabel(item.action, item.summary)}</td>
                 </tr>
               {/each}
@@ -629,19 +630,6 @@
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
     word-break: break-word;
-  }
-
-  .action-badge {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 0 var(--dims-space-1);
-    border-radius: 999px;
-    background: var(--dims-soft);
-    color: var(--dims-ink);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    white-space: nowrap;
   }
 
   .empty-state {

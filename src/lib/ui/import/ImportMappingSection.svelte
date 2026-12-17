@@ -1,5 +1,6 @@
 <script lang="ts">
   import AlertBanner from '../components/AlertBanner.svelte';
+  import Badge from '../components/Badge.svelte';
   import Select from '../components/Select.svelte';
   import { mappingEquals } from './model.js';
   import type { ImportFlowState } from './flow.svelte.js';
@@ -76,7 +77,7 @@
                     {/each}
                   </Select>
                   {#if current.kind !== 'ignore' && mappingEquals(current, flow.autoMapping[index])}
-                    <span class="auto-badge">자동 매핑</span>
+                    <Badge label="자동 매핑" tone="success" class="auto-badge" />
                   {/if}
                 </div>
               </td>
@@ -204,19 +205,6 @@
     gap: 4px;
     min-width: 0;
     flex: 1;
-  }
-
-  .auto-badge {
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    min-height: 20px;
-    padding: 0 var(--dims-space-1);
-    border-radius: 999px;
-    background: var(--dims-surface-success);
-    color: var(--dims-review);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
   }
 
   @media (max-width: 767px) {

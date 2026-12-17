@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import Checkbox from '../components/Checkbox.svelte';
+  import StatusPill from '../components/StatusPill.svelte';
   import { formatDue, statusLabel, type NoteListItem } from './model.js';
   import {
     buildVirtualPlan,
@@ -126,10 +127,14 @@
               >
                 {row.sortText || '(빈 노트)'}
               </a>
-              <span class="status-badge status-{row.status}">
-                <span class="status-dot" aria-hidden="true"></span>
-                {statusLabel(row.status)}
-              </span>
+              <StatusPill
+                label={statusLabel(row.status)}
+                tone={row.status === 'active'
+                  ? 'review'
+                  : row.status === 'pending_delete'
+                    ? 'danger'
+                    : 'neutral'}
+              />
             </div>
             <p class="card-subtitle">{row.subtitle || '\u00a0'}</p>
             <p class="card-chips">
@@ -252,43 +257,6 @@
   .card-title:hover,
   .card-title:focus-visible {
     text-decoration: underline;
-  }
-
-  .status-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    flex: 0 0 auto;
-    min-height: 24px;
-    padding: 0 9px;
-    border-radius: 999px;
-    background: var(--dims-soft);
-    color: var(--dims-body);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-  }
-
-  .status-badge.status-active {
-    background: var(--dims-surface-success);
-    color: var(--dims-review);
-  }
-
-  .status-badge.status-draft {
-    background: var(--dims-soft);
-    color: var(--dims-body);
-  }
-
-  .status-badge.status-pending_delete {
-    background: var(--dims-surface-alert);
-    color: var(--dims-danger);
-  }
-
-  .status-dot {
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: currentColor;
   }
 
   .card-subtitle {

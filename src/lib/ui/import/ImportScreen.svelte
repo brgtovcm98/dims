@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import Badge from '../components/Badge.svelte';
   import Button from '../components/Button.svelte';
   import Icon from '../components/Icon.svelte';
   import { createHttpImportApi, type ImportApi } from './contract.js';
@@ -48,7 +49,7 @@
   <header class="head">
     <div class="title-row">
       <h1>임포트</h1>
-      <span class="online-chip">온라인 전용</span>
+      <span class="online-chip"><Badge label="온라인 전용" /></span>
     </div>
     {#if flow.job && flow.step !== 'file'}
       <div class="head-file">
@@ -125,14 +126,6 @@
   .online-chip {
     display: none;
     align-items: center;
-    min-height: 24px;
-    padding: 0 10px;
-    border: 1px solid var(--dims-border);
-    border-radius: 999px;
-    background: var(--dims-paper);
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
   }
 
   .head-file {
@@ -200,7 +193,7 @@
     min-width: 16px;
     height: 1px;
     margin: 0 var(--dims-space-2);
-    background: var(--dims-border);
+    background: var(--dims-line);
   }
 
   .step-marker {

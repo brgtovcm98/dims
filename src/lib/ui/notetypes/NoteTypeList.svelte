@@ -9,6 +9,7 @@
   import { cloneDefinitionWithNewIds } from '../../core/notetype/index.js';
   import { uuidv7 } from '../../core/ids/uuidv7.js';
   import { getRuntime } from '../runtime.js';
+  import Badge from '../components/Badge.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import Icon from '../components/Icon.svelte';
   import MenuItem from '../components/MenuItem.svelte';
@@ -368,7 +369,7 @@
               <div class="type-main">
                 <div class="title-line">
                   <h3>{item.name}</h3>
-                  <span class="pill soft">보관됨</span>
+                  <Badge label="보관됨" />
                 </div>
                 <p class="meta">
                   필드 {item.fieldCount}개 · 템플릿 {item.templateCount}개
@@ -613,20 +614,6 @@
 
   .hint {
     font-size: var(--dims-text-xs);
-  }
-
-  .pill {
-    padding: 2px var(--dims-space-1);
-    border-radius: 999px;
-    background: var(--dims-active);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-  }
-
-  .pill.soft {
-    color: var(--dims-ink-muted);
-    background: var(--dims-soft);
-    border: 1px solid var(--dims-border);
   }
 
   .row-actions {

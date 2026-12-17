@@ -38,6 +38,7 @@
   import BlockTemplateEditor from './BlockTemplateEditor.svelte';
   import HtmlCssEditor from './HtmlCssEditor.svelte';
   import NoteTypeEditorHeader from './NoteTypeEditorHeader.svelte';
+  import Tabs from '../components/Tabs.svelte';
   import NoteTypeFirstTemplate from './NoteTypeFirstTemplate.svelte';
   import NoteTypeEditorDialogs from './NoteTypeEditorDialogs.svelte';
   import { buildFirstCardPreview } from './note-type-preview.js';
@@ -747,26 +748,23 @@
 
       <NoteTypeFirstTemplate preview={firstCardPreview} db={store.db} online={app.online} />
     {:else}
-      <nav class="tabs" aria-label="노트 유형 편집 탭">
-        <button
-          type="button"
-          class:active={activeTab === 'fields'}
-          aria-current={activeTab === 'fields' ? 'page' : undefined}
-          aria-label="필드"
-          onclick={() => changeTab('fields')}
-        >
-          필드 <span class="tab-count">{draft.fields.length}</span>
-        </button>
-        <button
-          type="button"
-          class:active={activeTab === 'templates'}
-          aria-current={activeTab === 'templates' ? 'page' : undefined}
-          aria-label="카드 템플릿"
-          onclick={() => changeTab('templates')}
-        >
-          카드 템플릿 <span class="tab-count">{draft.templates.length}</span>
-        </button>
-      </nav>
+      <Tabs
+        tag="nav"
+        semantics="page"
+        densePhone
+        ariaLabel="노트 유형 편집 탭"
+        items={[
+          { id: 'fields', label: '필드', count: draft.fields.length, ariaLabel: '필드' },
+          {
+            id: 'templates',
+            label: '카드 템플릿',
+            count: draft.templates.length,
+            ariaLabel: '카드 템플릿'
+          }
+        ]}
+        value={activeTab}
+        onchange={(id) => changeTab(id as 'fields' | 'templates')}
+      />
 
       {#if activeTab === 'templates'}
         <section class="templates-panel" aria-label="카드 템플릿">
@@ -934,27 +932,6 @@
     max-width: 420px;
   }
 
-  .tabs {
-    display: flex;
-    gap: 4px;
-    border-bottom: 1px solid var(--dims-border);
-  }
-
-  .tabs button {
-    min-height: 40px;
-    padding: 0 12px;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    background: transparent;
-    color: var(--dims-ink-muted);
-    font-weight: 600;
-  }
-
-  .tabs button.active {
-    border-bottom-color: var(--dims-ink);
-    color: var(--dims-ink);
-  }
-
   .notice,
   .error {
     padding: var(--dims-space-1) var(--dims-space-2);
@@ -1057,42 +1034,6 @@
     margin: 0;
   }
 
-  .tabs {
-    gap: 2rem;
-    border-bottom: 1px solid var(--dims-line);
-  }
-
-  .tabs button {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 46px;
-    padding: 0 0 0.75rem;
-    margin-bottom: -1px;
-    border-bottom: 3px solid transparent;
-    font-size: var(--dims-text-md);
-    font-weight: 600;
-  }
-
-  .tabs button.active {
-    border-bottom-color: var(--dims-ink);
-    font-weight: 700;
-  }
-
-  .tab-count {
-    display: inline-grid;
-    place-items: center;
-    min-width: 1.375rem;
-    height: 1.375rem;
-    padding: 0 0.375rem;
-    border-radius: 0.25rem;
-    background: var(--dims-soft);
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-    line-height: 1;
-  }
-
   .fields-panel {
     gap: var(--dims-space-2);
   }
@@ -1127,17 +1068,6 @@
       grid-template-columns: minmax(0, 1fr);
       gap: var(--dims-space-2);
     }
-
-    .tabs {
-      gap: 1.25rem;
-      overflow-x: auto;
-    }
-
-    .tabs button {
-      min-height: 44px;
-      font-size: var(--dims-text-sm);
-      white-space: nowrap;
-    }
   }
 
   :global(html[data-device='phone']) .editor-page {
@@ -1148,17 +1078,6 @@
   :global(html[data-device='phone']) .new-meta-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--dims-space-2);
-  }
-
-  :global(html[data-device='phone']) .tabs {
-    gap: 1.25rem;
-    overflow-x: auto;
-  }
-
-  :global(html[data-device='phone']) .tabs button {
-    min-height: 44px;
-    font-size: var(--dims-text-sm);
-    white-space: nowrap;
   }
 
   @media (max-width: 767px) {

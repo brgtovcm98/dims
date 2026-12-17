@@ -21,6 +21,11 @@ const tokenDialog = read('settings/TokenDialog.svelte');
 const upgradeRequiredModal = read('components/UpgradeRequiredModal.svelte');
 const tokensCss = read('styles/tokens.css');
 const appNav = read('components/AppNav.svelte');
+const tabs = read('components/Tabs.svelte');
+const badge = read('components/Badge.svelte');
+const statusPill = read('components/StatusPill.svelte');
+const toast = read('components/Toast.svelte');
+const htmlCssEditor = read('notetypes/HtmlCssEditor.svelte');
 const baseCss = read('styles/base.css');
 const settings = read('settings/SettingsScreen.svelte');
 const selectComponent = read('components/Select.svelte');
@@ -276,8 +281,9 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(confirmDialog).toMatch(
       /:global\(html\[data-device='phone'\]\) \.overlay\s*\{[^}]*place-items:\s*end center;/s
     );
-    expect(settings).toMatch(
-      /:global\(html\[data-device='phone'\]\) \.tabs button\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    expect(settings).toContain("import Tabs from '../components/Tabs.svelte';");
+    expect(tabs).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.underline\.sm button\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
     );
     expect(homePage).toMatch(
       /@media \(orientation: landscape\) and \(max-height: 500px\)[\s\S]*:global\(html\[data-device='phone'\]\) \.home-page\s*\{[^}]*grid-template-columns:\s*240px minmax\(0,\s*1fr\);/s
@@ -308,8 +314,9 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(noteTypeList).toMatch(
       /\.more-menu summary::after\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
     );
-    expect(settings).toMatch(
-      /@media \(max-width: 767px\)[\s\S]*\.tabs button\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
+    expect(settings).toContain('<Tabs');
+    expect(tabs).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.underline\.sm button\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
     );
   });
 
@@ -564,5 +571,117 @@ describe('Figma typography scale and input specs (H 2절, J 10절)', () => {
     expect(noteEditor).toMatch(
       /:global\(html\[data-device='phone'\]\) \.field\.block textarea\s*\{[^}]*font-size:\s*var\(--dims-text-14\);/s
     );
+  });
+});
+describe('Figma tabs, badges, toast and navigation (H 2절, J 10절)', () => {
+  it('defines the shared tabs, badge and toast tokens', () => {
+    expect(tokensCss).toContain('--dims-tabs-underline-h: 46px;');
+    expect(tokensCss).toContain('--dims-tabs-underline-h-compact: 39px;');
+    expect(tokensCss).toContain('--dims-tabs-underline-h-code: 36px;');
+    expect(tokensCss).toContain('--dims-tabs-underline-h-phone: 40px;');
+    expect(tokensCss).toContain('--dims-tabs-underline-indicator: 3px;');
+    expect(tokensCss).toContain('--dims-tabs-underline-indicator-compact: 2px;');
+    expect(tokensCss).toContain('--dims-tabs-segmented-h: 34px;');
+    expect(tokensCss).toContain('--dims-tabs-segmented-pad: 4px;');
+    expect(tokensCss).toContain('--dims-tabs-segmented-item-h: 26px;');
+    expect(tokensCss).toContain('--dims-badge-h: 22px;');
+    expect(tokensCss).toContain('--dims-badge-radius: 4px;');
+    expect(tokensCss).toContain('--dims-badge-sm-size: 18px;');
+    expect(tokensCss).toContain('--dims-status-pill-h: 24px;');
+    expect(tokensCss).toContain('--dims-status-pill-radius: 999px;');
+    expect(tokensCss).toContain('--dims-toast-radius: 8px;');
+    expect(tokensCss).toContain('--dims-toast-pad-x: 16px;');
+    expect(tokensCss).toContain('--dims-toast-pad-y: 12px;');
+    expect(tokensCss).toContain('--dims-toast-font-size: 13px;');
+  });
+
+  it('uses the shared Tabs component across settings, notes, editors and code tabs', () => {
+    expect(settings).toContain("import Tabs from '../components/Tabs.svelte';");
+    expect(settings).toContain('<Tabs');
+    expect(noteList).toContain("import Tabs from '../components/Tabs.svelte';");
+    expect(noteList).toContain('<Tabs');
+    expect(noteTypeEditor).toContain("import Tabs from '../components/Tabs.svelte';");
+    expect(noteTypeEditor).toContain('<Tabs');
+    expect(htmlCssEditor).toContain("import Tabs from '../components/Tabs.svelte';");
+    expect(htmlCssEditor).toContain('<Tabs');
+    expect(noteEditor).toContain("import Tabs from '../components/Tabs.svelte';");
+    expect(noteEditor).toContain('<Tabs');
+    expect(noteEditorHeader).toContain("import Tabs from '../components/Tabs.svelte';");
+    expect(noteEditorHeader).toContain('<Tabs');
+    expect(tabs).toContain("role={semantics === 'tabs' ? 'tablist' : undefined}");
+    expect(tabs).toContain("role={semantics === 'tabs' ? 'tab' : undefined}");
+    expect(tabs).toContain('aria-selected=');
+    expect(tabs).toContain('aria-pressed=');
+    expect(tabs).toContain(
+      "aria-current={semantics === 'page' ? (selected ? 'page' : undefined) : undefined}"
+    );
+    expect(tabs).toContain('ArrowRight');
+    expect(tabs).toContain('ArrowLeft');
+    expect(tabs).toContain('Home');
+    expect(tabs).toContain('End');
+    expect(tabs).toMatch(
+      /\.underline\.code button\s*\{[^}]*border-bottom-width:\s*var\(--dims-tabs-underline-indicator-compact\);/s
+    );
+    expect(tabs).toMatch(/\.underline\s*\{[^}]*border-bottom:\s*1px solid var\(--dims-line\);/s);
+    expect(tabs).toMatch(/\.segmented\s*\{[^}]*background:\s*var\(--dims-soft\);/s);
+    expect(tabs).toMatch(
+      /\.segmented button\.active\s*\{[^}]*background:\s*var\(--dims-paper\);[^}]*box-shadow:\s*var\(--dims-shadow-control\);/s
+    );
+    expect(noteList).toContain('semantics="pressed"');
+    expect(noteTypeEditor).toContain('semantics="page"');
+    expect(htmlCssEditor).toContain('size="code"');
+    expect(htmlCssEditor).toContain('ariaLabel="템플릿 코드 종류"');
+    expect(noteList).not.toContain('aria-pressed={filters.tab');
+  });
+
+  it('uses shared badges and StatusPill for counts and status chips', () => {
+    expect(badge).toMatch(
+      /\.badge\s*\{[^}]*height:\s*var\(--dims-badge-h\);[^}]*border-radius:\s*var\(--dims-badge-radius\);/s
+    );
+    expect(badge).toMatch(/\.small\s*\{[^}]*height:\s*var\(--dims-badge-sm-size\);/s);
+    expect(badge).toMatch(/\.round\s*\{[^}]*border-radius:\s*999px;/s);
+    expect(appNav).toContain("import Badge from './Badge.svelte';");
+    expect(appNav).toContain('<Badge label={badgeText} tone="active" small round />');
+    expect(noteCardList).toContain("import StatusPill from '../components/StatusPill.svelte';");
+    expect(noteCardList).toContain('<StatusPill');
+    expect(statusPill).toMatch(
+      /\.pill\s*\{[^}]*height:\s*var\(--dims-status-pill-h\);[^}]*padding:\s*0 var\(--dims-status-pill-pad-x\);[^}]*border-radius:\s*var\(--dims-status-pill-radius\);/s
+    );
+    expect(importScreen).toContain('<Badge label="온라인 전용" />');
+    expect(read('import/ImportMappingSection.svelte')).toContain('class="auto-badge"');
+    expect(noteTypeList).toContain('<Badge label="보관됨" />');
+  });
+
+  it('pins the toast bottom-right and keeps phone clear of the bottom tabs', () => {
+    expect(toast).toMatch(
+      /\.toasts\s*\{[^}]*right:\s*24px;[^}]*bottom:\s*20px;[^}]*max-width:\s*calc\(100vw - 48px\);/s
+    );
+    expect(toast).toMatch(
+      /\.toast\s*\{[^}]*padding:\s*var\(--dims-toast-pad-y\) var\(--dims-toast-pad-x\);[^}]*border-radius:\s*var\(--dims-toast-radius\);[^}]*background:\s*var\(--dims-ink\);[^}]*box-shadow:\s*var\(--dims-shadow-popover\);/s
+    );
+    expect(toast).toContain('aria-label="알림 닫기"');
+    expect(toast).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.toasts\s*\{[^}]*right:\s*16px;[^}]*bottom:\s*calc\(76px \+ env\(safe-area-inset-bottom\)\);/s
+    );
+    expect(toast).toMatch(
+      /:global\(html\[data-device='phone'\]\) \.toasts\s*\{[^}]*bottom:\s*calc\(76px \+ env\(safe-area-inset-bottom\)\);/s
+    );
+  });
+
+  it('uses --dims-line for navigation dividers and aligns sidebar/bottom tab metrics', () => {
+    expect(appNav).toMatch(
+      /\.sidebar\s*\{[^}]*padding:\s*var\(--dims-space-2\) 14px;[^}]*border-right:\s*1px solid var\(--dims-line\);/s
+    );
+    expect(appNav).toMatch(/\.status-block\s*\{[^}]*border-top:\s*1px solid var\(--dims-line\);/s);
+    expect(appNav).toMatch(/\.bottom\s*\{[^}]*border-top:\s*1px solid var\(--dims-line\);/s);
+    expect(appNav).toMatch(
+      /\.links a\s*\{[^}]*min-height:\s*42px;[^}]*border-radius:\s*var\(--dims-radius\);/s
+    );
+    expect(appNav).toMatch(
+      /\.tabs a\.active\s*\{[^}]*color:\s*var\(--dims-ink\);[^}]*font-weight:\s*var\(--dims-font-weight-semibold\);/s
+    );
+    expect(appNav).not.toContain('border-top: 1px solid var(--dims-border)');
+    expect(appNav).not.toContain('border-right: 1px solid var(--dims-border)');
+    expect(importScreen).not.toContain('background: var(--dims-border)');
   });
 });
