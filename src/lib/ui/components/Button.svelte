@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  type Variant = 'primary' | 'secondary' | 'danger' | 'reject' | 'ghost';
+  type Variant = 'primary' | 'secondary' | 'danger' | 'reject' | 'soft-danger' | 'ghost';
 
   let {
     variant = 'secondary',
@@ -46,12 +46,13 @@
     justify-content: center;
     gap: var(--dims-space-1);
     min-height: var(--dims-button-h);
-    padding: 0 var(--dims-space-2);
-    border-radius: var(--dims-radius);
+    padding: 0 var(--dims-button-pad-x);
+    border-radius: var(--dims-button-radius);
     border: 1px solid transparent;
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-    line-height: 1;
+    font-size: var(--dims-button-font-size);
+    font-weight: var(--dims-button-font-weight);
+    line-height: var(--dims-button-line-height);
+    letter-spacing: var(--dims-button-letter-spacing);
     white-space: nowrap;
     transition:
       background 120ms ease,
@@ -89,8 +90,15 @@
 
   .reject {
     background: var(--dims-paper);
-    border-color: var(--dims-danger);
+    border-color: var(--dims-border);
     color: var(--dims-danger);
+  }
+
+  .soft-danger {
+    background: var(--dims-surface-alert);
+    border-color: var(--dims-border-danger);
+    color: var(--dims-danger);
+    padding: var(--dims-button-pad-y) var(--dims-button-pad-x);
   }
 
   .ghost {

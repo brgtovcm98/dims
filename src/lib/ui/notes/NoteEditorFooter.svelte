@@ -67,16 +67,18 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: var(--dims-space-1);
     min-height: var(--dims-button-h);
-    padding: 0 var(--dims-space-2);
+    padding: 0 var(--dims-button-pad-x);
     border: 1px solid transparent;
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-button-radius);
     background: var(--dims-paper);
     color: var(--dims-ink);
     font: inherit;
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
+    font-size: var(--dims-button-font-size);
+    font-weight: var(--dims-button-font-weight);
+    line-height: var(--dims-button-line-height);
+    letter-spacing: var(--dims-button-letter-spacing);
     cursor: pointer;
     white-space: nowrap;
   }
@@ -152,5 +154,15 @@
 
   .study-footer.sheet .study-footer-note {
     font-size: var(--dims-text-xs);
+  }
+
+  @media (max-width: 767px) {
+    .btn {
+      min-height: var(--dims-field-h);
+    }
+  }
+
+  :global(html[data-device='phone']) .btn {
+    min-height: var(--dims-field-h);
   }
 </style>

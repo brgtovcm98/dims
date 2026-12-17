@@ -345,7 +345,7 @@
               <div class="device-action">
                 {#if !device.current && device.revokedAt === null}
                   <Button
-                    variant="reject"
+                    variant="soft-danger"
                     ariaLabel={`${device.name} 폐기`}
                     onclick={() => (revokeTarget = device)}
                   >

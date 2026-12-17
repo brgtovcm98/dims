@@ -461,13 +461,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.375rem;
+    gap: var(--dims-space-1);
     min-height: var(--dims-button-h);
-    padding: 0 var(--dims-space-2);
+    padding: 0 var(--dims-button-pad-x);
     border: 1px solid transparent;
-    border-radius: var(--dims-radius);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
+    border-radius: var(--dims-button-radius);
+    font-size: var(--dims-button-font-size);
+    font-weight: var(--dims-button-font-weight);
+    line-height: var(--dims-button-line-height);
+    letter-spacing: var(--dims-button-letter-spacing);
     white-space: nowrap;
   }
 
@@ -724,7 +726,7 @@
   }
 
   .copy-action {
-    min-height: 40px;
+    min-height: var(--dims-button-h);
   }
 
   .empty-custom {
@@ -935,9 +937,7 @@
     .copy-action {
       grid-column: 2;
       grid-row: 1 / span 2;
-      min-height: 32px;
-      padding: 0 var(--dims-space-1);
-      font-size: var(--dims-text-xs);
+      min-height: var(--dims-field-h);
     }
 
     .empty-custom {
@@ -1075,9 +1075,7 @@
   :global(html[data-device='phone']) .copy-action {
     grid-column: 2;
     grid-row: 1 / span 2;
-    min-height: 32px;
-    padding: 0 var(--dims-space-1);
-    font-size: var(--dims-text-xs);
+    min-height: var(--dims-field-h);
   }
 
   :global(html[data-device='phone']) .empty-custom {
