@@ -56,9 +56,7 @@ const onlineLayout = read('../../routes/(online)/+layout.svelte');
 const onlineRequired = read('components/OnlineRequired.svelte');
 const textField = read('components/TextField.svelte');
 const deckDialog = read('components/DeckDialog.svelte');
-const noteEditorHeader = read('notes/NoteEditorHeader.svelte');
 const noteEditorToolbar = read('notes/NoteEditorToolbar.svelte');
-const noteTypeEditorHeader = read('notetypes/NoteTypeEditorHeader.svelte');
 const generalSettings = read('settings/GeneralSettingsSection.svelte');
 
 function zIndex(source: string, selector: string): number {
