@@ -879,6 +879,9 @@ describe('design final B: detail, import, settings, note types and phone fixes (
     );
     expect(noteEditorHeader).toMatch(
       /\.study-head-cancel\s*\{[^}]*min-width:\s*var\(--dims-field-h\);[^}]*min-height:\s*var\(--dims-field-h\);/s
+    );
+  });
+});
 
 describe('Figma design final A (H 2절, J 10절)', () => {
   const appNavSource = appNav;
