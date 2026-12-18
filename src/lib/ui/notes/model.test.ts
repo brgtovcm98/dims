@@ -18,6 +18,7 @@ import {
   filterNoteItems,
   findDuplicateNote,
   formatDue,
+  parseNoteTab,
   statusLabel
 } from './model.js';
 
@@ -330,5 +331,14 @@ describe('formatDue and duplicates', () => {
     expect(statusLabel('active')).toBe('활성');
     expect(statusLabel('draft')).toBe('초안');
     expect(statusLabel('pending_delete')).toBe('삭제 대기');
+  });
+
+  it('parses the P04 tab deep-link query and falls back to notes', () => {
+    expect(parseNoteTab('review')).toBe('review');
+    expect(parseNoteTab('notes')).toBe('notes');
+    expect(parseNoteTab('unknown')).toBe('notes');
+    expect(parseNoteTab('')).toBe('notes');
+    expect(parseNoteTab(null)).toBe('notes');
+    expect(parseNoteTab(undefined)).toBe('notes');
   });
 });

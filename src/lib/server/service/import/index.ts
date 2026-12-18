@@ -45,6 +45,7 @@ import {
   IMPORT_SAMPLE_ROWS
 } from '../../../shared/limits.js';
 import { deck, importJob, note, noteType, noteTypeVersion } from '../../db/schema.js';
+import { drainStream } from '../../http/body.js';
 import type { ServiceContext } from '../context.js';
 import { DomainError } from '../errors.js';
 import {
@@ -138,25 +139,21 @@ async function readUploadBytes(
   const chunks: Uint8Array[] = [];
   let size = 0;
 
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      size += value.byteLength;
-      if (size > IMPORT_MAX_BYTES) {
-        await reader.cancel().catch(() => undefined);
-        throw payloadTooLarge('import file exceeds 10MB', {
-          reason: 'bytes',
-          max_bytes: IMPORT_MAX_BYTES
-        });
-      }
-      chunks.push(value);
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.byteLength === 0) continue;
+    size += value.byteLength;
+    if (size > IMPORT_MAX_BYTES) {
+      // Do not reader.cancel(): adapter-node's cancel destroys the request
+      // socket before the 413 JSON response can be delivered.
+      await drainStream(reader);
+      throw payloadTooLarge('import file exceeds 10MB', {
+        reason: 'bytes',
+        max_bytes: IMPORT_MAX_BYTES
+      });
     }
-  } catch (error) {
-    if (error instanceof DomainError) throw error;
-    await reader.cancel().catch(() => undefined);
-    throw error;
+    chunks.push(value);
   }
 
   const output = new Uint8Array(size);

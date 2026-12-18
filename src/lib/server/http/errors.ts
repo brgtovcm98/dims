@@ -47,6 +47,16 @@ export function fail(
   return errorResponse(DOMAIN_ERROR_STATUS[code], code, message, details);
 }
 
+/**
+ * adapter-node raises a 413 SvelteKitError when BODY_SIZE_LIMIT is exceeded.
+ * Identify it by its public status instead of importing SvelteKit internals.
+ */
+export function isPayloadTooLargeError(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 413
+  );
+}
+
 export function toErrorResponse(error: unknown): Response {
   if (isDomainError(error)) {
     return errorResponse(error.status, error.code, error.message, error.details);
@@ -58,6 +68,10 @@ export function toErrorResponse(error: unknown): Response {
       details[issue.path.join('.') || '_'] = issue.message;
     }
     return fail('invalid_input', 'Request validation failed', details);
+  }
+
+  if (isPayloadTooLargeError(error)) {
+    return fail('payload_too_large', 'Request body exceeds size limit');
   }
 
   return fail('internal', 'Internal server error');
