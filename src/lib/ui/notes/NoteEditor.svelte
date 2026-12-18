@@ -169,6 +169,9 @@
   );
   let saveLabel = $derived(noteId ? '변경 사항 저장' : '노트 저장');
   let isCustomType = $derived(!isBuiltinNoteTypeId(selectedTypeId));
+  let showTemplateSelect = $derived(
+    Boolean(definition && isCustomType && definition.templates.length > 1)
+  );
 
   $effect(() => {
     onDirtyChange?.(dirty);
@@ -530,6 +533,11 @@
   function stepPreview(delta: number) {
     if (previewCards.length === 0) return;
     activePreview = (activePreview + delta + previewCards.length) % previewCards.length;
+  }
+
+  function selectPreview(index: number) {
+    if (!Number.isInteger(index) || index < 0 || index >= previewCards.length) return;
+    activePreview = index;
   }
 
   async function refreshPreview() {
@@ -1121,9 +1129,11 @@
             {original}
             {settings}
             {isCustomType}
+            {showTemplateSelect}
             db={store.db}
             online={app.online}
             onStepPreview={stepPreview}
+            onSelectPreview={selectPreview}
           />
         </section>
       {/if}
@@ -1263,10 +1273,11 @@
     gap: 4px;
     min-width: 0;
     max-width: 100%;
-    padding: 14px 18px;
+    padding: 10px 18px 12px;
   }
 
   .field + .field {
+    margin-top: 0;
     border-top: 1px solid var(--dims-line);
   }
 
@@ -1275,9 +1286,9 @@
   }
 
   .field.compact {
-    grid-template-columns: 108px minmax(0, 1fr);
+    grid-template-columns: 107px minmax(0, 1fr);
     align-items: center;
-    gap: var(--dims-space-1);
+    gap: 0;
     min-height: 50px;
     padding: 0 18px;
   }
@@ -1313,7 +1324,7 @@
     border: 0;
     border-radius: 0;
     background: transparent;
-    padding: 12px 0;
+    padding: 8px 0;
     resize: vertical;
     line-height: var(--dims-leading-normal);
     font-size: var(--dims-text-14);
@@ -1322,12 +1333,12 @@
   }
 
   .field.block textarea {
-    min-height: 64px;
+    min-height: 0;
   }
 
   .field.compact textarea {
-    min-height: 44px;
-    padding: 12px 0;
+    min-height: 0;
+    padding: 8px 0;
     resize: vertical;
     line-height: var(--dims-leading-normal);
     font-size: var(--dims-text-14);
@@ -1717,5 +1728,177 @@
 
   .editor.study.sheet .preview-pane {
     padding: 0;
+  }
+
+  @media (max-width: 767px) {
+    .editor .field-box,
+    .editor.study .field-box {
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+    }
+
+    .editor:not(.study) .fields {
+      gap: 12px;
+    }
+
+    .editor.study .fields {
+      gap: 14px;
+    }
+
+    .editor .field,
+    .editor .field.compact,
+    .editor.study .field,
+    .editor.study .field.compact {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+      min-height: 0;
+      padding: 0;
+      border-top: 0;
+      background: transparent;
+    }
+
+    .editor .field + .field,
+    .editor.study .field + .field {
+      border-top: 0;
+    }
+
+    .editor .field:focus-within,
+    .editor.study .field:focus-within {
+      background: transparent;
+    }
+
+    .editor .field-label,
+    .editor.study .field-label {
+      align-items: center;
+      color: var(--dims-ink);
+      font-size: var(--dims-text-xs);
+      font-weight: 700;
+      line-height: 1.45;
+    }
+
+    .editor textarea,
+    .editor .field.block textarea,
+    .editor .field.compact textarea,
+    .editor.study textarea,
+    .editor.study .field.block textarea,
+    .editor.study .field.compact textarea {
+      min-height: 0;
+      padding: 10px 12px;
+      border: 1px solid var(--dims-border-control);
+      border-radius: var(--dims-field-box-radius);
+      background: var(--dims-paper);
+      color: var(--dims-ink);
+      font-size: var(--dims-text-14);
+      font-weight: var(--dims-font-weight-medium);
+      line-height: var(--dims-leading-normal);
+      resize: vertical;
+    }
+
+    .editor .media-cell,
+    .editor.study .media-cell {
+      align-items: center;
+      min-height: 46px;
+      padding: 6px 12px;
+      border: 1px solid var(--dims-border-control);
+      border-radius: var(--dims-field-box-radius);
+      background: var(--dims-paper);
+    }
+
+    .editor .field.block .media-cell,
+    .editor.study .field.block .media-cell {
+      padding-top: 6px;
+    }
+
+    .editor .attach-button {
+      min-height: 32px;
+    }
+  }
+
+  :global(html[data-device='phone']) .editor .field-box,
+  :global(html[data-device='phone']) .editor.study .field-box {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  :global(html[data-device='phone']) .editor:not(.study) .fields {
+    gap: 12px;
+  }
+
+  :global(html[data-device='phone']) .editor.study .fields {
+    gap: 14px;
+  }
+
+  :global(html[data-device='phone']) .editor .field,
+  :global(html[data-device='phone']) .editor .field.compact,
+  :global(html[data-device='phone']) .editor.study .field,
+  :global(html[data-device='phone']) .editor.study .field.compact {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-height: 0;
+    padding: 0;
+    border-top: 0;
+    background: transparent;
+  }
+
+  :global(html[data-device='phone']) .editor .field + .field,
+  :global(html[data-device='phone']) .editor.study .field + .field {
+    border-top: 0;
+  }
+
+  :global(html[data-device='phone']) .editor .field:focus-within,
+  :global(html[data-device='phone']) .editor.study .field:focus-within {
+    background: transparent;
+  }
+
+  :global(html[data-device='phone']) .editor .field-label,
+  :global(html[data-device='phone']) .editor.study .field-label {
+    align-items: center;
+    color: var(--dims-ink);
+    font-size: var(--dims-text-xs);
+    font-weight: 700;
+    line-height: 1.45;
+  }
+
+  :global(html[data-device='phone']) .editor textarea,
+  :global(html[data-device='phone']) .editor .field.block textarea,
+  :global(html[data-device='phone']) .editor .field.compact textarea,
+  :global(html[data-device='phone']) .editor.study textarea,
+  :global(html[data-device='phone']) .editor.study .field.block textarea,
+  :global(html[data-device='phone']) .editor.study .field.compact textarea {
+    min-height: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--dims-border-control);
+    border-radius: var(--dims-field-box-radius);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-14);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: var(--dims-leading-normal);
+    resize: vertical;
+  }
+
+  :global(html[data-device='phone']) .editor .media-cell,
+  :global(html[data-device='phone']) .editor.study .media-cell {
+    align-items: center;
+    min-height: 46px;
+    padding: 6px 12px;
+    border: 1px solid var(--dims-border-control);
+    border-radius: var(--dims-field-box-radius);
+    background: var(--dims-paper);
+  }
+
+  :global(html[data-device='phone']) .editor .field.block .media-cell,
+  :global(html[data-device='phone']) .editor.study .field.block .media-cell {
+    padding-top: 6px;
+  }
+
+  :global(html[data-device='phone']) .editor .attach-button {
+    min-height: 32px;
   }
 </style>
