@@ -45,12 +45,18 @@
 - 미디어 다중 첨부 시 클라이언트는 한 요청에 여러 파일을 묶지 않고 파일 1개씩 순차 업로드한다(F 문서 4절).
 - 비루트 사용자로 실행, `/data`만 쓰기 가능. 호스트 바인드 디렉터리 `./data`는 컨테이너 사용자와 같은 uid/gid(10001) 소유로 미리 만든다.
 
+### 정상 종료
+- adapter-node가 `SIGTERM`/`SIGINT`를 받아 새 연결을 받지 않고 진행 중 요청이 끝나기를 기다린다. `SHUTDOWN_TIMEOUT`(초, 기본 30)을 넘긴 연결은 강제로 닫고, 모든 연결이 닫히면 `sveltekit:shutdown` 이벤트를 보낸다(공식 adapter-node "Graceful shutdown").
+- 앱은 `sveltekit:shutdown`을 받으면 새 백그라운드 작업 예약(다음 백업·재시도)을 멈추고, 진행 중인 백업·정리 작업이 있으면 끝날 때까지 최대 10초 기다린다. 한도를 넘기면 그 작업을 포기하고 계속 진행한다. 그다음 SQLite 연결을 닫고(WAL 체크포인트 `PRAGMA wal_checkpoint(TRUNCATE)` 포함), 자기 pid가 만든 `app.lock`만 지우고 종료 코드 0으로 프로세스를 끝낸다. 신호가 여러 번 와도 정리는 한 번만 실행한다.
+- `docker-compose.yml`의 `app` 서비스는 `stop_grace_period: 20s`와 `SHUTDOWN_TIMEOUT: 5`를 둔다. 최악의 종료 시간은 진행 중 요청 대기 5초 + 백업 작업 대기 10초로 15초 이내이며 Docker 유예 20초 안에 끝난다. 기본 `SHUTDOWN_TIMEOUT`(30초)를 그대로 두면 Docker 기본 유예(10초)에 먼저 SIGKILL되어 락 해제·DB 닫기가 실행되지 않으므로 두 값을 함께 맞춘다.
+
 ### docker-compose.yml (개요)
 ```yaml
 services:
   app:
     image: srs:${APP_TAG}   # 날짜 태그, 되돌리기용
     restart: unless-stopped
+    stop_grace_period: 20s
     environment:
       ORIGIN: ${ORIGIN}
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH}
@@ -58,6 +64,7 @@ services:
       PORT: 3000
       HOST: 0.0.0.0
       BODY_SIZE_LIMIT: 25M
+      SHUTDOWN_TIMEOUT: 5
     volumes:
       - ./data:/data
     healthcheck:
@@ -151,7 +158,7 @@ services:
   - 자동 재시작: 도커 데몬 쪽에서 앱 프로세스를 SIGKILL하면 `RestartCount` 1로 다시 올라와 `healthy`가 되고 `/healthz`가 `200`이다. `docker restart`도 정상 복귀했다.
   - 볼륨 권한: uid 10001 소유 디렉터리는 정상 동작하고, `root` 소유 비어 있지 않은 볼륨은 `unable to open database file`로 즉시 종료(exit 1)한다. 그래서 `./data`를 10001 소유로 미리 만드는 규칙이 필요하다. Rancher Desktop의 바인드 마운트는 컨테이너 안에서 소유자가 항상 10001로 보여 호스트 쪽 소유권 거부는 재현하지 못했다(named volume으로 확인).
 - 확인하지 못한 것: 호스트 재부팅·도커 데몬 재시작 뒤 복구(운영 호스트에서 확인), 04:30 정규 백업 시각 실행, Linux 호스트의 바인드 마운트 소유권, `cloudflared` 연동.
-- 관찰: `docker stop`/`docker compose stop`은 앱이 SIGTERM을 처리하지 않아 종료 유예 뒤 SIGKILL(exit 137)로 끝나고 `app.lock`이 남는다. 복원 스크립트의 `--force-stale-lock`이 이 경우를 위한 것이다. SQLite WAL은 비정상 종료에도 안전하므로 이번에는 코드를 바꾸지 않았다.
+- 관찰(당시): `docker stop`/`docker compose stop`은 앱이 SIGTERM을 처리하지 않아 종료 유예 뒤 SIGKILL(exit 137)로 끝나고 `app.lock`이 남는다. 복원 스크립트의 `--force-stale-lock`이 이 경우를 위한 것이다. SQLite WAL은 비정상 종료에도 안전하므로 이번에는 코드를 바꾸지 않았다. 이후 2절 "정상 종료" 규칙대로 SIGTERM/SIGINT 시 락 해제·DB 닫기·종료 코드 0 처리를 추가했다.
 
 ### 점검 기록 (2026-12-18, 2회차)
 - 방법: 임시 `DATA_DIR`·합성 비밀번호 해시로 직접 띄운 `node build` 서버(`127.0.0.1` 로컬 포트)에만 요청했다. 공개 터널·실데이터·외부 스캐너는 쓰지 않았다. 1회차 '한계' 항목만 다시 점검했다.
