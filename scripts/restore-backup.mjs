@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
-import { hostname as currentHostname } from 'node:os';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync
+} from 'node:fs';
+import { hostname as currentHostname, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
@@ -70,51 +78,62 @@ function validateBackup(backupPath, migrationsDir) {
   if (known.size === 0) throw new Error('migration journal is empty');
   const latest = Math.max(...known);
 
-  let db;
+  // Backups are WAL-mode databases, so opening one in place (even readonly) creates
+  // -shm/-wal sidecar files next to it. Validate a temporary copy instead and leave
+  // the backup directory and the backup file bytes untouched.
+  const tempDir = mkdtempSync(join(tmpdir(), 'dims-restore-validate-'));
   try {
-    db = new Database(backupPath, { readonly: true, fileMustExist: true });
-  } catch {
-    throw new Error('backup file is not a valid SQLite database');
-  }
-  try {
-    const checks = db.prepare('PRAGMA quick_check').all();
-    const firstValue = checks.length > 0 ? Object.values(checks[0])[0] : undefined;
-    if (checks.length !== 1 || firstValue !== 'ok') {
-      throw new Error('backup failed SQLite quick_check');
-    }
+    const candidatePath = join(tempDir, 'backup.db');
+    copyFileSync(backupPath, candidatePath);
 
-    const tables = new Set(
-      db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
-        .all()
-        .map((row) => row.name)
-    );
-    for (const required of ['__drizzle_migrations', 'server_sync_state', 'settings']) {
-      if (!tables.has(required)) {
-        throw new Error(`backup is missing required table: ${required}`);
+    let db;
+    try {
+      db = new Database(candidatePath, { readonly: true, fileMustExist: true });
+    } catch {
+      throw new Error('backup file is not a valid SQLite database');
+    }
+    try {
+      const checks = db.prepare('PRAGMA quick_check').all();
+      const firstValue = checks.length > 0 ? Object.values(checks[0])[0] : undefined;
+      if (checks.length !== 1 || firstValue !== 'ok') {
+        throw new Error('backup failed SQLite quick_check');
       }
-    }
 
-    const migrationRow = db
-      .prepare('SELECT max(created_at) AS last FROM __drizzle_migrations')
-      .get();
-    const applied = migrationRow?.last;
-    if (typeof applied !== 'number' || !known.has(applied)) {
-      throw new Error('backup migration version is unknown or incompatible');
-    }
-    if (applied > latest) {
-      throw new Error('backup is from a newer schema than this app');
-    }
+      const tables = new Set(
+        db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .all()
+          .map((row) => row.name)
+      );
+      for (const required of ['__drizzle_migrations', 'server_sync_state', 'settings']) {
+        if (!tables.has(required)) {
+          throw new Error(`backup is missing required table: ${required}`);
+        }
+      }
 
-    const state = db
-      .prepare("SELECT id, epoch FROM server_sync_state WHERE id = 'singleton'")
-      .get();
-    if (!state || typeof state.epoch !== 'string') {
-      throw new Error('backup is missing server_sync_state');
+      const migrationRow = db
+        .prepare('SELECT max(created_at) AS last FROM __drizzle_migrations')
+        .get();
+      const applied = migrationRow?.last;
+      if (typeof applied !== 'number' || !known.has(applied)) {
+        throw new Error('backup migration version is unknown or incompatible');
+      }
+      if (applied > latest) {
+        throw new Error('backup is from a newer schema than this app');
+      }
+
+      const state = db
+        .prepare("SELECT id, epoch FROM server_sync_state WHERE id = 'singleton'")
+        .get();
+      if (!state || typeof state.epoch !== 'string') {
+        throw new Error('backup is missing server_sync_state');
+      }
+      return { oldEpoch: state.epoch };
+    } finally {
+      db.close();
     }
-    return { oldEpoch: state.epoch };
   } finally {
-    db.close();
+    rmSync(tempDir, { recursive: true, force: true });
   }
 }
 
