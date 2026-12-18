@@ -25,26 +25,26 @@ A~G 문서의 단순화된 요구사항을 구현하는 데 필요한 화면을 
 ### 탐색 메뉴
 | 기기 | 형태 | 항목 |
 |---|---|---|
-| PC (폭 1024px 이상)·태블릿 | 왼쪽 사이드바 | 상단 로고 아이콘 + "Dims" + 접기 버튼(접으면 64px 아이콘 전용, 상태는 `localStorage` 키 `dims.sidebar`에 저장), `+ 노트 추가` 주요 버튼(CTA), 핵심 메뉴 3개(홈, 노트(전체 노트 건수 배지), 설정), 하단 동기화 블록(`C1` 상태 + 마지막 동기화 시각·미전송 건수). 테마 행은 두지 않는다(테마는 P07 설정에 있음) |
-| 폰 (폭 768px 미만, 또는 가로로 돌린 폰) | 아래쪽 탭 4개 + 상단 공통 헤더 | 상단 헤더: 로고 + "Dims" + 우측 연결 상태 칩(`C1`, 예: 동기화 완료). 아래쪽 탭: 홈, 추가, 노트(전체 노트 건수 배지), 설정 |
+| PC (폭 1024px 이상)·태블릿 | 왼쪽 사이드바 | 상단 로고 아이콘 + "Dims" + 접기 버튼(접으면 64px 아이콘 전용, 상태는 `localStorage` 키 `dims.sidebar`에 저장), `+ 노트 추가` 주요 버튼(CTA), 핵심 메뉴 3개(홈, 노트(AI 검토 대기 건수 배지), 설정), 하단 동기화 블록(`C1` 상태 + 마지막 동기화 시각·미전송 건수). 테마 행은 두지 않는다(테마는 P07 설정에 있음) |
+| 폰 (폭 768px 미만, 또는 가로로 돌린 폰) | 아래쪽 탭 4개 + 상단 공통 헤더 | 상단 헤더: 로고 + "Dims" + 우측 연결 상태 칩(`C1`, 예: 동기화 완료). 아래쪽 탭: 홈, 추가, 노트(AI 검토 대기 건수 배지), 설정 |
 | 태블릿 | PC와 같고 사이드바를 접을 수 있음 | |
 
 - 폭이 아니라 기기 종류로 나눈다. 가로로 돌린 폰(예: 844 × 390)은 폭이 768px 이상이어도 아래쪽 탭 4개를 유지한다. 임포트는 탭에 두지 않는다(P06 진입 경로).
 - 탐색 메뉴뿐 아니라 본문 화면의 모바일 규칙도 같은 폰 판정(`detectDevice()`: coarse pointer이고 화면 짧은 변이 768px 미만, 또는 창 폭 768px 미만)을 쓴다. 가로로 돌린 폰은 홈 가로 2열, 카드 목록, 전체 화면 편집·D06 시트, 44px 터치 등 폰 규칙을 쓴다. 홈 가로 배치는 왼쪽 요약 카드 240px와 오른쪽 덱 표를 나란히 두고(가로 Figma `167:6853`), 학습 P03의 가로 배치는 그대로 둔다.
 - 태블릿 폭(768~1023px)은 사이드바를 유지하되 본문 좌우 여백을 24px로 줄인다. 홈 요약 카드는 2×2 그리드, P09 노트 유형 목록의 기본 유형 행은 이름·설명·메타·복제 버튼이 한 글자씩 쪼개지지 않게 재배치하고, P09 카드 템플릿의 블록 편집은 3열 대신 1열 세로 배치(필드 → 앞·뒷면 → 미리보기)로 쌓는다. PC(1024px 이상)와 폰(768px 미만) 레이아웃은 바꾸지 않는다. 태블릿 터치 44px 확대는 보류한다.
-- 노트 배지는 삭제된 노트(`deleted_at` 있음)와 `pending_delete`를 제외한 노트 수(로컬 사본의 `active`·`draft`)를 한 번의 인덱스 count 쿼리로 읽어 표시하고, 노트 테이블 변경 bus 메시지로 갱신한다. 0이면 숨기고 99를 넘으면 `99+`로 표시하며, 접근 가능한 이름은 "노트 N건"이다. 사이드바를 접어도 배지의 접근 가능한 이름은 유지한다.
+- 노트 배지는 AI 검토 대기 건수, 즉 삭제되지 않은 노트(`deleted_at` 없음) 중 `draft`·`pending_delete`인 노트 수를 노트 목록의 AI 검토 탭 배지와 같은 계산(함수·쿼리)으로 표시한다. 로컬 사본에서 한 번의 인덱스 count 쿼리로 읽어 노트 테이블 변경 bus 메시지로 갱신하며, 5만 장 경로(`virtual.ts`)는 바꾸지 않는다. 0이면 숨기고 99를 넘으면 `99+`로 표시하며, 접근 가능한 이름은 "검토 대기 N건"이다. 사이드바를 접어도 배지의 접근 가능한 이름은 유지한다.
 - `/import`에서는 사이드바의 "설정"을 활성 항목으로 강조한다.
 - 모바일 공통 헤더는 화면별 제목·버튼과 섞지 않는다. 각 화면의 페이지 제목·주요 버튼은 본문에 두며, 학습 화면과 폰의 `P09` 목록·편집 화면에서는 공통 헤더를 숨기고 `P09` 목록은 자체 상단 바를 둔다(목록의 아래쪽 탭은 유지, 편집 하위 화면은 탐색 메뉴도 숨긴다).
 
 - 학습 화면에서는 탐색 메뉴를 숨기고 "나가기" 버튼만 둔다.
 - 폰에서 목록을 거쳐 들어가는 편집 하위 화면(`P09`의 `/note-types/[id]`, `/note-types/new`)은 공통 헤더와 아래쪽 탭을 숨기고 자체 헤더에 뒤로·취소·저장 버튼을 둔다. `P09` 목록(`/note-types`)도 공통 헤더 대신 "← 설정 | 노트 유형 | [+ 새 유형]" 자체 상단 바를 쓰고 아래쪽 탭은 유지한다. 편집할 공간을 넓히고, 저장하지 않은 채 다른 탭으로 빠지는 일을 막기 위해서다. 탭 대상인 `P05` 노트 추가·편집은 탭을 유지한다.
 - 기준 폭 360px, 768px, 1280px에서 레이아웃을 확인한다.
-- 사이드바는 배경 `--dims-canvas`, 오른쪽 구분선 `--dims-line` 1px, 좌우 여백 14px, `+ 노트 추가` 196×40px·반경 8px·14px Bold(내용 가운데 정렬), 메뉴 항목 196×42px·반경 8px·항목 간격 6px·15px(비활성 Medium 500·`--dims-body`, 활성 Bold 700·`--dims-active` 배경·`--dims-ink`)이다. 사이드바 노트 건수 배지는 24×22px·반경 8px·`--dims-soft` 배경·`--dims-body` 글자·12px Bold로 공용 `Badge`의 좁은 자리 변형과 구분한다. 하단 동기화 블록 위 구분선은 `--dims-line` 1px·폭 180px로 화면 아래에서 91px 위에 두고, 상태 라벨은 13px Medium, 보조 줄은 12px Regular다. 폰 아래쪽 탭 위 구분선도 `--dims-line` 1px이고, 아래쪽 탭은 배경 `--dims-paper`·높이 56px(안전 영역 별도), 활성 항목은 `--dims-ink`·600, 비활성은 `--dims-ink-muted`·500이며 노트 건수 배지는 `--dims-active` 배경·`--dims-ink` 글자의 18px 원형 배지다. 폰 공통 헤더(`MobileHeader`)와 아래쪽 탭 배경은 `--dims-paper`다.
+- 사이드바는 배경 `--dims-canvas`, 오른쪽 구분선 `--dims-line` 1px, 좌우 여백 14px, `+ 노트 추가` 196×40px·반경 8px·14px Bold(내용 가운데 정렬), 메뉴 항목 196×42px·반경 8px·항목 간격 6px·15px(비활성 Medium 500·`--dims-body`, 활성 Bold 700·`--dims-active` 배경·`--dims-ink`)이다. 사이드바 AI 검토 대기 건수 배지는 24×22px·반경 8px·`--dims-soft` 배경·`--dims-body` 글자·12px Bold로 공용 `Badge`의 좁은 자리 변형과 구분한다. 하단 동기화 블록 위 구분선은 `--dims-line` 1px·폭 180px로 화면 아래에서 91px 위에 두고, 상태 라벨은 13px Medium, 보조 줄은 12px Regular다. 폰 아래쪽 탭 위 구분선도 `--dims-line` 1px이고, 아래쪽 탭은 배경 `--dims-paper`·높이 56px(안전 영역 별도), 활성 항목은 `--dims-ink`·11px Bold 700, 비활성은 `--dims-ink-muted`·500, 아이콘은 21px이며 AI 검토 대기 건수 배지는 `--dims-active` 배경·`--dims-ink` 글자의 17×17px·반경 8px 배지(두 자리 수는 폭이 늘어나되 높이는 17px)다. 폰 공통 헤더(`MobileHeader`)와 아래쪽 탭 배경은 `--dims-paper`다.
 
 ### 탭·배지·토스트
 - **탭(`Tabs`)**: 설정·노트 목록·노트 유형 편집·HTML/CSS 코드·노트 편집(편집/미리보기)의 탭은 공용 `Tabs` 컴포넌트 하나로 그린다. 밑줄 탭은 아래 1px `--dims-line` 구분선 위에 활성 탭만 `--dims-ink` 3px 밑줄(설정은 2px)을 두고, 글자는 15px Medium/1.5·활성 700, 데스크톱 높이 46px(설정 39px, 코드 탭 36px·12px), 폰은 노트 목록 40px·14px, 노트 유형 편집 40px·13px, 설정 44px·12px(터치 44px)다. 탭 사이 간격은 노트 목록 30px·설정 28px·노트 유형 34px이며 가로 스크롤을 허용한다. 탭의 건수 배지는 `Badge`(높이 22px·안쪽 8px·반경 4px·12px 600, `--dims-active` 배경·`--dims-ink` 글자)를 쓴다. 분할 탭(노트 편집·템플릿 방식 전환 등)은 높이 34px·안쪽 4px·항목 26px·반경 8px(항목 6px)·`--dims-soft` 배경에 활성 항목 `--dims-paper`·`--dims-shadow-control`, 12px Medium(활성 600)이다. 폰에서는 2열을 같은 폭으로 채운다.
 - **탭 접근성**: 기존 의미를 유지한다. `role="tablist"`/`role="tab"`·`aria-selected`·`aria-controls`·roving `tabindex`·`id`·`data-testid`가 있던 곳은 그대로 두고, 노트 목록 `aria-pressed`와 노트 유형 편집 `aria-current="page"` 버튼 의미도 바꾸지 않는다. 공용 `Tabs`는 좌우 화살표·Home·End로 활성 탭을 옮기고 새 활성 탭에 포커스를 둔다(라우팅 뒤 비동기로 tab 값이 바뀌는 설정 탭 포함). 임포트 4단계는 탭이 아니라 진행 스테퍼(`ol`·`aria-current="step"`)로 두고 단계 연결선만 `--dims-line`을 쓴다.
-- **배지·상태 칩(`Badge`·`StatusPill`)**: 상태 칩은 높이 24px·좌우 8px·반경 999px·12px 600이다. neutral은 `--dims-soft`/`--dims-ink-muted`, active(추가 제안·이 기기 등)는 `--dims-active`/`--dims-ink`, learning(경고)은 `--dims-surface-warning`/`--dims-learning`, review(활성 상태)는 `--dims-surface-success`/`--dims-review`, danger(삭제 제안·폐기)는 `--dims-surface-alert`/`--dims-danger`다. 노트 카드 상태 배지(활성 `review`, 초안 `neutral`, 삭제 대기 `danger`), 토큰 상태·감사 동작·보관됨·자동 매핑·온라인 전용 같은 중립 칩도 같은 규격(`Badge` 또는 `StatusPill`)을 쓴다. 숫자 배지는 높이 22px·좌우 8px·반경 4px·12px 600(활성 톤은 `--dims-active`/`--dims-ink`), 아래쪽 탭처럼 좁은 자리의 배지는 18px 원형·11px 600(`--dims-active`/`--dims-ink`)이다. 모든 배지의 접근 가능한 이름·`aria-hidden` 규칙은 유지한다.
+- **배지·상태 칩(`Badge`·`StatusPill`)**: 상태 칩은 높이 24px·좌우 8px·반경 999px·12px 600이다. neutral은 `--dims-soft`/`--dims-ink-muted`, active(추가 제안·이 기기 등)는 `--dims-active`/`--dims-ink`, learning(경고)은 `--dims-surface-warning`/`--dims-learning`, review(활성 상태)는 `--dims-surface-success`/`--dims-review`, danger(삭제 제안·폐기)는 `--dims-surface-alert`/`--dims-danger`다. 노트 카드 상태 배지(활성 `review`, 초안 `neutral`, 삭제 대기 `danger`), 토큰 상태·감사 동작·보관됨·자동 매핑·온라인 전용 같은 중립 칩도 같은 규격(`Badge` 또는 `StatusPill`)을 쓴다. 숫자 배지는 높이 22px·좌우 8px·반경 4px·12px 600(활성 톤은 `--dims-active`/`--dims-ink`), 아래쪽 탭처럼 좁은 자리의 배지는 17×17px·반경 8px·11px 600(`--dims-active`/`--dims-ink`)이다. 모든 배지의 접근 가능한 이름·`aria-hidden` 규칙은 유지한다.
 - **토스트(C5)**: 화면 오른쪽 아래(오른쪽 24px·아래 20px)에 내용 폭만큼 짧은 알약으로 띄우고, 최대 폭은 `calc(100vw - 48px)`다. 안쪽 12px/16px·반경 8px·`--dims-ink` 배경·`--dims-on-primary` 글자·13px·`--dims-shadow-popover`, 동작 버튼("편집")은 같은 글자에 밑줄·Bold, 닫기 × 버튼은 접근성을 위해 유지한다. 폰에서는 오른쪽 16px·최대 폭 `calc(100vw - 32px)`로 두고 아래쪽 탭을 가리지 않도록 탭 위(아래 76px + 안전 영역)에 띄운다. `aria-live="polite"`·`role="status"`/`alert`와 4초 큐·닫기 동작은 바꾸지 않는다.
 
 ### 알림 배너
@@ -300,7 +300,7 @@ Figma 파일 `bUNVFiowyMK9UDT9e7cQrS`의 대화상자 프레임(덱 만들기 `5
 | `Switch` | P07 고급 학습의 on/off 3항목 | 네이티브 체크박스 위에 `role="switch"`·`aria-checked`, Toggle On/Off 40×22, `bind:checked`·`disabled`·`aria-*` 유지 |
 | `ConfirmDialog` | D02, D04, D05, D12, P09(템플릿 방식 전환, 새 버전 저장) | 대상 수와 결과를 보여 주는 확인창 |
 | `Tabs` | P04, P05, P07, P09, D06 | 밑줄·분할 탭 공용 컴포넌트. 좌우·Home·End 키 이동, 기존 `role`/`aria-*`/`data-testid` 유지(H 2절) |
-| `Badge` | 탭 건수, 사이드바·아래쪽 탭 노트 건수, 보관됨·자동 매핑·감사 동작·온라인 전용 | 높이 22px·반경 4px·12px 600 숫자·중립 칩. 좁은 자리는 18px 원형(`round`) |
+| `Badge` | 탭 건수, 사이드바·아래쪽 탭 AI 검토 대기 건수, 보관됨·자동 매핑·감사 동작·온라인 전용 | 높이 22px·반경 4px·12px 600 숫자·중립 칩. 아래쪽 탭 배지는 17×17px·반경 8px·11px 600 |
 | `StatusPill` | P04 상태·AI 검토, P07 기기·토큰 상태, P08 오류 칩, C7 | 높이 24px·반경 999px·12px 600 상태 칩, 톤 5종(neutral·active·learning·review·danger) |
 | `Toast` | C5 | 거머리 카드 보류 시 편집 동작 포함. 오른쪽 아래 알약, 닫기 버튼 유지 |
 | `StatusBar` | C1~C3 | 동기화 상태·시계 오차 표시 |

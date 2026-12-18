@@ -11,7 +11,7 @@ import {
   withDb
 } from './helpers';
 
-test('C1 shell: note badge, sidebar collapse persistence and mobile header', async ({
+test('C1 shell: AI review pending badge, sidebar collapse persistence and mobile header', async ({
   context
 }) => {
   const existingCounted = await withDb(
@@ -20,7 +20,10 @@ test('C1 shell: note badge, sidebar collapse persistence and mobile header', asy
         .select({ status: note.status, deletedAt: note.deletedAt })
         .from(note)
         .all()
-        .filter((row) => row.deletedAt === null && row.status !== 'pending_delete').length
+        .filter(
+          (row) =>
+            row.deletedAt === null && (row.status === 'draft' || row.status === 'pending_delete')
+        ).length
   );
   const expectedCount = existingCounted + 3;
   const deckId = await seedDeck({ name: unique('C1 Deck') });
@@ -38,7 +41,13 @@ test('C1 shell: note badge, sidebar collapse persistence and mobile header', asy
     deckId,
     notetype: 'basic',
     status: 'draft',
-    fields: { front: unique('C1 draft'), back: '뒤' }
+    fields: { front: unique('C1 draft 1'), back: '뒤' }
+  });
+  await seedNote({
+    deckId,
+    notetype: 'basic',
+    status: 'draft',
+    fields: { front: unique('C1 draft 2'), back: '뒤' }
   });
   await seedNote({
     deckId,
@@ -49,7 +58,8 @@ test('C1 shell: note badge, sidebar collapse persistence and mobile header', asy
   const deleted = await seedNote({
     deckId,
     notetype: 'basic',
-    fields: { front: unique('C1 deleted'), back: '뒤' }
+    status: 'draft',
+    fields: { front: unique('C1 deleted draft'), back: '뒤' }
   });
   await withDb((db) =>
     db.update(note).set({ deletedAt: Date.now() }).where(eq(note.id, deleted.noteId)).run()
@@ -58,7 +68,7 @@ test('C1 shell: note badge, sidebar collapse persistence and mobile header', asy
   const page = await openWithSession(context);
   await waitForHome(page);
   const isPhone = test.info().project.name.includes('phone');
-  const expectedLabel = `노트 ${expectedCount}건`;
+  const expectedLabel = `검토 대기 ${expectedCount}건`;
   const expectedBadge = expectedCount > 99 ? '99+' : String(expectedCount);
   const notesLink = page.getByRole('link', { name: expectedLabel, exact: true });
   await expect(notesLink).toBeVisible({ timeout: 20_000 });

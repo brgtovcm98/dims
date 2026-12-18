@@ -8,14 +8,15 @@
   import StatusBar from './StatusBar.svelte';
   import { getRuntime } from '../runtime.js';
   import {
-    formatNoteBadge,
-    noteCountAriaLabel,
+    formatReviewBadge,
     readSidebarCollapsed,
+    reviewCountAriaLabel,
     writeSidebarCollapsed
   } from '../shell.js';
+  import { countReviewPendingNotes } from '../notes/review-count.js';
 
   let { phone }: { phone: boolean } = $props();
-  let noteCount = $state(0);
+  let reviewCount = $state(0);
   let collapsed = $state(readSidebarCollapsed());
 
   const homeHref = resolve('/(local)');
@@ -35,8 +36,8 @@
     { id: 'notes', href: notesHref, label: '노트', icon: 'notes' as const },
     { id: 'settings', href: settingsHref, label: '설정', icon: 'settings' as const }
   ];
-  const badgeText = $derived(formatNoteBadge(noteCount));
-  const notesLabel = $derived(noteCountAriaLabel(noteCount));
+  const badgeText = $derived(formatReviewBadge(reviewCount));
+  const notesLabel = $derived(reviewCountAriaLabel(reviewCount));
 
   function active(href: string): boolean {
     const path = page.url.pathname;
@@ -56,15 +57,10 @@
     return path === href;
   }
 
-  async function loadNoteCount(): Promise<void> {
-    const db = getRuntime().db;
-    // One indexed count query over active/draft notes; excludes deleted and
-    // pending_delete notes without loading rows into memory (H 2절, J 2절).
-    noteCount = await db.note
-      .where('status')
-      .anyOf('active', 'draft')
-      .filter((note) => note.deleted_at === null)
-      .count();
+  async function loadReviewCount(): Promise<void> {
+    // Shared indexed count query over alive draft/pending_delete notes; excludes
+    // deleted rows without loading rows into memory (H 2절, J 2절).
+    reviewCount = await countReviewPendingNotes(getRuntime().db);
   }
 
   function toggleSidebar(): void {
@@ -73,9 +69,9 @@
   }
 
   onMount(() => {
-    void loadNoteCount();
+    void loadReviewCount();
     return getRuntime().bus.subscribe((message) => {
-      if (message.tables.includes('note')) void loadNoteCount();
+      if (message.tables.includes('note')) void loadReviewCount();
     });
   });
 </script>
@@ -91,10 +87,10 @@
           aria-label={item.id === 'notes' ? notesLabel : undefined}
         >
           <span class="icon-wrap">
-            <Icon name={item.icon} size={20} />
+            <Icon name={item.icon} size={21} />
             {#if item.id === 'notes' && badgeText}
               <span class="badge-wrap" aria-hidden="true">
-                <Badge label={badgeText} tone="active" small round />
+                <Badge label={badgeText} tone="active" small />
               </span>
             {/if}
           </span>
@@ -141,7 +137,7 @@
               ? notesLabel
               : item.label
             : undefined}
-          title={collapsed ? (item.id === 'notes' ? `노트 ${noteCount}건` : item.label) : undefined}
+          title={collapsed ? (item.id === 'notes' ? notesLabel : item.label) : undefined}
         >
           <Icon name={item.icon} />
           {#if !collapsed}<span class="link-label">{item.label}</span>{/if}
@@ -340,7 +336,7 @@
 
   .tabs a.active {
     color: var(--dims-ink);
-    font-weight: var(--dims-font-weight-semibold);
+    font-weight: var(--dims-font-weight-bold);
   }
 
   .icon-wrap {
@@ -353,6 +349,13 @@
     top: -6px;
     left: 10px;
     display: inline-flex;
+  }
+
+  :global(.bottom .tabs .badge) {
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: var(--dims-radius);
   }
 
   :global(.sidebar .links .badge) {

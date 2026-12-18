@@ -267,6 +267,23 @@ describe('filterNoteItems', () => {
     const review = filterNoteItems(base, { ...EMPTY_FILTERS, tab: 'review' });
     expect(review.map((row) => row.id)).toEqual(['n2']);
     expect(countReviewBadge(base)).toBe(1);
+    const withDraft = buildNoteListItems({
+      notes: [
+        note({ id: 'n-active', status: 'active' }),
+        note({ id: 'n-draft', status: 'draft' }),
+        note({ id: 'n-pending', status: 'pending_delete' }),
+        note({ id: 'n-deleted-draft', status: 'draft', deleted_at: NOW })
+      ],
+      cards: [],
+      tags: [],
+      decks,
+      types,
+      settings
+    });
+    expect(countReviewBadge(withDraft)).toBe(2);
+    expect(
+      filterNoteItems(withDraft, { ...EMPTY_FILTERS, tab: 'review' }).map((row) => row.id)
+    ).toEqual(['n-draft', 'n-pending']);
   });
 
   it('sorts by sort text then id', () => {
