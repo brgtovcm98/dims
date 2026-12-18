@@ -76,13 +76,14 @@
   }
 
   .pane-head {
-    padding: 0 var(--dims-space-2) var(--dims-space-1);
+    padding: 19px 17px 16px;
   }
 
   .pane-head h3 {
     margin: 0;
-    font-size: var(--dims-text-sm);
+    font-size: var(--dims-text-16);
     font-weight: 700;
+    line-height: 1.4;
   }
 
   .small {
@@ -99,9 +100,12 @@
 
   .field-row {
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: var(--dims-space-1) var(--dims-space-2);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    min-height: 43px;
+    padding: 6px 9px 6px var(--dims-space-2);
     border-top: 1px solid var(--dims-line);
   }
 
@@ -109,6 +113,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    flex: 1 1 auto;
     min-width: 0;
   }
 
@@ -130,19 +135,21 @@
 
   .field-add-actions {
     display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
+    gap: 3px;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
   }
 
   .field-add-actions button {
-    min-height: 28px;
-    padding: 0 var(--dims-space-1);
+    min-height: 26px;
+    padding: 0 5px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);
     color: var(--dims-ink-muted);
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
   }
 

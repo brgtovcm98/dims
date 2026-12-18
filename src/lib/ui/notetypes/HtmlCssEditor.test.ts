@@ -71,6 +71,16 @@ describe('HtmlCssEditor', () => {
     expect(textarea(target, '앞면 HTML').value).toBe('<div>{{단어}}</div>');
     expect(target.textContent).toContain('문법 도움말');
     expect(target.textContent).toContain('{{#필드}}');
+    expect(target.querySelector('.editor-shell .editor-tabbar')).not.toBeNull();
+    expect(target.querySelector('.editor-shell .issues')).not.toBeNull();
+    expect(
+      [...target.querySelectorAll('details.code-menu [role="menuitem"]')].map((item) =>
+        item.textContent?.replace(/\s+/g, ' ').trim()
+      )
+    ).toEqual(['시작 코드로 되돌리기', '문법 도움말']);
+    expect(target.querySelector('.version-notice')?.textContent).toContain(
+      'CSS는 이 유형의 모든 HTML 템플릿에 적용됩니다. 스크립트는 실행하지 않습니다.'
+    );
 
     buttonByText(target, '뒷면 HTML').click();
     await flush();
@@ -199,21 +209,32 @@ describe('HtmlCssEditor', () => {
     await flush();
 
     const previewPane = target.querySelector<HTMLElement>('.preview-pane')!;
-    const hosts = [...previewPane.querySelectorAll<HTMLElement>('.card-host')];
-    expect(hosts).toHaveLength(2);
-    expect(hosts.every((host) => host.dataset.cardMode === 'html')).toBe(true);
-    for (const host of hosts) {
-      // Preview output exists only inside CardView's Shadow DOM host.
-      expect(host.shadowRoot).not.toBeNull();
-      expect(host.shadowRoot?.querySelector('.card')).not.toBeNull();
-      expect(host.textContent).toBe('');
-      expect(host.querySelector('.card')).toBeNull();
-    }
-    expect(hosts[0].shadowRoot?.textContent).toContain('실제 단어');
-    expect(hosts[1].shadowRoot?.textContent).toContain('실제 뜻');
+    let hosts = [...previewPane.querySelectorAll<HTMLElement>('.card-host')];
+    expect(hosts).toHaveLength(1);
+    expect(hosts[0]!.dataset.cardMode).toBe('html');
+    expect(previewPane.querySelector('.preview-face')?.textContent?.trim()).toBe('앞면');
+    const host = hosts[0]!;
+    // Preview output exists only inside CardView's Shadow DOM host.
+    expect(host.shadowRoot).not.toBeNull();
+    expect(host.shadowRoot?.querySelector('.card')).not.toBeNull();
+    expect(host.textContent).toBe('');
+    expect(host.querySelector('.card')).toBeNull();
+    expect(host.shadowRoot?.textContent).toContain('실제 단어');
+    expect(host.shadowRoot?.textContent).not.toContain('실제 뜻');
     expect(previewPane.querySelector('.card')).toBeNull();
     expect(previewPane.textContent ?? '').not.toContain('실제 단어');
     expect(previewPane.textContent ?? '').not.toContain('실제 뜻');
+    expect(previewPane.querySelector('.preview-face-toggle')).toBeNull();
+    expect(previewPane.querySelector('.status')).toBeNull();
+
+    buttonByText(target, '뒷면 HTML').click();
+    await flush();
+    hosts = [...previewPane.querySelectorAll<HTMLElement>('.card-host')];
+    expect(hosts).toHaveLength(1);
+    expect(hosts[0]!.dataset.cardFace).toBe('back');
+    expect(previewPane.querySelector('.preview-face')?.textContent?.trim()).toBe('뒷면');
+    expect(hosts[0]!.shadowRoot?.textContent).toContain('실제 뜻');
+    expect(hosts[0]!.shadowRoot?.textContent).not.toContain('실제 단어');
   });
 
   it('supports ARIA tablist keyboard navigation, roving tabindex and existing panels', async () => {

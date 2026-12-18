@@ -8,8 +8,11 @@
    */
   import { onDestroy, tick } from 'svelte';
   import Button from '../components/Button.svelte';
-  import Tabs from '../components/Tabs.svelte';
   import CardView from '../components/CardView.svelte';
+  import Icon from '../components/Icon.svelte';
+  import MenuItem from '../components/MenuItem.svelte';
+  import MenuPanel from '../components/MenuPanel.svelte';
+  import Tabs from '../components/Tabs.svelte';
   import {
     analyzeTemplateCode,
     insertFieldReference,
@@ -63,8 +66,12 @@
     css: 'CSS'
   };
 
+  type PreviewFace = 'front' | 'back';
+
   let activeTab = $state<HtmlCssTab>('front');
   let mobileView = $state<'edit' | 'preview'>('edit');
+  let previewOverride = $state<PreviewFace | null>(null);
+  let helpOpen = $state(false);
   let issues = $state<TemplateCodeIssue[]>([]);
   let gutterScrollTop = $state(0);
   let escapedTab = $state(false);
@@ -89,6 +96,9 @@
   let displayedLineNumbers = $state<number[]>([1]);
   const errorCount = $derived(issues.filter((issue) => issue.severity === 'error').length);
   const warningCount = $derived(issues.filter((issue) => issue.severity === 'warning').length);
+  const previewFace = $derived<PreviewFace>(
+    previewOverride ?? (activeTab === 'front' ? 'front' : 'back')
+  );
   const previewValues = $derived<Record<string, string>>({
     ...defaultPreviewValues(fields),
     ...sampleValues
@@ -258,9 +268,14 @@
 
   function selectTab(tab: HtmlCssTab): void {
     activeTab = tab;
+    previewOverride = null;
     gutterScrollTop = 0;
     escapedTab = false;
     if (lineNumbersInitialized) displayedLineNumbers = activeLineNumbers;
+  }
+
+  function closeCodeMenu(event: Event): void {
+    (event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
   }
 
   function onCodeInput(tab: HtmlCssTab, event: Event): void {
@@ -371,7 +386,7 @@
       aria-label="필드 삽입"
     >
       <div class="palette-head">
-        <h4>필드 · 삽입</h4>
+        <h4>필드 · 눌러서 삽입</h4>
         <p class="small muted">
           {#if activeTab === 'css'}
             CSS 탭에서는 필드를 삽입할 수 없습니다.
@@ -392,7 +407,7 @@
               disabled={readonly || activeTab === 'css'}
               onclick={() => insertField(field)}
             >
-              {field.name}
+              <span class="field-button-name">{field.name}</span>
               <span class="field-kind">{kindLabels[field.kind]}</span>
             </button>
           {/each}
@@ -419,151 +434,202 @@
       class:mobile-hidden={mobileView === 'preview'}
       aria-label="코드 편집"
     >
-      <div class="toolbar">
-        <Tabs
-          size="code"
-          ariaLabel="템플릿 코드 종류"
-          items={tabs.map((tab) => ({
-            id: tab.id,
-            label: tab.label,
-            idAttr: `html-css-tab-${tab.id}`,
-            controls: `html-css-panel-${tab.id}`
-          }))}
-          value={activeTab}
-          onchange={(id) => selectTab(id as HtmlCssTab)}
-        />
-        <Button variant="secondary" disabled={readonly} onclick={resetToStarter}>
-          시작 코드로 되돌리기
-        </Button>
-      </div>
-
-      {#if activeTab === 'css'}
-        <p class="scope-note">이 CSS는 이 유형의 모든 HTML 템플릿에 적용됩니다.</p>
-      {/if}
-
-      {#each tabs as tab (tab.id)}
-        <div
-          id={`html-css-panel-${tab.id}`}
-          role="tabpanel"
-          aria-labelledby={`html-css-tab-${tab.id}`}
-          hidden={activeTab !== tab.id}
-          class="code-shell"
-        >
-          {#if activeTab === tab.id}
-            <div
-              class="gutter"
-              aria-hidden="true"
-              style={`transform: translateY(${-gutterScrollTop}px)`}
-            >
-              {#each displayedLineNumbers as line (line)}<span>{line}</span>{/each}
-            </div>
-            {#if activeTab === 'front'}
-              <textarea
-                bind:this={frontTextarea}
-                class="code-area"
-                aria-label="앞면 HTML"
-                aria-readonly={readonly ? 'true' : undefined}
-                {readonly}
-                wrap="off"
-                spellcheck="false"
-                autocomplete="off"
-                autocapitalize="off"
-                value={frontHtml}
-                oninput={(event) => onCodeInput('front', event)}
-                onkeydown={(event) => onCodeKeydown('front', event)}
-                onscroll={onCodeScroll}
-                onblur={() => (escapedTab = false)}></textarea>
-            {:else if activeTab === 'back'}
-              <textarea
-                bind:this={backTextarea}
-                class="code-area"
-                aria-label="뒷면 HTML"
-                aria-readonly={readonly ? 'true' : undefined}
-                {readonly}
-                wrap="off"
-                spellcheck="false"
-                autocomplete="off"
-                autocapitalize="off"
-                value={backHtml}
-                oninput={(event) => onCodeInput('back', event)}
-                onkeydown={(event) => onCodeKeydown('back', event)}
-                onscroll={onCodeScroll}
-                onblur={() => (escapedTab = false)}></textarea>
-            {:else}
-              <textarea
-                bind:this={cssTextarea}
-                class="code-area"
-                aria-label="유형 CSS"
-                aria-readonly={readonly ? 'true' : undefined}
-                {readonly}
-                wrap="off"
-                spellcheck="false"
-                autocomplete="off"
-                autocapitalize="off"
-                value={css}
-                oninput={(event) => onCodeInput('css', event)}
-                onkeydown={(event) => onCodeKeydown('css', event)}
-                onscroll={onCodeScroll}
-                onblur={() => (escapedTab = false)}></textarea>
-            {/if}
-          {/if}
+      <div class="editor-shell">
+        <div class="editor-tabbar">
+          <Tabs
+            size="code"
+            ariaLabel="템플릿 코드 종류"
+            items={tabs.map((tab) => ({
+              id: tab.id,
+              label: tab.label,
+              idAttr: `html-css-tab-${tab.id}`,
+              controls: `html-css-panel-${tab.id}`
+            }))}
+            value={activeTab}
+            onchange={(id) => selectTab(id as HtmlCssTab)}
+          />
+          <div class="tabbar-actions">
+            <Button variant="ghost" disabled={readonly} onclick={resetToStarter}>
+              시작 코드로 되돌리기
+            </Button>
+            <details class="code-menu">
+              <summary aria-label="코드 메뉴">
+                <Icon name="more" size={18} />
+              </summary>
+              <div class="menu-pop code-pop">
+                <MenuPanel role="menu">
+                  <MenuItem
+                    role="menuitem"
+                    disabled={readonly}
+                    onclick={(event) => {
+                      closeCodeMenu(event);
+                      resetToStarter();
+                    }}
+                  >
+                    <Icon name="undo" size={16} /> 시작 코드로 되돌리기
+                  </MenuItem>
+                  <MenuItem
+                    role="menuitem"
+                    onclick={(event) => {
+                      closeCodeMenu(event);
+                      helpOpen = !helpOpen;
+                    }}
+                  >
+                    <Icon name="help" size={16} /> 문법 도움말
+                  </MenuItem>
+                </MenuPanel>
+              </div>
+            </details>
+          </div>
         </div>
-      {/each}
 
-      <section class="issues" aria-live="polite" aria-label="오류와 경고">
-        <div class="issues-head">
-          <h4>진단</h4>
-          <span class="issues-summary">오류 {errorCount} · 경고 {warningCount}</span>
-        </div>
-        {#if issues.length === 0}
-          <p class="small muted">오류나 경고가 없습니다.</p>
-        {:else}
-          <ul>
-            {#each issues as issue, index (`${issue.section}-${issue.code}-${issue.line}-${index}`)}
-              <li class={issue.severity}>
-                <button type="button" class="issue-button" onclick={() => jumpToIssue(issue)}>
-                  <span class="issue-location">
-                    {`${sectionLabels[issue.section]} ${issue.line}행 · ${
-                      issue.severity === 'error' ? '오류' : '경고'
-                    }`}
-                  </span>
-                  <span class="issue-message">{issue.message}</span>
-                </button>
-              </li>
-            {/each}
-          </ul>
+        {#if helpOpen}
+          <div class="code-help-popover" role="note" aria-label="문법 도움말">
+            <ul>
+              <li><code>{'{{필드}}'}</code> 필드 값</li>
+              <li><code>{'{{#필드}}…{{/필드}}'}</code> 값이 있을 때만 표시</li>
+              <li><code>{'{{^필드}}…{{/필드}}'}</code> 값이 없을 때만 표시</li>
+              <li><code>{'{{@앞면}}'}</code> 뒷면 전용, 이 카드의 앞면 전체</li>
+              <li><code>{'{{@덱}}'}</code> · <code>{'{{@태그}}'}</code> 덱 이름·태그</li>
+            </ul>
+          </div>
         {/if}
-      </section>
+
+        <div class="code-area-wrap">
+          {#each tabs as tab (tab.id)}
+            <div
+              id={`html-css-panel-${tab.id}`}
+              role="tabpanel"
+              aria-labelledby={`html-css-tab-${tab.id}`}
+              hidden={activeTab !== tab.id}
+              class="code-shell"
+            >
+              {#if activeTab === tab.id}
+                <div
+                  class="gutter"
+                  aria-hidden="true"
+                  style={`transform: translateY(${-gutterScrollTop}px)`}
+                >
+                  {#each displayedLineNumbers as line (line)}<span>{line}</span>{/each}
+                </div>
+                {#if activeTab === 'front'}
+                  <textarea
+                    bind:this={frontTextarea}
+                    class="code-area"
+                    aria-label="앞면 HTML"
+                    aria-readonly={readonly ? 'true' : undefined}
+                    {readonly}
+                    wrap="off"
+                    spellcheck="false"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    value={frontHtml}
+                    oninput={(event) => onCodeInput('front', event)}
+                    onkeydown={(event) => onCodeKeydown('front', event)}
+                    onscroll={onCodeScroll}
+                    onblur={() => (escapedTab = false)}></textarea>
+                {:else if activeTab === 'back'}
+                  <textarea
+                    bind:this={backTextarea}
+                    class="code-area"
+                    aria-label="뒷면 HTML"
+                    aria-readonly={readonly ? 'true' : undefined}
+                    {readonly}
+                    wrap="off"
+                    spellcheck="false"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    value={backHtml}
+                    oninput={(event) => onCodeInput('back', event)}
+                    onkeydown={(event) => onCodeKeydown('back', event)}
+                    onscroll={onCodeScroll}
+                    onblur={() => (escapedTab = false)}></textarea>
+                {:else}
+                  <textarea
+                    bind:this={cssTextarea}
+                    class="code-area"
+                    aria-label="유형 CSS"
+                    aria-readonly={readonly ? 'true' : undefined}
+                    {readonly}
+                    wrap="off"
+                    spellcheck="false"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    value={css}
+                    oninput={(event) => onCodeInput('css', event)}
+                    onkeydown={(event) => onCodeKeydown('css', event)}
+                    onscroll={onCodeScroll}
+                    onblur={() => (escapedTab = false)}></textarea>
+                {/if}
+              {/if}
+            </div>
+          {/each}
+          <span class="code-fade" aria-hidden="true"></span>
+        </div>
+
+        <section class="issues" aria-live="polite" aria-label="오류와 경고">
+          <div class="issues-head">
+            <h4>문제</h4>
+            <span class="issues-summary">오류 {errorCount} · 경고 {warningCount}</span>
+          </div>
+          {#if issues.length === 0}
+            <p class="small muted">오류나 경고가 없습니다.</p>
+          {:else}
+            <ul>
+              {#each issues as issue, index (`${issue.section}-${issue.code}-${issue.line}-${index}`)}
+                <li class={issue.severity}>
+                  <button type="button" class="issue-button" onclick={() => jumpToIssue(issue)}>
+                    <span class="issue-location">
+                      {`${sectionLabels[issue.section]} ${issue.line}행 · ${
+                        issue.severity === 'error' ? '오류' : '경고'
+                      }`}
+                    </span>
+                    <span class="issue-message">{issue.message}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
+      </div>
     </section>
 
     <section class="preview-pane" class:mobile-hidden={mobileView === 'edit'} aria-label="미리보기">
-      <h4>카드 미리보기</h4>
-      <div class="preview-card">
-        <p class="preview-label">앞면</p>
+      <div class="preview-head">
+        <div class="preview-title">
+          <Icon name="eye" size={18} />
+          <h4>카드 미리보기</h4>
+        </div>
+        <span class="preview-face">{previewFace === 'front' ? '앞면' : '뒷면'}</span>
+      </div>
+      <button
+        type="button"
+        class="face-switch"
+        onclick={() => (previewOverride = previewFace === 'front' ? 'back' : 'front')}
+      >
+        {`${previewFace === 'front' ? '앞면' : '뒷면'} · 눌러서 ${
+          previewFace === 'front' ? '뒷면' : '앞면'
+        } 보기`}
+      </button>
+      <div class="preview-stage">
         <CardView
-          html={previewFaces.front}
+          html={previewFace === 'front' ? previewFaces.front : previewFaces.back}
           mode="html"
-          face="front"
+          face={previewFace}
           {css}
           {db}
           {online}
           {mediaResolver}
         />
       </div>
-      <div class="preview-card">
-        <p class="preview-label">뒷면</p>
-        <CardView
-          html={previewFaces.back}
-          mode="html"
-          face="back"
-          {css}
-          {db}
-          {online}
-          {mediaResolver}
-        />
-      </div>
+      <p class="muted small preview-note">
+        카드 CSS는 카드 안에만 적용됩니다. 코드를 고치면 미리보기가 바로 바뀝니다.
+      </p>
     </section>
   </div>
+  <p class="version-notice">
+    CSS는 이 유형의 모든 HTML 템플릿에 적용됩니다. 스크립트는 실행하지 않습니다.
+  </p>
 </div>
 
 <style>
@@ -603,10 +669,10 @@
   .workspace {
     display: grid;
     grid-template-columns:
-      minmax(150px, 0.85fr)
-      minmax(0, 2.1fr)
-      minmax(210px, 1.25fr);
-    gap: var(--dims-space-2);
+      minmax(150px, 0.214fr)
+      minmax(0, 0.469fr)
+      minmax(210px, 0.317fr);
+    gap: 20px;
     align-items: start;
     min-width: 0;
   }
@@ -622,19 +688,34 @@
   .palette-pane,
   .preview-pane {
     background: var(--dims-paper);
-    border: 1px solid var(--dims-border);
+    border: 1px solid var(--dims-line);
     border-radius: var(--dims-radius-card);
-    padding: var(--dims-space-2);
+    padding: 16px;
     gap: var(--dims-space-1);
   }
 
+  .palette-pane {
+    min-height: 573px;
+  }
+
   .preview-pane {
+    height: 573px;
+    min-height: 573px;
+    background: var(--dims-soft);
     border-radius: var(--dims-radius-lg);
+    padding: 18px;
   }
 
   .palette-head h4,
   .palette-head p {
     margin: 0;
+  }
+
+  .palette-head h4 {
+    color: var(--dims-ink);
+    font-size: var(--dims-text-md);
+    font-weight: 700;
+    line-height: 1.45;
   }
 
   .palette-head {
@@ -647,29 +728,127 @@
     gap: var(--dims-space-2);
   }
 
-  .toolbar {
-    display: flex;
-    align-items: center;
-    gap: var(--dims-space-1);
-    flex-wrap: wrap;
+  .editor-shell {
+    position: relative;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 573px;
+    min-height: 0;
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-radius-card);
+    background: var(--dims-paper);
+    overflow: hidden;
   }
 
-  .scope-note {
-    margin: 0;
-    padding: var(--dims-space-1) 10px;
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-surface-warning);
-    color: var(--dims-learning);
+  .editor-tabbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+    min-height: 36px;
+    min-width: 0;
+    padding: 0 12px 0 6px;
+    border-bottom: 1px solid var(--dims-line);
+  }
+
+  .editor-tabbar :global(.tabs) {
+    flex: 1;
+    min-width: 0;
+    border-bottom: 0;
+  }
+
+  .tabbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+
+  .tabbar-actions :global(.btn) {
+    min-height: 28px;
+    padding: 0 8px;
     font-size: var(--dims-text-xs);
-    font-weight: 600;
+    font-weight: var(--dims-font-weight-medium);
+    color: var(--dims-ink-muted);
+  }
+
+  .code-menu {
+    position: relative;
+    display: none;
+  }
+
+  .code-menu > summary {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    list-style: none;
+    border-radius: var(--dims-radius-sm);
+    color: var(--dims-ink-muted);
+    cursor: pointer;
+  }
+
+  .code-menu > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .code-menu > summary:hover {
+    background: var(--dims-soft);
+    color: var(--dims-ink);
+  }
+
+  .menu-pop {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 20;
+    min-width: 194px;
+  }
+
+  .code-help-popover {
+    position: absolute;
+    top: 42px;
+    right: 12px;
+    left: 12px;
+    z-index: 15;
+    padding: 10px 12px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    box-shadow: var(--dims-shadow-popover);
+    color: var(--dims-body);
+    font-size: var(--dims-text-xs);
+    line-height: 1.45;
+  }
+
+  .code-help-popover ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding-left: 16px;
+  }
+
+  .code-help-popover code {
+    font-family: var(--dims-font-mono);
+    font-size: var(--dims-text-xs);
+  }
+
+  .code-area-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 334px;
+    min-width: 0;
   }
 
   .code-shell {
     position: relative;
     display: flex;
+    flex: 1;
+    min-height: 0;
     min-width: 0;
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
     background: var(--dims-paper);
     overflow: hidden;
   }
@@ -680,7 +859,7 @@
 
   .code-shell:focus-within {
     outline: var(--dims-focus-ring) solid var(--dims-focus);
-    outline-offset: var(--dims-focus-offset);
+    outline-offset: calc(var(--dims-focus-offset) * -1);
   }
 
   .gutter {
@@ -691,11 +870,11 @@
     width: 44px;
     padding: 12px var(--dims-space-1) 12px 0;
     background: var(--dims-soft);
-    border-right: 1px solid var(--dims-border);
+    border-right: 1px solid var(--dims-line);
     color: var(--dims-ink-muted);
     font-family: var(--dims-font-mono);
     font-size: var(--dims-text-sm);
-    line-height: 1.5;
+    line-height: 21px;
     text-align: right;
     user-select: none;
     pointer-events: none;
@@ -704,54 +883,67 @@
 
   .gutter span {
     display: block;
+    height: 21px;
   }
 
   .code-area {
     display: block;
     width: 100%;
-    min-height: 280px;
+    height: 100%;
+    min-height: 0;
     margin: 0;
     padding: 12px 12px 12px 52px;
     border: 0;
     outline: none;
-    resize: vertical;
+    resize: none;
     background: transparent;
     color: var(--dims-ink);
     font-family: var(--dims-font-mono);
     font-size: var(--dims-text-sm);
-    line-height: 1.5;
+    line-height: 21px;
     tab-size: 2;
     white-space: pre;
     overflow: auto;
   }
 
+  .code-fade {
+    display: none;
+  }
+
   .issues h4,
   .preview-pane h4 {
     margin: 0;
-    font-size: var(--dims-text-xs);
-    font-weight: 700;
-    color: var(--dims-ink-muted);
   }
 
   .field-list {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 4px;
     margin-top: 2px;
   }
 
   .field-button {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 5px;
-    min-height: 30px;
-    padding: 0 var(--dims-space-1);
-    border: 1px solid var(--dims-border);
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    min-height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--dims-line);
     border-radius: var(--dims-radius-sm);
     background: var(--dims-paper);
     color: var(--dims-ink);
-    font-size: var(--dims-text-xs);
+    font-size: var(--dims-text-sm);
     font-weight: 600;
+    text-align: left;
+  }
+
+  .field-button-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .field-button:hover:not(:disabled) {
@@ -764,13 +956,14 @@
   }
 
   .field-kind {
+    flex: 0 0 auto;
     color: var(--dims-ink-muted);
     font-size: 10px;
     font-weight: 500;
   }
 
   .syntax-help {
-    margin-top: var(--dims-space-1);
+    margin-top: auto;
     padding: var(--dims-space-1) 10px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
@@ -816,10 +1009,11 @@
   }
 
   .issues {
-    padding: var(--dims-space-2);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
+    padding: 12px 16px;
+    border-top: 1px solid var(--dims-line);
     background: var(--dims-paper);
+    max-height: 190px;
+    overflow: auto;
   }
 
   .issues-head {
@@ -827,7 +1021,13 @@
     align-items: baseline;
     justify-content: space-between;
     gap: var(--dims-space-1);
-    margin-bottom: 6px;
+    margin-bottom: 4px;
+  }
+
+  .issues h4 {
+    color: var(--dims-ink);
+    font-size: var(--dims-text-sm);
+    font-weight: 700;
   }
 
   .issues-summary {
@@ -839,12 +1039,12 @@
 
   .issues ul {
     list-style: none;
-    margin: var(--dims-space-1) 0 0;
+    margin: 6px 0 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    max-height: 220px;
+    gap: 4px;
+    max-height: 128px;
     overflow: auto;
   }
 
@@ -853,7 +1053,7 @@
     flex-direction: column;
     gap: 2px;
     width: 100%;
-    padding: 7px 9px;
+    padding: 6px 8px;
     border: 0;
     border-radius: var(--dims-radius-sm);
     background: transparent;
@@ -884,32 +1084,87 @@
 
   .issue-message {
     color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
     overflow-wrap: anywhere;
   }
 
-  .preview-card {
+  .preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dims-space-1);
+  }
+
+  .preview-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--dims-ink);
+  }
+
+  .preview-title h4 {
+    font-size: var(--dims-text-md);
+    font-weight: 700;
+    line-height: 1.45;
+  }
+
+  .preview-face {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    white-space: nowrap;
+  }
+
+  .face-switch {
+    display: none;
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font: inherit;
+    font-size: var(--dims-text-xs);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .preview-stage {
+    flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    min-height: 0;
     padding: var(--dims-space-2);
-    border: 1px solid var(--dims-border);
+    border: 1px solid var(--dims-line);
     border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     min-width: 0;
+    overflow: auto;
   }
 
-  .preview-label {
+  .preview-note {
     margin: 0;
-    color: var(--dims-ink-muted);
+    text-align: center;
+  }
+
+  .version-notice {
+    display: none;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: var(--dims-radius);
+    background: var(--dims-soft);
+    color: var(--dims-ink);
     font-size: var(--dims-text-xs);
-    font-weight: 600;
+    line-height: 1.45;
   }
 
   @media (max-width: 1023px) {
     .workspace {
-      grid-template-columns:
-        minmax(150px, 0.85fr)
-        minmax(0, 1.6fr);
+      grid-template-columns: minmax(150px, 0.85fr) minmax(0, 1.6fr);
+    }
+
+    .palette-pane,
+    .preview-pane {
+      height: auto;
+      min-height: 0;
     }
 
     .preview-pane {
@@ -937,19 +1192,101 @@
     .preview-pane {
       order: 1;
       grid-column: auto;
+      padding: var(--dims-space-2);
     }
 
     .mobile-hidden {
       display: none;
     }
 
-    .toolbar {
-      flex-direction: column;
-      align-items: stretch;
+    .editor-shell {
+      height: 411px;
     }
 
-    .toolbar :global(.btn) {
-      width: 100%;
+    .editor-tabbar {
+      padding: 0 6px 0 4px;
+    }
+
+    .tabbar-actions :global(.btn) {
+      display: none;
+    }
+
+    .code-menu {
+      display: block;
+    }
+
+    .palette-pane {
+      padding: 12px;
+    }
+
+    .palette-head h4 {
+      font-size: var(--dims-text-sm);
+    }
+
+    .field-list {
+      flex-direction: row;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .field-button {
+      flex: 0 0 auto;
+      width: auto;
+      min-height: 32px;
+      padding: 0 10px;
+      white-space: nowrap;
+    }
+
+    .syntax-help {
+      margin-top: 0;
+    }
+
+    .code-area-wrap {
+      min-height: 0;
+    }
+
+    .gutter {
+      width: 36px;
+      padding: 12px 6px 12px 0;
+      font-size: var(--dims-text-xs);
+    }
+
+    .code-area {
+      padding: 12px 12px 12px 38px;
+      font-size: var(--dims-text-xs);
+    }
+
+    .code-fade {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 2;
+      display: block;
+      width: 24px;
+      background: linear-gradient(90deg, transparent, var(--dims-paper));
+      pointer-events: none;
+    }
+
+    .issues {
+      padding: 10px 12px;
+    }
+
+    .preview-pane {
+      height: auto;
+      min-height: 0;
+    }
+
+    .face-switch {
+      display: block;
+    }
+
+    .preview-stage {
+      min-height: 221px;
+    }
+
+    .version-notice {
+      display: block;
     }
   }
 
@@ -972,18 +1309,100 @@
   :global(html[data-device='phone']) .preview-pane {
     order: 1;
     grid-column: auto;
+    padding: var(--dims-space-2);
   }
 
   :global(html[data-device='phone']) .mobile-hidden {
     display: none;
   }
 
-  :global(html[data-device='phone']) .toolbar {
-    flex-direction: column;
-    align-items: stretch;
+  :global(html[data-device='phone']) .editor-shell {
+    height: 411px;
   }
 
-  :global(html[data-device='phone']) .toolbar :global(.btn) {
-    width: 100%;
+  :global(html[data-device='phone']) .editor-tabbar {
+    padding: 0 6px 0 4px;
+  }
+
+  :global(html[data-device='phone']) .tabbar-actions :global(.btn) {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .code-menu {
+    display: block;
+  }
+
+  :global(html[data-device='phone']) .palette-pane {
+    padding: 12px;
+  }
+
+  :global(html[data-device='phone']) .palette-head h4 {
+    font-size: var(--dims-text-sm);
+  }
+
+  :global(html[data-device='phone']) .field-list {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  :global(html[data-device='phone']) .field-button {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 32px;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  :global(html[data-device='phone']) .syntax-help {
+    margin-top: 0;
+  }
+
+  :global(html[data-device='phone']) .code-area-wrap {
+    min-height: 0;
+  }
+
+  :global(html[data-device='phone']) .gutter {
+    width: 36px;
+    padding: 12px 6px 12px 0;
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .code-area {
+    padding: 12px 12px 12px 38px;
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .code-fade {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: block;
+    width: 24px;
+    background: linear-gradient(90deg, transparent, var(--dims-paper));
+    pointer-events: none;
+  }
+
+  :global(html[data-device='phone']) .issues {
+    padding: 10px 12px;
+  }
+
+  :global(html[data-device='phone']) .preview-pane {
+    height: auto;
+    min-height: 0;
+  }
+
+  :global(html[data-device='phone']) .face-switch {
+    display: block;
+  }
+
+  :global(html[data-device='phone']) .preview-stage {
+    min-height: 221px;
+  }
+
+  :global(html[data-device='phone']) .version-notice {
+    display: block;
   }
 </style>

@@ -4,6 +4,8 @@
   export interface TabItem {
     id: string;
     label: string;
+    /** Visually shortened label on phone; accessibility name stays `label`. */
+    phoneLabel?: string;
     count?: string | number | null;
     ariaLabel?: string;
     idAttr?: string;
@@ -104,7 +106,7 @@
       onclick={() => onchange(item.id)}
       onkeydown={(event) => onKeydown(event, index)}
     >
-      <span class="tab-label">{item.label}</span>
+      <span class="tab-label" data-phone-label={item.phoneLabel}>{item.label}</span>
       {#if item.count !== undefined && item.count !== null && item.count !== ''}
         <Badge label={item.count} tone="active" />
       {/if}
@@ -235,6 +237,15 @@
       font-size: var(--dims-text-xs);
     }
 
+    .underline .tab-label[data-phone-label] {
+      font-size: 0;
+    }
+
+    .underline .tab-label[data-phone-label]::after {
+      content: attr(data-phone-label);
+      font-size: var(--dims-text-xs);
+    }
+
     .underline.dense-phone button {
       font-size: var(--dims-text-sm);
     }
@@ -254,6 +265,15 @@
 
   :global(html[data-device='phone']) .underline.sm button {
     min-height: var(--dims-field-h);
+    font-size: var(--dims-text-xs);
+  }
+
+  :global(html[data-device='phone']) .underline .tab-label[data-phone-label] {
+    font-size: 0;
+  }
+
+  :global(html[data-device='phone']) .underline .tab-label[data-phone-label]::after {
+    content: attr(data-phone-label);
     font-size: var(--dims-text-xs);
   }
 
