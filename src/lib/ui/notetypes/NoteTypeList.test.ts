@@ -155,6 +155,18 @@ describe('NoteTypeList (C11a)', () => {
     expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(3);
   });
 
+  it('keeps the empty custom link labels short on phone and full on desktop', async () => {
+    const runtime = getRuntime();
+    const db = runtime.db;
+    await db.note_type_version.delete('v1');
+    await db.note_type.delete('custom');
+    const target = await mountList();
+    const empty = target.querySelector('.empty-custom')!;
+    expect(empty.querySelector('.empty-link-desktop')?.textContent).toBe('새 유형 만들기');
+    expect(empty.querySelector('.empty-link-phone')?.textContent).toBe('새 유형');
+    expect(empty.querySelector('.secondary-link')?.getAttribute('href')).toBe('/note-types/new');
+  });
+
   it('renders built-in rows with lock, description, field-view link and copy button', async () => {
     const target = await mountList();
     const builtinSection = target.querySelector('[aria-label="기본 제공"]')!;

@@ -214,17 +214,40 @@ afterEach(async () => {
 });
 
 describe('ReviewPanel (H P04 AI 검토 탭)', () => {
-  it('shows draft and pending_delete sections with local metadata', async () => {
+  it('shows compact cards, auto-selects the first draft and renders its detail preview', async () => {
     const target = await mountPanel(true);
     const text = target.textContent ?? '';
     expect(text).toContain('초안 제목');
     expect(text).toContain('삭제 제목');
-    expect(text).toContain('생성 출처 MCP');
-    expect(text).toContain('카드 1장');
+    expect(text).toContain('답');
+    expect(text).toContain('JLPT / Vocabulary · 기본');
+    expect(text).toContain('추가 1 · 삭제 1');
     expect(text).toContain('추가 제안');
     expect(text).toContain('삭제 제안');
-    expect(text).toContain('복구 불가 주의');
     expect(text).toContain('검토 중인 노트는 학습에 포함되지 않습니다.');
+
+    const cards = target.querySelectorAll('li.review-card');
+    expect(cards).toHaveLength(2);
+    expect(cards[0]?.classList.contains('selected')).toBe(true);
+    expect(cards[0]?.textContent).toContain('추가 제안');
+    expect(cards[1]?.textContent).toContain('삭제 제안');
+    expect(cards[1]?.textContent).not.toContain('복구 불가 주의');
+
+    let detail = target.querySelector<HTMLElement>('aside[aria-label="제안 미리보기"]')!;
+    expect(detail.textContent).toContain('추가 제안');
+    expect(detail.textContent).toContain('추가를 승인하면 새 카드 1장이 학습에 포함됩니다.');
+    expect(detail.classList.contains('pending')).toBe(false);
+
+    const pendingButton = getByRole(target, 'button', {
+      name: '삭제 제목 앞뒤 미리보기'
+    }) as HTMLButtonElement;
+    pendingButton.click();
+    await flush();
+    detail = target.querySelector<HTMLElement>('aside[aria-label="제안 미리보기"]')!;
+    expect(detail.classList.contains('pending')).toBe(true);
+    expect(detail.textContent).toContain('복구 불가 주의');
+    expect(detail.textContent).toContain('삭제를 취소하면 이 노트가 학습에 다시 포함됩니다.');
+    expect(target.querySelectorAll('li.review-card')[1]?.classList.contains('selected')).toBe(true);
   });
 
   it('keeps the list visible offline but disables review action buttons and shows the notice', async () => {
@@ -233,12 +256,7 @@ describe('ReviewPanel (H P04 AI 검토 탭)', () => {
     expect(text).toContain('초안 제목');
     expect(text).toContain('인터넷에 연결되면 처리할 수 있습니다');
 
-    for (const name of [
-      '초안 제목 초안 삭제',
-      '초안 제목 추가 승인',
-      '삭제 제목 삭제 취소',
-      '삭제 제목 삭제 확정'
-    ]) {
+    for (const name of ['초안 제목 초안 삭제', '초안 제목 추가 승인']) {
       const button = getByRole(target, 'button', { name }) as HTMLButtonElement;
       expect(button.disabled, name).toBe(true);
     }
@@ -246,6 +264,13 @@ describe('ReviewPanel (H P04 AI 검토 탭)', () => {
       name: '초안 제목 앞뒤 미리보기'
     }) as HTMLButtonElement;
     expect(preview.disabled).toBe(false);
+
+    (getByRole(target, 'button', { name: '삭제 제목 앞뒤 미리보기' }) as HTMLButtonElement).click();
+    await flush();
+    for (const name of ['삭제 제목 삭제 취소', '삭제 제목 삭제 확정']) {
+      const button = getByRole(target, 'button', { name }) as HTMLButtonElement;
+      expect(button.disabled, name).toBe(true);
+    }
 
     const checkbox = getByRole(target, 'checkbox', { name: '초안 제목 선택' }) as HTMLInputElement;
     checkbox.checked = true;
@@ -260,17 +285,69 @@ describe('ReviewPanel (H P04 AI 검토 탭)', () => {
     );
   });
 
-  it('enables action buttons when online', async () => {
+  it('enables action buttons when online and toggles select-all for every review item', async () => {
     const target = await mountPanel(true);
     expect(target.textContent).not.toContain('인터넷에 연결되면 처리할 수 있습니다');
-    for (const name of [
-      '초안 제목 초안 삭제',
-      '초안 제목 추가 승인',
-      '삭제 제목 삭제 취소',
-      '삭제 제목 삭제 확정'
-    ]) {
+    for (const name of ['초안 제목 초안 삭제', '초안 제목 추가 승인']) {
       const button = getByRole(target, 'button', { name }) as HTMLButtonElement;
       expect(button.disabled, name).toBe(false);
+    }
+    (getByRole(target, 'button', { name: '삭제 제목 앞뒤 미리보기' }) as HTMLButtonElement).click();
+    await flush();
+    for (const name of ['삭제 제목 삭제 취소', '삭제 제목 삭제 확정']) {
+      const button = getByRole(target, 'button', { name }) as HTMLButtonElement;
+      expect(button.disabled, name).toBe(false);
+    }
+
+    const selectAll = getByRole(target, 'checkbox', { name: '전체 선택' }) as HTMLInputElement;
+    selectAll.checked = true;
+    selectAll.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+    expect(target.textContent).toContain('2개 선택됨');
+    expect((getByRole(target, 'button', { name: '일괄 승인' }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+    expect((getByRole(target, 'button', { name: '일괄 거부' }) as HTMLButtonElement).disabled).toBe(
+      false
+    );
+  });
+
+  it('renders checkbox-less mobile cards with summary pills and per-card actions', async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    try {
+      const target = await mountPanel(true, { versions });
+      expect(target.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+      expect(target.querySelector('.summary-pills')?.textContent).toContain('전체 2');
+      expect(target.querySelector('.summary-pills')?.textContent).toContain('추가 1');
+      expect(target.querySelector('.summary-pills')?.textContent).toContain('삭제 1');
+      const cards = target.querySelectorAll('li.mobile-card');
+      expect(cards).toHaveLength(2);
+      expect(cards[0]?.textContent).toContain('초안 제목');
+      expect(cards[0]?.textContent).toContain('답');
+      expect(cards[0]?.textContent).toContain('앞·뒤 렌더링 미리보기');
+      expect(cards[1]?.textContent).toContain('복구 불가 주의');
+      expect(target.textContent).not.toContain('검토 중인 노트는 학습에 포함되지 않습니다.');
+
+      const approve = getByRole(target, 'button', {
+        name: '초안 제목 추가 승인'
+      }) as HTMLButtonElement;
+      expect(approve.disabled).toBe(false);
+      const deleteDraft = getByRole(target, 'button', {
+        name: '초안 제목 초안 삭제'
+      }) as HTMLButtonElement;
+      expect(deleteDraft.disabled).toBe(false);
+
+      (
+        getByRole(target, 'button', { name: '삭제 제목 앞뒤 미리보기' }) as HTMLButtonElement
+      ).click();
+      await flush();
+      const detail = target.querySelector<HTMLElement>('aside[aria-label="제안 미리보기"]')!;
+      expect(detail.textContent).toContain('복구 불가 주의');
+      expect(detail.querySelector('.card-host')).not.toBeNull();
+      expect(getByRole(target, 'button', { name: '미리보기 닫기' })).toBeTruthy();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
     }
   });
 

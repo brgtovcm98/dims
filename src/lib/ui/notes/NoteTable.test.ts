@@ -52,6 +52,9 @@ describe('NoteTable', () => {
 
     expect(body).toContain('apple');
     expect(body).toContain('JLPT / Vocabulary');
+    expect(body).toMatch(
+      /<td class="deck[^"]*" title="JLPT \/ Vocabulary"><span class="deck-label[^"]*">JLPT \/ Vocabulary<\/span><\/td>/
+    );
     expect(body).toContain('fruit');
     expect(body).toContain('거머리');
     expect(body).toContain('활성');

@@ -91,6 +91,11 @@
 
   let items = $derived(buildNoteListItems({ notes, cards, tags, decks, types, settings }));
   let visible = $derived(filterNoteItems(items, filters));
+  let reviewNotes = $derived.by(() => {
+    if (filters.tab !== 'review' || isPhone) return notes;
+    const ids = new Set(visible.map((item) => item.id));
+    return notes.filter((note) => ids.has(note.id));
+  });
   let reviewBadge = $derived(countReviewBadge(items));
   let allTags = $derived(collectTags(items));
   let deckOptions = $derived(buildDeckFilterOptions(decks));
@@ -550,9 +555,19 @@
     onchange={(id) => (filters.tab = id as NoteFilters['tab'])}
   />
 
+  {#if filters.tab !== 'review' || !isPhone}
+    <NoteFilterBar
+      bind:filters
+      {deckOptions}
+      {types}
+      {allTags}
+      searchPlaceholder={filters.tab === 'review' ? '제안 내용 검색' : '노트 내용 검색'}
+    />
+  {/if}
+
   {#if filters.tab === 'review'}
     <ReviewPanel
-      {notes}
+      notes={reviewNotes}
       {cards}
       {tags}
       {decks}
@@ -562,8 +577,6 @@
       onRefresh={() => load(false)}
     />
   {:else}
-    <NoteFilterBar bind:filters {deckOptions} {types} {allTags} />
-
     {#if error}
       <p class="error" role="alert">{error}</p>
     {/if}

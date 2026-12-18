@@ -115,6 +115,7 @@ describe('review classification and metadata', () => {
     expect(groups.total).toBe(2);
     expect(groups.drafts[0]).toMatchObject({
       id: 'draft-1',
+      subtitle: '사과',
       notetypeName: '기본',
       deckLabel: 'JLPT / Vocabulary',
       sourceLabel: 'MCP',
@@ -155,6 +156,7 @@ describe('review action mapping and button state', () => {
     const draft = {
       id: 'd1',
       sortText: 'apple',
+      subtitle: '사과',
       notetype: 'basic',
       notetypeName: '기본',
       versionId: 'basic@1',
