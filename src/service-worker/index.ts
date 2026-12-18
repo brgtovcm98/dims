@@ -9,6 +9,7 @@
 import { self as sw } from '$app/service-worker';
 import { assets, immutable } from '$app/manifest';
 import { version } from '$app/env';
+import { offlineResponse } from './offline-response.js';
 
 const CACHE_PREFIX = 'dims-shell-';
 const CACHE_NAME = `${CACHE_PREFIX}${version}`;
@@ -77,10 +78,7 @@ async function handleNavigation(request: Request, url: URL): Promise<Response> {
     try {
       return await fetch(request);
     } catch {
-      return new Response('오프라인 상태입니다.', {
-        status: 503,
-        headers: { 'content-type': 'text/plain; charset=utf-8' }
-      });
+      return offlineResponse(503, '오프라인 상태입니다.');
     }
   }
 
@@ -91,10 +89,7 @@ async function handleNavigation(request: Request, url: URL): Promise<Response> {
   } catch {
     const shell = await cachedShell();
     if (shell) return shell;
-    return new Response('오프라인 상태입니다.', {
-      status: 503,
-      headers: { 'content-type': 'text/plain; charset=utf-8' }
-    });
+    return offlineResponse(503, '오프라인 상태입니다.');
   }
 }
 
@@ -109,7 +104,7 @@ async function handleAsset(request: Request): Promise<Response> {
     }
     return response;
   } catch {
-    return new Response('', { status: 504 });
+    return offlineResponse(504, '');
   }
 }
 
