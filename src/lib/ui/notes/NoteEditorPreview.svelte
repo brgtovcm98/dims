@@ -3,6 +3,7 @@
   import type { DimsDB } from '../../client/index.js';
   import CardView from '../components/CardView.svelte';
   import Icon from '../components/Icon.svelte';
+  import Select from '../components/Select.svelte';
   import { cardStateLabel, formatDue } from './model.js';
   import type { PreviewCard } from './note-editor-preview.js';
 
@@ -14,9 +15,11 @@
     original,
     settings,
     isCustomType,
+    showTemplateSelect,
     db,
     online,
-    onStepPreview
+    onStepPreview,
+    onSelectPreview
   }: {
     mode: 'page' | 'panel' | 'study';
     previewCards: PreviewCard[];
@@ -25,34 +28,52 @@
     original: NoteRow | null;
     settings: SettingsRow | null;
     isCustomType: boolean;
+    showTemplateSelect: boolean;
     db: DimsDB;
     online: boolean;
     onStepPreview: (delta: number) => void;
+    onSelectPreview: (index: number) => void;
   } = $props();
 </script>
 
 <div class="preview-panel" class:study={mode === 'study'}>
   <div class="panel-head">
     <span class="panel-title"><Icon name="eye" /> 카드 미리보기</span>
-    <div class="preview-nav">
-      <button
-        type="button"
-        aria-label="이전 카드"
-        onclick={() => onStepPreview(-1)}
-        disabled={previewCards.length <= 1}
-      >
-        <Icon name="chevronLeft" />
-      </button>
-      <span>{previewCards.length ? activePreview + 1 : 0} / {previewCards.length}</span>
-      <button
-        type="button"
-        aria-label="다음 카드"
-        onclick={() => onStepPreview(1)}
-        disabled={previewCards.length <= 1}
-      >
-        <Icon name="chevronRight" />
-      </button>
-    </div>
+    {#if showTemplateSelect && previewCards.length > 0}
+      <div class="template-select">
+        <Select
+          size="compact"
+          aria-label="템플릿 방향"
+          value={String(activePreview)}
+          onchange={(event) =>
+            onSelectPreview(Number((event.currentTarget as HTMLSelectElement).value))}
+        >
+          {#each previewCards as card, index (card.key)}
+            <option value={String(index)}>{card.direction}</option>
+          {/each}
+        </Select>
+      </div>
+    {:else}
+      <div class="preview-nav">
+        <button
+          type="button"
+          aria-label="이전 카드"
+          onclick={() => onStepPreview(-1)}
+          disabled={previewCards.length <= 1}
+        >
+          <Icon name="chevronLeft" />
+        </button>
+        <span>{previewCards.length ? activePreview + 1 : 0} / {previewCards.length}</span>
+        <button
+          type="button"
+          aria-label="다음 카드"
+          onclick={() => onStepPreview(1)}
+          disabled={previewCards.length <= 1}
+        >
+          <Icon name="chevronRight" />
+        </button>
+      </div>
+    {/if}
   </div>
   {#if previewCards.length === 0}
     <div class="preview-card empty-preview" class:study={mode === 'study'}>
@@ -193,6 +214,12 @@
     color: var(--dims-ink);
     font-size: var(--dims-text-xs);
     font-variant-numeric: tabular-nums;
+  }
+
+  .template-select {
+    flex: 0 0 144px;
+    width: 144px;
+    min-width: 0;
   }
 
   .preview-nav button {

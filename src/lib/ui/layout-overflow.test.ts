@@ -573,14 +573,57 @@ describe('Figma typography scale and input specs (H 2절, J 10절)', () => {
       /\.format-toolbar\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*height:\s*var\(--dims-field-box-header-h\);[^}]*overflow-x:\s*auto;[^}]*border-radius:\s*var\(--dims-field-box-radius\) var\(--dims-field-box-radius\) 0 0;/s
     );
     expect(noteEditor).toMatch(
-      /textarea\s*\{[^}]*padding:\s*12px 0;[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
+      /textarea\s*\{[^}]*padding:\s*8px 0;[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
+    );
+    expect(noteEditor).toMatch(/\.field\.block textarea\s*\{[^}]*min-height:\s*0;/s);
+    expect(noteEditor).toMatch(
+      /\.field\.compact textarea\s*\{[^}]*min-height:\s*0;[^}]*padding:\s*8px 0;[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
     );
     expect(noteEditor).toMatch(
-      /\.field\.compact textarea\s*\{[^}]*min-height:\s*44px;[^}]*padding:\s*12px 0;[^}]*line-height:\s*var\(--dims-leading-normal\);[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
+      /:global\(html\[data-device='phone'\]\) \.editor textarea,[\s\S]*?\{[^}]*min-height:\s*0;[^}]*padding:\s*10px 12px;[^}]*border:\s*1px solid var\(--dims-border-control\);[^}]*border-radius:\s*var\(--dims-field-box-radius\);/s
+    );
+  });
+
+  it('matches the P05 field density and P06 mapping/preview table specs (H 2절, H P05·P06)', () => {
+    expect(noteEditorHeader).toMatch(/h1\s*\{[^}]*color:\s*var\(--dims-ink\);/s);
+    expect(noteEditor).toMatch(/\.field\s*\{[^}]*padding:\s*10px 18px 12px;/s);
+    expect(noteEditor).toMatch(
+      /\.field\.compact\s*\{[^}]*grid-template-columns:\s*107px minmax\(0,\s*1fr\);[^}]*gap:\s*0;[^}]*min-height:\s*50px;[^}]*padding:\s*0 18px;/s
     );
     expect(noteEditor).toMatch(
-      /:global\(html\[data-device='phone'\]\) \.field\.block textarea\s*\{[^}]*font-size:\s*var\(--dims-text-14\);/s
+      /\.field \+ \.field\s*\{[^}]*margin-top:\s*0;[^}]*border-top:\s*1px solid var\(--dims-line\);/s
     );
+    expect(noteEditor).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*?\.editor \.field-box,[\s\S]*?\.editor\.study \.field-box\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent;/s
+    );
+    expect(noteEditor).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*?\.editor \.field-label,\s*\.editor\.study \.field-label\s*\{[^}]*font-size:\s*var\(--dims-text-xs\);[^}]*font-weight:\s*700;[^}]*line-height:\s*1\.45;/s
+    );
+    const notePreview = read('notes/NoteEditorPreview.svelte');
+    expect(notePreview).toContain('aria-label="템플릿 방향"');
+    expect(notePreview).toContain('<Select');
+    expect(notePreview).toMatch(/\.template-select\s*\{[^}]*width:\s*144px;/s);
+
+    const mapping = read('import/ImportMappingSection.svelte');
+    expect(mapping).toMatch(/tbody tr\.mapping-row\s*\{[^}]*height:\s*44px;/s);
+    expect(mapping).toMatch(
+      /\.mapping-select-wrap :global\(\.select-field\)\s*\{[^}]*flex:\s*0 1 256px;[^}]*max-width:\s*256px;/s
+    );
+    expect(mapping).toMatch(/\.mapping-column-inner strong\s*\{[^}]*white-space:\s*nowrap;/s);
+    expect(mapping).toMatch(/\.mapping-sample\s*\{[^}]*white-space:\s*nowrap;/s);
+    expect(mapping).toMatch(/\.mapping-select-wrap\s*\{[^}]*flex-direction:\s*row;/s);
+    expect(mapping).toContain('<div class="mapping-target-row">');
+
+    const preview = read('import/ImportPreviewStep.svelte');
+    expect(preview).toContain('class="preview-table custom-preview-table"');
+    expect(preview).toContain('더 보기');
+    expect(preview).toContain('aria-expanded=');
+    expect(preview).toContain('preview-detail-row');
+    expect(preview).toMatch(/\.custom-preview-table thead th\s*\{[^}]*height:\s*44px;/s);
+    expect(preview).toMatch(
+      /\.custom-preview-table tbody tr\.preview-row,\s*\.custom-preview-table tbody tr\.preview-row td\s*\{[^}]*height:\s*68px;/s
+    );
+    expect(preview).toMatch(/\.custom-preview-table \.col-row\s*\{[^}]*width:\s*10%;/s);
   });
 
   it('uses shared page width, card radius and table tokens (H 2절, J 10절)', () => {

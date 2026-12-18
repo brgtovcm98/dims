@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
+  import { isBuiltinNoteTypeId } from '../../core/notetype/builtins.js';
   import AlertBanner from '../components/AlertBanner.svelte';
   import Button from '../components/Button.svelte';
   import { isErrorField, previewStatusLabel, previewWarningText } from './model.js';
@@ -6,6 +8,25 @@
 
   let { flow }: { flow: ImportFlowState } = $props();
   let preview = $derived(flow.preview);
+  let customTable = $derived(
+    Boolean(flow.selectedTypeId && !isBuiltinNoteTypeId(flow.selectedTypeId))
+  );
+  let primaryFields = $derived(flow.previewFields.slice(0, 3));
+  let extraFields = $derived(flow.previewFields.slice(3));
+  const expandedRows = new SvelteSet<number>();
+
+  $effect(() => {
+    if (preview) expandedRows.clear();
+  });
+
+  function isExpanded(rowNumber: number): boolean {
+    return expandedRows.has(rowNumber);
+  }
+
+  function toggleExpanded(rowNumber: number): void {
+    if (expandedRows.has(rowNumber)) expandedRows.delete(rowNumber);
+    else expandedRows.add(rowNumber);
+  }
 </script>
 
 {#if preview}
@@ -47,61 +68,162 @@
     </div>
 
     <div class="table-scroll preview-table-wrap">
-      <table class="preview-table" aria-labelledby="import-preview-title">
-        <thead>
-          <tr>
-            <th scope="col">파일 행</th>
-            {#each flow.previewFields as field (field.id)}
-              <th scope="col">{field.name}</th>
+      {#if customTable}
+        <table class="preview-table custom-preview-table" aria-labelledby="import-preview-title">
+          <colgroup>
+            <col class="col-row" />
+            {#each primaryFields as field (field.id)}
+              <col class="col-field" />
             {/each}
-            <th scope="col">태그</th>
-            <th scope="col">상태</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each preview.rows as row (row.row_number)}
-            <tr class="preview-row" class:error-row={row.action === 'error'}>
-              <td class="row-number">{row.row_number}</td>
-              {#each flow.previewFields as field (field.id)}
-                {@const value = row.fields[field.id] ?? ''}
-                {#if value.trim().length === 0}
-                  <td class:field-error={isErrorField(row, field.id)}>
-                    {#if isErrorField(row, field.id)}
-                      <span class="empty-value">비어 있음</span>
-                    {:else}
-                      <span class="muted">—</span>
-                    {/if}
-                  </td>
-                {:else}
-                  <td class:field-error={isErrorField(row, field.id)}>
-                    <span class="field-value">{value}</span>
-                  </td>
-                {/if}
+            <col class="col-cards" />
+            <col class="col-status" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">파일 행</th>
+              {#each primaryFields as field (field.id)}
+                <th scope="col">{field.name}</th>
               {/each}
-              <td class="tags-cell">
-                {#if row.tags.length > 0}
-                  {row.tags.join(', ')}
-                {:else}
-                  <span class="muted">—</span>
-                {/if}
-              </td>
-              <td class="status-cell">
-                <span class="status-with-dot {row.action}">
-                  <span class="status-dot" aria-hidden="true"></span>
-                  <span class="status-pill {row.action}">
-                    {previewStatusLabel(row, flow.fieldNames)}
-                  </span>
-                </span>
-                {#if row.warnings.length > 0}
-                  <span class="row-warning muted small">
-                    {row.warnings.map(previewWarningText).join(' · ')}
-                  </span>
-                {/if}
-              </td>
+              <th scope="col">생성 카드</th>
+              <th scope="col">상태</th>
             </tr>
-          {/each}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {#each preview.rows as row (row.row_number)}
+              {@const hasDetails = extraFields.length > 0 || row.tags.length > 0}
+              <tr class="preview-row" class:error-row={row.action === 'error'}>
+                <td class="row-number">
+                  <div class="row-number-stack">
+                    <span>{row.row_number}</span>
+                    {#if hasDetails}
+                      <button
+                        type="button"
+                        class="more-toggle"
+                        aria-expanded={isExpanded(row.row_number)}
+                        aria-controls={`preview-detail-${row.row_number}`}
+                        onclick={() => toggleExpanded(row.row_number)}
+                      >
+                        {isExpanded(row.row_number) ? '접기' : '더 보기'}
+                      </button>
+                    {/if}
+                  </div>
+                </td>
+                {#each primaryFields as field (field.id)}
+                  {@const value = row.fields[field.id] ?? ''}
+                  {#if value.trim().length === 0}
+                    <td class:field-error={isErrorField(row, field.id)}>
+                      {#if isErrorField(row, field.id)}
+                        <span class="empty-value">비어 있음</span>
+                      {:else}
+                        <span class="muted">—</span>
+                      {/if}
+                    </td>
+                  {:else}
+                    <td class:field-error={isErrorField(row, field.id)} title={value}>
+                      <span class="field-value">{value}</span>
+                    </td>
+                  {/if}
+                {/each}
+                <td class="cards-cell">{row.cards}장</td>
+                <td class="status-cell">
+                  <div class="status-stack">
+                    <span class="status-with-dot {row.action}">
+                      <span class="status-dot" aria-hidden="true"></span>
+                      <span class="status-pill {row.action}">
+                        {previewStatusLabel(row, flow.fieldNames)}
+                      </span>
+                    </span>
+                    {#if row.warnings.length > 0}
+                      <span class="row-warning muted small">
+                        {row.warnings.map(previewWarningText).join(' · ')}
+                      </span>
+                    {/if}
+                  </div>
+                </td>
+              </tr>
+              {#if hasDetails && isExpanded(row.row_number)}
+                <tr class="preview-detail-row" id={`preview-detail-${row.row_number}`}>
+                  <td colspan={primaryFields.length + 3}>
+                    <div class="preview-detail-grid">
+                      {#each extraFields as field (field.id)}
+                        {@const value = row.fields[field.id] ?? ''}
+                        <div class="preview-detail-item">
+                          <span class="preview-detail-label">{field.name}</span>
+                          <span class="preview-detail-value">
+                            {value.trim().length > 0 ? value : '—'}
+                          </span>
+                        </div>
+                      {/each}
+                      <div class="preview-detail-item">
+                        <span class="preview-detail-label">태그</span>
+                        <span class="preview-detail-value">
+                          {row.tags.length > 0 ? row.tags.join(', ') : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              {/if}
+            {/each}
+          </tbody>
+        </table>
+      {:else}
+        <table class="preview-table" aria-labelledby="import-preview-title">
+          <thead>
+            <tr>
+              <th scope="col">파일 행</th>
+              {#each flow.previewFields as field (field.id)}
+                <th scope="col">{field.name}</th>
+              {/each}
+              <th scope="col">태그</th>
+              <th scope="col">상태</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each preview.rows as row (row.row_number)}
+              <tr class="preview-row" class:error-row={row.action === 'error'}>
+                <td class="row-number">{row.row_number}</td>
+                {#each flow.previewFields as field (field.id)}
+                  {@const value = row.fields[field.id] ?? ''}
+                  {#if value.trim().length === 0}
+                    <td class:field-error={isErrorField(row, field.id)}>
+                      {#if isErrorField(row, field.id)}
+                        <span class="empty-value">비어 있음</span>
+                      {:else}
+                        <span class="muted">—</span>
+                      {/if}
+                    </td>
+                  {:else}
+                    <td class:field-error={isErrorField(row, field.id)}>
+                      <span class="field-value">{value}</span>
+                    </td>
+                  {/if}
+                {/each}
+                <td class="tags-cell">
+                  {#if row.tags.length > 0}
+                    {row.tags.join(', ')}
+                  {:else}
+                    <span class="muted">—</span>
+                  {/if}
+                </td>
+                <td class="status-cell">
+                  <span class="status-with-dot {row.action}">
+                    <span class="status-dot" aria-hidden="true"></span>
+                    <span class="status-pill {row.action}">
+                      {previewStatusLabel(row, flow.fieldNames)}
+                    </span>
+                  </span>
+                  {#if row.warnings.length > 0}
+                    <span class="row-warning muted small">
+                      {row.warnings.map(previewWarningText).join(' · ')}
+                    </span>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
     </div>
 
     <p class="summary-note muted small">
@@ -282,6 +404,134 @@
   .preview-table th:last-child,
   .preview-table td:last-child {
     min-width: 150px;
+  }
+
+  .custom-preview-table {
+    min-width: 720px;
+    table-layout: fixed;
+  }
+
+  .custom-preview-table .col-row {
+    width: 10%;
+  }
+
+  .custom-preview-table .col-field {
+    width: 17%;
+  }
+
+  .custom-preview-table .col-cards {
+    width: 14%;
+  }
+
+  .custom-preview-table .col-status {
+    width: 25%;
+  }
+
+  .custom-preview-table thead th {
+    height: 44px;
+    padding: 0 12px;
+  }
+
+  .custom-preview-table thead th:first-child,
+  .custom-preview-table tbody td:first-child {
+    padding-left: 20px;
+  }
+
+  .custom-preview-table tbody tr.preview-row,
+  .custom-preview-table tbody tr.preview-row td {
+    height: 68px;
+  }
+
+  .custom-preview-table tbody tr.preview-row td {
+    padding: 8px 12px;
+    vertical-align: middle;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .custom-preview-table .row-number-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+  }
+
+  .custom-preview-table .more-toggle {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--dims-ink-muted);
+    font: inherit;
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+    line-height: 1.45;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .custom-preview-table .more-toggle:hover {
+    color: var(--dims-ink);
+  }
+
+  .custom-preview-table .cards-cell {
+    color: var(--dims-ink);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .custom-preview-table .field-value {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .custom-preview-table td.status-cell {
+    display: table-cell;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .status-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .preview-detail-row td {
+    padding: 10px 20px;
+    background: var(--dims-surface-tint);
+    white-space: normal;
+  }
+
+  .preview-detail-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px 16px;
+    font-size: var(--dims-text-sm);
+  }
+
+  .preview-detail-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .preview-detail-label {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    font-weight: 600;
+  }
+
+  .preview-detail-value {
+    color: var(--dims-ink);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
 
   .preview-row.error-row td {

@@ -17,10 +17,6 @@
       </span>
     {/if}
   </div>
-  <p class="muted small">
-    헤더 이름이 필드 이름과 일치하면 자동 매핑됩니다. 같은 필드를 두 번 연결하거나 필수 필드를
-    빠뜨리면 진행할 수 없습니다.
-  </p>
 
   {#if flow.columns.length === 0}
     <AlertBanner tone="alert" title="열이 없습니다">
@@ -51,34 +47,43 @@
             {@const current = flow.mappingAt(index)}
             <tr class="mapping-row">
               <td data-label="파일 열" class="mapping-column">
-                <strong>{column.header ?? '(헤더 없음)'}</strong>
-                <span class="muted small mapping-col">열 {index + 1}</span>
+                <div class="mapping-column-inner">
+                  <strong title={column.header ?? '(헤더 없음)'}>
+                    {column.header ?? '(헤더 없음)'}
+                  </strong>
+                  <span class="muted small mapping-col">열 {index + 1}</span>
+                </div>
               </td>
               <td data-label="첫 행 예시" class="mapping-sample">
                 {flow.sampleRows[0]?.[column.index] ?? '—'}
               </td>
               <td data-label="노트 필드" class="mapping-target">
-                <span class="mapping-arrow" aria-hidden="true">→</span>
-                <div class="mapping-select-wrap">
-                  <Select
-                    size="compact"
-                    aria-label={`열 ${index + 1} 매핑`}
-                    value={current.kind === 'field' ? `field:${current.field_id}` : current.kind}
-                    disabled={flow.refreshing || !flow.definition}
-                    onchange={(event) =>
-                      flow.onMappingChange(index, (event.currentTarget as HTMLSelectElement).value)}
-                  >
-                    <option value="ignore">무시</option>
-                    <option value="tags">태그</option>
-                    {#each flow.definition?.fields ?? [] as field (field.id)}
-                      <option value={`field:${field.id}`}>
-                        {field.name}{flow.requiredIds.has(field.id) ? ' (필수)' : ''}
-                      </option>
-                    {/each}
-                  </Select>
-                  {#if current.kind !== 'ignore' && mappingEquals(current, flow.autoMapping[index])}
-                    <Badge label="자동 매핑" tone="success" class="auto-badge" />
-                  {/if}
+                <div class="mapping-target-row">
+                  <span class="mapping-arrow" aria-hidden="true">→</span>
+                  <div class="mapping-select-wrap">
+                    <Select
+                      size="compact"
+                      aria-label={`열 ${index + 1} 매핑`}
+                      value={current.kind === 'field' ? `field:${current.field_id}` : current.kind}
+                      disabled={flow.refreshing || !flow.definition}
+                      onchange={(event) =>
+                        flow.onMappingChange(
+                          index,
+                          (event.currentTarget as HTMLSelectElement).value
+                        )}
+                    >
+                      <option value="ignore">무시</option>
+                      <option value="tags">태그</option>
+                      {#each flow.definition?.fields ?? [] as field (field.id)}
+                        <option value={`field:${field.id}`}>
+                          {field.name}{flow.requiredIds.has(field.id) ? ' (필수)' : ''}
+                        </option>
+                      {/each}
+                    </Select>
+                    {#if current.kind !== 'ignore' && mappingEquals(current, flow.autoMapping[index])}
+                      <Badge label="자동 매핑" tone="success" class="auto-badge" />
+                    {/if}
+                  </div>
                 </div>
               </td>
             </tr>
@@ -129,18 +134,27 @@
 
   th,
   td {
-    padding: 10px 12px;
+    padding: 0 12px;
     border-bottom: 1px solid var(--dims-line);
     text-align: left;
-    vertical-align: top;
+    vertical-align: middle;
   }
 
   th {
+    height: 40px;
     background: var(--dims-soft);
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
     font-weight: 600;
     white-space: nowrap;
+  }
+
+  tbody tr.mapping-row {
+    height: 44px;
+  }
+
+  tbody tr.mapping-row td {
+    height: 44px;
   }
 
   tbody tr:last-child td {
@@ -173,25 +187,43 @@
   }
 
   .mapping-column {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+  }
+
+  .mapping-column-inner {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .mapping-column-inner strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .mapping-col {
+    flex: 0 0 auto;
     font-size: var(--dims-text-xs);
+    white-space: nowrap;
   }
 
   .mapping-sample {
     color: var(--dims-ink-muted);
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .mapping-target {
+  .mapping-target-row {
+    display: flex;
     align-items: center;
-    gap: var(--dims-space-1);
+    gap: 6px;
+    min-width: 0;
   }
 
   .mapping-arrow {
@@ -201,10 +233,18 @@
 
   .mapping-select-wrap {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
     min-width: 0;
-    flex: 1;
+    flex: 1 1 auto;
+  }
+
+  .mapping-select-wrap :global(.select-field) {
+    flex: 0 1 256px;
+    width: 100%;
+    max-width: 256px;
+    min-width: 0;
   }
 
   @media (max-width: 767px) {
@@ -235,6 +275,7 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
+      height: auto;
       margin-bottom: var(--dims-space-1);
       padding: 10px;
       border: 1px solid var(--dims-border);
@@ -242,17 +283,33 @@
       background: var(--dims-soft);
     }
 
+    .mapping-table tbody tr.mapping-row td {
+      height: auto;
+    }
+
     .mapping-table td {
       border: 0;
       padding: 0;
     }
 
-    .mapping-target {
-      display: flex;
+    .mapping-target-row {
+      width: 100%;
     }
 
     .mapping-arrow {
       display: none;
+    }
+
+    .mapping-select-wrap {
+      flex: 1 1 auto;
+      flex-wrap: wrap;
+      width: 100%;
+      max-width: none;
+    }
+
+    .mapping-select-wrap :global(.select-field) {
+      flex: 1 1 180px;
+      max-width: none;
     }
 
     .section-head {
@@ -287,6 +344,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    height: auto;
     margin-bottom: var(--dims-space-1);
     padding: 10px;
     border: 1px solid var(--dims-border);
@@ -294,17 +352,33 @@
     background: var(--dims-soft);
   }
 
+  :global(html[data-device='phone']) .mapping-table tbody tr.mapping-row td {
+    height: auto;
+  }
+
   :global(html[data-device='phone']) .mapping-table td {
     border: 0;
     padding: 0;
   }
 
-  :global(html[data-device='phone']) .mapping-target {
-    display: flex;
+  :global(html[data-device='phone']) .mapping-target-row {
+    width: 100%;
   }
 
   :global(html[data-device='phone']) .mapping-arrow {
     display: none;
+  }
+
+  :global(html[data-device='phone']) .mapping-select-wrap {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: none;
+  }
+
+  :global(html[data-device='phone']) .mapping-select-wrap :global(.select-field) {
+    flex: 1 1 180px;
+    max-width: none;
   }
 
   :global(html[data-device='phone']) .section-head {
