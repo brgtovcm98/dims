@@ -26,6 +26,8 @@ export interface JobSchedulerOptions {
 export interface JobScheduler {
   start(): void;
   stop(): void;
+  /** Resolves when the in-flight cycle (if any) finishes; used for graceful shutdown. */
+  waitForRunning(): Promise<void> | undefined;
 }
 
 function codeForJob(job: JobErrorJob): string {
@@ -72,11 +74,22 @@ export function createJobScheduler(options: JobSchedulerOptions): JobScheduler {
     return nextLocalTime(now, row.timezone, row.dayStartHour, 30);
   }
 
+  function trackCycle(promise: Promise<void>): Promise<void> {
+    cyclePromise = promise;
+    const clear = () => {
+      if (cyclePromise === promise) cyclePromise = undefined;
+    };
+    // Register before returning so waitForRunning() sees running cycles until
+    // they settle, without turning a rejection into an unhandled rejection.
+    void promise.then(clear, clear);
+    return promise;
+  }
+
   function scheduleBackupCycle(delay: number): void {
     if (!active) return;
     timer = setTimeoutFn(() => {
       timer = undefined;
-      return runCycle(clock());
+      return trackCycle(runCycle(clock()));
     }, delay);
   }
 
@@ -146,7 +159,7 @@ export function createJobScheduler(options: JobSchedulerOptions): JobScheduler {
       const now = clock();
       const lastBackupAt = readLastBackupAt(options.dataDir);
       if (lastBackupAt === null || now - lastBackupAt > DAY_MS) {
-        cyclePromise = runCycle(now);
+        void trackCycle(runCycle(now));
       } else {
         scheduleNext(now);
       }
@@ -157,7 +170,9 @@ export function createJobScheduler(options: JobSchedulerOptions): JobScheduler {
         clearTimeoutFn(timer);
         timer = undefined;
       }
-      void cyclePromise;
+    },
+    waitForRunning(): Promise<void> | undefined {
+      return cyclePromise;
     }
   };
 }

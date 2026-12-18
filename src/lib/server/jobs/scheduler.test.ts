@@ -112,7 +112,10 @@ describe('in-process job scheduler (I 8절)', () => {
     const firstTimer = fake.active()[0]!;
     now += firstTimer.delay;
     firstTimer.cleared = true;
-    await (firstTimer.handler() as Promise<void>);
+    const cycle = firstTimer.handler() as Promise<void>;
+    expect(scheduler.waitForRunning()).toBe(cycle);
+    await cycle;
+    expect(scheduler.waitForRunning()).toBeUndefined();
 
     expect(existsSync(join(dataDir, 'backups', 'srs-20260410.db'))).toBe(true);
     expect(fake.active()).toHaveLength(1);
@@ -121,6 +124,28 @@ describe('in-process job scheduler (I 8절)', () => {
     expect(sessions).toEqual([]);
 
     scheduler.stop();
+    expect(fake.active()).toHaveLength(0);
+  });
+
+  it('exposes the in-flight startup cycle for shutdown waits and clears it when finished', async () => {
+    const now = Date.parse('2026-04-10T04:00:00.000Z');
+    const { dataDir, opened } = await setup(now);
+    const fake = fakeTimers();
+    const scheduler = createJobScheduler({
+      db: opened,
+      dataDir,
+      clock: () => now,
+      setTimeoutFn: fake.setTimeoutFn,
+      clearTimeoutFn: fake.clearTimeoutFn
+    });
+
+    scheduler.start();
+    const running = scheduler.waitForRunning();
+    expect(running).toBeInstanceOf(Promise);
+    scheduler.stop();
+
+    await running;
+    expect(scheduler.waitForRunning()).toBeUndefined();
     expect(fake.active()).toHaveLength(0);
   });
 

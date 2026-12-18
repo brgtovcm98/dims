@@ -35,8 +35,29 @@ describe('app lock file (G 3절, I 8절)', () => {
     expect(readAppLock(dir)).toEqual({ pid: process.pid, started_at: now, hostname: hostname() });
 
     releaseAppLock(dir);
+    releaseAppLock(dir);
     expect(existsSync(appLockPath(dir))).toBe(false);
     expect(readAppLock(dir)).toBeNull();
+  });
+
+  it('does not remove a lock owned by another pid', () => {
+    const dir = tempDir();
+    const foreign = { pid: process.pid + 1, started_at: 1234, hostname: hostname() };
+    writeFileSync(appLockPath(dir), JSON.stringify(foreign));
+
+    releaseAppLock(dir);
+
+    expect(existsSync(appLockPath(dir))).toBe(true);
+    expect(readAppLock(dir)).toEqual(foreign);
+  });
+
+  it('does not remove an unreadable lock file', () => {
+    const dir = tempDir();
+    writeFileSync(appLockPath(dir), 'not-json');
+
+    releaseAppLock(dir);
+
+    expect(readFileSync(appLockPath(dir), 'utf8')).toBe('not-json');
   });
 
   it('reads a legacy lock without hostname but does not invent one', () => {
