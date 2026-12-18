@@ -6,7 +6,7 @@
  * given row/decision maps to. The panel keeps only view state.
  */
 import type { CardRow, DeckRow, NoteRow, NoteTagRow, NoteTypeRow } from '../../client/db/tables.js';
-import { deckLabel } from './model.js';
+import { deckLabel, noteSubtitle } from './model.js';
 
 export type ReviewKind = 'draft' | 'pending_delete';
 export type ReviewDecision = 'approve' | 'reject';
@@ -15,6 +15,7 @@ export type ReviewAction = 'approve' | 'reject' | 'confirm-delete' | 'cancel-del
 export interface ReviewItem {
   id: string;
   sortText: string;
+  subtitle: string;
   notetype: string;
   notetypeName: string;
   versionId: string;
@@ -76,6 +77,7 @@ export function buildReviewItems(input: {
     .map((row) => ({
       id: row.id,
       sortText: row.sort_text,
+      subtitle: noteSubtitle(row.fields, row.sort_text),
       notetype: row.notetype,
       notetypeName: typeNameById.get(row.notetype) ?? row.notetype,
       versionId: row.version_id,

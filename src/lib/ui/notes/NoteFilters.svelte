@@ -9,12 +9,14 @@
     filters = $bindable(),
     deckOptions,
     types,
-    allTags
+    allTags,
+    searchPlaceholder = '노트 내용 검색'
   }: {
     filters: NoteFilters;
     deckOptions: DeckFilterOption[];
     types: NoteTypeRow[];
     allTags: string[];
+    searchPlaceholder?: string;
   } = $props();
 
   let open = $state(false);
@@ -57,7 +59,7 @@
       <span class="search-icon" aria-hidden="true"><Icon name="search" /></span>
       <input
         type="search"
-        placeholder="노트 내용 검색"
+        placeholder={searchPlaceholder}
         value={filters.search}
         oninput={(event) => update('search', event.currentTarget.value)}
       />

@@ -12,7 +12,8 @@ import {
 
 test('P04 AI review: local draft/pending_delete list, approve draft into study queue, confirm delete', async ({
   context
-}) => {
+}, testInfo) => {
+  const isPhone = testInfo.project.name.includes('phone');
   const deckName = unique('M5 Review Deck');
   const deckId = await seedDeck({ name: deckName });
   const draftTitle = unique('MCP Draft');
@@ -35,12 +36,33 @@ test('P04 AI review: local draft/pending_delete list, approve draft into study q
   });
   await page.getByRole('button', { name: /^AI 검토/ }).click();
 
-  await expect(page.getByText(draftTitle, { exact: true })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText(pendingTitle, { exact: true })).toBeVisible();
-  await expect(page.getByText('생성 출처 MCP').first()).toBeVisible();
-  await expect(page.getByText('카드 1장').first()).toBeVisible();
+  await expect(page.getByText(draftTitle, { exact: true }).first()).toBeVisible({
+    timeout: 20_000
+  });
+  await expect(page.getByText(pendingTitle, { exact: true }).first()).toBeVisible();
+  if (isPhone) {
+    await expect(
+      page.locator('ul.mobile-card-list li.mobile-card').filter({ hasText: draftTitle })
+    ).toHaveCount(1);
+    await expect(
+      page.locator('ul.mobile-card-list li.mobile-card').filter({ hasText: pendingTitle })
+    ).toHaveCount(1);
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+  } else {
+    await expect(
+      page.locator('ul.review-cards li.review-card').filter({ hasText: draftTitle })
+    ).toHaveCount(1);
+    await expect(
+      page.locator('ul.review-cards li.review-card').filter({ hasText: pendingTitle })
+    ).toHaveCount(1);
+    await expect(page.locator('.list-count')).toHaveText(/^추가 \d+ · 삭제 \d+$/);
+    await page.getByRole('button', { name: `${pendingTitle} 앞뒤 미리보기` }).click();
+  }
   await expect(page.getByText('복구 불가 주의').first()).toBeVisible();
 
+  if (!isPhone) {
+    await page.getByRole('button', { name: `${draftTitle} 앞뒤 미리보기` }).click();
+  }
   await page.getByRole('button', { name: `${draftTitle} 추가 승인` }).click();
   await expect
     .poll(async () => (await serverNoteRow(draftId))?.status, { timeout: 20_000 })
@@ -62,9 +84,14 @@ test('P04 AI review: local draft/pending_delete list, approve draft into study q
 
   await page.goto('/notes');
   await page.getByRole('button', { name: /^AI 검토/ }).click();
-  await expect(page.getByText(pendingTitle, { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(pendingTitle, { exact: true }).first()).toBeVisible({
+    timeout: 20_000
+  });
   await expect(page.getByText(draftTitle, { exact: true })).toHaveCount(0);
 
+  if (!isPhone) {
+    await page.getByRole('button', { name: `${pendingTitle} 앞뒤 미리보기` }).click();
+  }
   await page.getByRole('button', { name: `${pendingTitle} 삭제 확정` }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -77,9 +104,10 @@ test('P04 AI review: local draft/pending_delete list, approve draft into study q
   await expect(page.getByText(pendingTitle, { exact: true })).toHaveCount(0, { timeout: 20_000 });
 });
 
-test('P04 AI review: rejects a draft, cancels a pending delete and bulk-approves selected items', async ({
+test('P04 AI review: rejects a draft, cancels a pending delete and approves remaining items', async ({
   context
-}) => {
+}, testInfo) => {
+  const isPhone = testInfo.project.name.includes('phone');
   const deckId = await seedDeck({ name: unique('M5 Review Bulk Deck') });
   const rejectTitle = unique('Reject Draft');
   const cancelTitle = unique('Cancel Delete');
@@ -91,20 +119,36 @@ test('P04 AI review: rejects a draft, cancels a pending delete and bulk-approves
 
   const page = await openWithSession(context, { path: '/notes' });
   await page.getByRole('button', { name: /^AI 검토/ }).click();
-  await expect(page.getByText(rejectTitle, { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(rejectTitle, { exact: true }).first()).toBeVisible({
+    timeout: 20_000
+  });
 
+  if (!isPhone) {
+    await page.getByRole('button', { name: `${rejectTitle} 앞뒤 미리보기` }).click();
+  }
   await page.getByRole('button', { name: `${rejectTitle} 초안 삭제` }).click();
   await expect
     .poll(async () => (await serverNoteRow(rejectId))?.deletedAt, { timeout: 20_000 })
     .not.toBeNull();
 
+  if (!isPhone) {
+    await page.getByRole('button', { name: `${cancelTitle} 앞뒤 미리보기` }).click();
+  }
   await page.getByRole('button', { name: `${cancelTitle} 삭제 취소` }).click();
   await expect
     .poll(async () => (await serverNoteRow(cancelId))?.status, { timeout: 20_000 })
     .toBe('active');
 
-  await page.getByRole('checkbox', { name: `${bulkTitle} 선택` }).check();
-  await page.getByRole('button', { name: '일괄 승인' }).click();
+  if (isPhone) {
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await page.getByRole('button', { name: `${bulkTitle} 추가 승인` }).click();
+  } else {
+    await page.getByRole('checkbox', { name: `${bulkTitle} 선택` }).check();
+    const bulkBar = page.getByRole('region', { name: '선택한 제안 일괄 처리' });
+    await expect(bulkBar).toBeVisible();
+    await expect(bulkBar).toContainText('1개 선택됨');
+    await bulkBar.getByRole('button', { name: '일괄 승인' }).click();
+  }
   await expect
     .poll(async () => (await serverNoteRow(bulkId))?.status, { timeout: 20_000 })
     .toBe('active');
@@ -174,10 +218,12 @@ test('P04 offline: review list stays visible from the local copy while action bu
 
   const page = await openWithSession(context, { path: '/notes' });
   await page.getByRole('button', { name: /^AI 검토/ }).click();
-  await expect(page.getByText(draftTitle, { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(draftTitle, { exact: true }).first()).toBeVisible({
+    timeout: 20_000
+  });
 
   await goOffline(context, page);
-  await expect(page.getByText(draftTitle, { exact: true })).toBeVisible();
+  await expect(page.getByText(draftTitle, { exact: true }).first()).toBeVisible();
   await expect(page.getByText('인터넷에 연결되면 처리할 수 있습니다')).toBeVisible();
   for (const name of [`${draftTitle} 초안 삭제`, `${draftTitle} 추가 승인`]) {
     await expect(page.getByRole('button', { name })).toBeDisabled();

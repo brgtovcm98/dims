@@ -251,7 +251,10 @@
       {#if sections.custom.length === 0}
         <div class="empty-custom">
           <p class="muted">아직 만든 사용자 정의 유형이 없습니다.</p>
-          <a class="secondary-link" href={resolve('/(local)/note-types/new')}>새 유형 만들기</a>
+          <a class="secondary-link" href={resolve('/(local)/note-types/new')}>
+            <span class="empty-link-desktop">새 유형 만들기</span>
+            <span class="empty-link-phone">새 유형</span>
+          </a>
         </div>
       {:else}
         <ul class="type-list">
@@ -727,15 +730,25 @@
     border-radius: var(--dims-radius-card);
   }
 
+  .empty-custom p {
+    min-width: 0;
+  }
+
   .secondary-link {
     display: inline-flex;
     align-items: center;
+    flex: 0 0 auto;
     min-height: 36px;
     padding: 0 12px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-sm);
     font-size: var(--dims-text-sm);
     font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .empty-link-phone {
+    display: none;
   }
 
   .muted-row {
@@ -932,6 +945,14 @@
     .empty-custom {
       padding: var(--dims-space-2);
     }
+
+    .empty-link-desktop {
+      display: none;
+    }
+
+    .empty-link-phone {
+      display: inline;
+    }
   }
 
   :global(html[data-device='phone']) .types-page {
@@ -1070,5 +1091,13 @@
 
   :global(html[data-device='phone']) .empty-custom {
     padding: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .empty-link-desktop {
+    display: none;
+  }
+
+  :global(html[data-device='phone']) .empty-link-phone {
+    display: inline;
   }
 </style>

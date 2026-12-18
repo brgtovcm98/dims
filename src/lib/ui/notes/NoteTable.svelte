@@ -252,7 +252,9 @@
                 {/if}
               </td>
               <td class="type" title={row.notetypeName}>{row.notetypeName}</td>
-              <td class="deck" title={row.deckLabel}>{row.deckLabel}</td>
+              <td class="deck" title={row.deckLabel}>
+                <span class="deck-label">{row.deckLabel}</span>
+              </td>
               <td class="tags">
                 <span class="tag-chips">
                   {#each row.tags as tag (tag)}
@@ -507,10 +509,14 @@
 
   td.deck {
     color: var(--dims-body);
+  }
+
+  .deck-label {
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;
     -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   td.tags {

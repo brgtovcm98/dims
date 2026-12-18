@@ -311,6 +311,9 @@ test('CSP has no violations across login, home, study, note edit, HTML/CSS previ
     timeout: 20_000
   });
   await page.getByRole('button', { name: /^AI 검토/ }).click();
-  await expect(page.getByText(draftTitle, { exact: true })).toBeVisible({ timeout: 20_000 });
+  // 데스크톱 AI 검토는 목록 카드와 미리보기 패널에 같은 제목이 함께 보인다.
+  await expect(page.getByText(draftTitle, { exact: true }).first()).toBeVisible({
+    timeout: 20_000
+  });
   await expectNoCspViolations(page, errors, 'AI review');
 });

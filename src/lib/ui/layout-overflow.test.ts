@@ -312,10 +312,18 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(noteTable).toMatch(
       /\.row-menu summary::after\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
     );
+    expect(noteTable).not.toMatch(/td\.deck\s*\{[^}]*display:\s*-webkit-box;/s);
+    expect(noteTable).toMatch(
+      /\.deck-label\s*\{[^}]*display:\s*-webkit-box;[^}]*line-clamp:\s*2;/s
+    );
     const noteTypeList = read('notetypes/NoteTypeList.svelte');
     expect(noteTypeList).toMatch(
       /\.more-menu summary::after\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
     );
+    expect(noteTypeList).toMatch(
+      /\.secondary-link\s*\{[^}]*flex:\s*0 0 auto;[^}]*white-space:\s*nowrap;/s
+    );
+    expect(noteTypeList).toContain('empty-link-phone');
     expect(settings).toContain('<Tabs');
     expect(tabs).toMatch(
       /@media \(max-width: 767px\)[\s\S]*\.underline\.sm button\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
