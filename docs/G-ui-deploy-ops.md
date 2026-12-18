@@ -140,7 +140,6 @@ services:
   - 의존성 감사 월 1회 주기: 2026-12-18 기준 `npm audit` 전체·운영 모두 0건이다. 주기 준수는 운영 절차다.
 - 한계: 로그인 병렬 대량 실패의 정확한 카운트 경합, 304 재검증 헤더, 다른 브라우저(Chromium 외)의 CSS 파서 동작은 확인하지 않았다.
 
-<<<<<<< HEAD
 ### 점검 기록 (2026-12-19, Docker 이미지 빌드·실행 검증)
 - 방법: `Dockerfile`로 날짜 태그 이미지를 빌드하고 `docker-compose.yml`의 `app` 서비스만(포트는 로컬 루프백으로만 임시 노출) 임시 `DATA_DIR` 바인드 디렉터리와 합성 값(`ORIGIN`, 임의 비밀번호의 argon2id 해시)으로 실행했다. `cloudflared`는 띄우지 않았고 실제 `TUNNEL_TOKEN`·도메인·운영 데이터는 쓰지 않았다. 호스트는 Rancher Desktop(macOS, Linux VM)이다.
 - 확인한 것:
@@ -153,11 +152,10 @@ services:
   - 볼륨 권한: uid 10001 소유 디렉터리는 정상 동작하고, `root` 소유 비어 있지 않은 볼륨은 `unable to open database file`로 즉시 종료(exit 1)한다. 그래서 `./data`를 10001 소유로 미리 만드는 규칙이 필요하다. Rancher Desktop의 바인드 마운트는 컨테이너 안에서 소유자가 항상 10001로 보여 호스트 쪽 소유권 거부는 재현하지 못했다(named volume으로 확인).
 - 확인하지 못한 것: 호스트 재부팅·도커 데몬 재시작 뒤 복구(운영 호스트에서 확인), 04:30 정규 백업 시각 실행, Linux 호스트의 바인드 마운트 소유권, `cloudflared` 연동.
 - 관찰: `docker stop`/`docker compose stop`은 앱이 SIGTERM을 처리하지 않아 종료 유예 뒤 SIGKILL(exit 137)로 끝나고 `app.lock`이 남는다. 복원 스크립트의 `--force-stale-lock`이 이 경우를 위한 것이다. SQLite WAL은 비정상 종료에도 안전하므로 이번에는 코드를 바꾸지 않았다.
-=======
+
 ### 점검 기록 (2026-12-18, 2회차)
 - 방법: 임시 `DATA_DIR`·합성 비밀번호 해시로 직접 띄운 `node build` 서버(`127.0.0.1` 로컬 포트)에만 요청했다. 공개 터널·실데이터·외부 스캐너는 쓰지 않았다. 1회차 '한계' 항목만 다시 점검했다.
 - (a) 로그인 병렬 대량 실패: 틀린 비밀번호 40건을 동시에 보내자 `401` 정확히 5건·`429` 35건이었고, 잠금 후 올바른 비밀번호도 `429`였다(로그인이 잠금 단위로 직렬화되어 카운트 경합 없음). 프로세스 메모리 잠금이라 재시작하면 풀리는 것은 설계대로다(E 문서 4절). 서버가 둘 이상이면 잠금이 공유되지 않지만 이 앱은 단일 프로세스다.
 - (b) `304` 재검증: 서비스 워커 스크립트·매니페스트·아이콘·`_app/immutable` 자산의 `If-None-Match` 재검증 `304`가 `X-Content-Type-Options: nosniff`와 `Referrer-Policy: same-origin`을 유지한다. `Content-Security-Policy`는 `304`에 없으며 이는 의도된 동작이다(위 보안 헤더 일관성 항목). SvelteKit 페이지 응답은 매 요청 ETag가 달라 `304`가 나오지 않았다. 인증이 필요한 `/media/<sha256>`의 `304`는 확인하지 않았다(미확인).
 - (d) 서비스 워커 스크립트·`/manifest.webmanifest`·아이콘: `200`·`206`(Range)·`HEAD`·`br` 압축 응답 모두 CSP·`nosniff`·`Referrer-Policy`가 붙는다. 문제 1건을 찾아 수정했다: 서비스 워커가 직접 만드는 오프라인 `503`·`504` 응답에는 헤더가 없었다(내용은 고정 문자열이라 위험은 낮다). `src/service-worker/offline-response.ts`로 헤더를 붙이고 단위 테스트를 추가했다. 브라우저에서 서비스 워커가 실제로 이 응답을 돌려주는지는 E2E로 확인하지 않았다(미확인).
 - (c) Chromium 외 브라우저의 CSS 정제·격리: 이 환경에 Playwright firefox·webkit이 설치되어 있지 않아 **미확인**이다. 확인하려면 `npx playwright install firefox webkit` 후 `tests/e2e/css-containment.spec.ts`를 해당 브라우저 프로젝트로 실행한다. 정제 자체(`core/render/css.ts`)는 브라우저 파서에 기대지 않는 순수 TypeScript이지만, `adoptedStyleSheets`·`contain` 격리 렌더링은 브라우저별로 확인해야 한다.
->>>>>>> eee6e15 (보안: 보안 2회차 점검 기록과 서비스 워커 오프라인 응답 보안 헤더 추가)
