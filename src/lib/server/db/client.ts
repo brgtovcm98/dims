@@ -22,3 +22,19 @@ export function openDatabase(filename: string) {
 export type OpenedDatabase = ReturnType<typeof openDatabase>;
 export type AppDatabase = OpenedDatabase['db'];
 export type DbExecutor = Pick<AppDatabase, 'select' | 'insert' | 'update' | 'delete'>;
+
+/**
+ * Closes the SQLite connection for graceful shutdown (G 2절 "정상 종료", I 8절).
+ * Checkpoints the WAL first so `srs.db-wal` is folded back into `srs.db`, then
+ * closes the connection. Safe to call when the connection is already closed.
+ */
+export function closeDatabaseConnection(opened: OpenedDatabase): void {
+  if (!opened.sqlite.open) return;
+  try {
+    opened.sqlite.pragma('wal_checkpoint(TRUNCATE)');
+  } finally {
+    if (opened.sqlite.open) {
+      opened.sqlite.close();
+    }
+  }
+}

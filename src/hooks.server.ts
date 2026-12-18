@@ -6,10 +6,17 @@ import { getDb, initializeDatabase } from '#lib/server/db/index.js';
 import { logRequest, logServerError } from '#lib/server/http/log.js';
 import { BASE_SECURITY_HEADERS, DEV_SECURITY_HEADERS } from '#lib/server/http/security-headers.js';
 import { startJobSchedulerOnce } from '#lib/server/jobs/scheduler.js';
+import { registerGracefulShutdown } from '#lib/server/jobs/shutdown.js';
+
+let shutdownRegistered = false;
 
 export const init = async () => {
   const opened = await initializeDatabase();
-  startJobSchedulerOnce(opened, DATA_DIR);
+  const scheduler = startJobSchedulerOnce(opened, DATA_DIR);
+  if (!shutdownRegistered) {
+    shutdownRegistered = true;
+    registerGracefulShutdown({ db: opened, dataDir: DATA_DIR, scheduler });
+  }
 };
 
 const securityHeaders =

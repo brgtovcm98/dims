@@ -2,6 +2,7 @@ services:
   app:
     image: srs:${APP_TAG}
     restart: unless-stopped
+    stop_grace_period: 20s
     environment:
       ORIGIN: ${ORIGIN}
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH}
@@ -9,6 +10,7 @@ services:
       PORT: 3000
       HOST: 0.0.0.0
       BODY_SIZE_LIMIT: 25M
+      SHUTDOWN_TIMEOUT: 5
     volumes:
       - ./data:/data
     healthcheck:
