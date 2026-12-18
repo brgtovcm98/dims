@@ -111,7 +111,7 @@ services:
 - 의존성 업데이트는 월 1회. 보안 공지가 있으면 즉시. SvelteKit, adapter-node는 최신 패치 버전을 유지한다.
 
 ## 5. 관찰
-- 로그: JSON 한 줄 형식으로 stdout. `docker compose logs`로 확인. 요청 경로, 상태, 소요 시간, 오류 스택. 백그라운드 작업 오류도 `{ t, level: "error", job, code, stack }` 형식으로 남기며 오류 메시지 원문·카드 내용·토큰은 남기지 않는다.
+- 로그: JSON 한 줄 형식으로 stdout. `docker compose logs`로 확인. 요청이 끝나면 `{ t, level, method, path, status, duration_ms }`를 남긴다. `t`는 UTC 밀리초 정수, `level`은 `status < 500`이면 `"info"`·`500` 이상이면 `"error"`, `method`는 HTTP 메서드, `path`는 쿼리 문자열을 뺀 경로, `status`는 HTTP 상태 코드, `duration_ms`는 요청 처리 소요 밀리초다. 처리되지 않은 예외(`kind = "unknown"`)는 `handleError`에서 `{ t, level: "error", name, stack }`으로 남기며 `name`은 오류 이름, `stack`은 오류 메시지 줄을 뺀 스택 프레임만이다. `/healthz` 요청은 남기지 않는다. 쿼리 문자열·헤더·본문·쿠키·토큰·카드 내용·파일명은 남기지 않는다(경로의 `/media/<sha256>`만 허용). 로그인 실패·잠금(`429`)도 비밀번호·쿠키 없이 요청 로그의 상태 코드로만 남긴다. 백그라운드 작업 오류도 `{ t, level: "error", job, code, stack }` 형식으로 남기며 오류 메시지 원문·카드 내용·토큰은 남기지 않는다.
 - `/healthz`: DB 쿼리 1회 성공 여부.
 - 디스크 사용량: 설정 화면에 DB·미디어·백업 크기 표시. `GET /api/v1/ops/status`는 마지막 일간 백업 시각·크기, 이 프로세스의 마지막 백업·정리 시도·실패 시각, DB(`srs.db`·`-wal`·`-shm`)·미디어·백업 디렉터리 파일 크기 합계를 바이트 정수로 돌려주며 파일 경로나 파일 이름은 넣지 않는다. 디렉터리 크기는 백업 작업이 끝날 때 계산해 메모리에 두고, 캐시가 없는 첫 조회에서 한 번만 계산한다. 자세한 응답 필드는 E 문서 2절에 둔다.
 
