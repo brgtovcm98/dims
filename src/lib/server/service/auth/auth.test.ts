@@ -225,6 +225,44 @@ describe('web login (E 4절, F 6절)', () => {
     ).rejects.toMatchObject({ code: 'internal', status: 500 });
   });
 
+  it('rejects a non-argon2id ADMIN_PASSWORD_HASH as unavailable without calling the verifier', async () => {
+    const { ctx } = setup();
+    const hash = '$argon2i$v=19$m=4096,t=1,p=1$secretformat';
+    let verified = 0;
+    let message = '';
+    try {
+      await login(
+        ctx,
+        { password: TEST_PASSWORD },
+        deps({
+          passwordHash: hash,
+          verifyPassword: async () => {
+            verified += 1;
+            return true;
+          }
+        })
+      );
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(verified).toBe(0);
+    expect(message).toBe('Login is unavailable');
+    await expect(
+      login(
+        ctx,
+        { password: TEST_PASSWORD },
+        deps({
+          passwordHash: hash,
+          verifyPassword: async () => {
+            verified += 1;
+            return true;
+          }
+        })
+      )
+    ).rejects.toMatchObject({ code: 'internal', status: 500, message: 'Login is unavailable' });
+    expect(message).not.toContain(hash);
+  });
+
   it('deletes only the session on logout', async () => {
     const { db, ctx } = setup();
     const result = await login(ctx, { password: TEST_PASSWORD }, deps());

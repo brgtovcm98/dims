@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { sanitizeCss } from '#lib/core/render/css.js';
+  import { HOST_CONTAINMENT_CSS, sanitizeCss } from '#lib/core/render/css.js';
   import cardCss from '../styles/card-base.css?inline';
 
   type CachedCardSheet = { sheet: CSSStyleSheet | null; text: string };
@@ -8,6 +8,7 @@
   const MEDIA_SRC_ATTR = 'data-media-src';
   const MEDIA_SRC_PATTERN = /^\/media\/[0-9a-f]{64}$/;
   const cardSheetCache: Array<{ css: string; entry: CachedCardSheet }> = [];
+  let containmentSheet: CSSStyleSheet | null = null;
 
   /**
    * Post-sanitize step (D 4절 4단계, J 7절 2~3항): move `/media/<sha256>` src
@@ -59,11 +60,30 @@
     return entry;
   }
 
+  function getContainmentSheet(): CSSStyleSheet | null {
+    if (containmentSheet) return containmentSheet;
+    if (
+      typeof CSSStyleSheet !== 'undefined' &&
+      typeof CSSStyleSheet.prototype.replaceSync === 'function'
+    ) {
+      try {
+        const candidate = new CSSStyleSheet();
+        candidate.replaceSync(HOST_CONTAINMENT_CSS);
+        containmentSheet = candidate;
+        return containmentSheet;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   function applyCardSheet(shadow: ShadowRoot, cssSource: string): void {
     const entry = getCardSheet(cssSource);
-    if (entry.sheet) {
+    const containment = getContainmentSheet();
+    if (entry.sheet && containment) {
       try {
-        shadow.adoptedStyleSheets = [entry.sheet];
+        shadow.adoptedStyleSheets = [entry.sheet, containment];
         return;
       } catch {
         // jsdom/older browsers may not support constructable stylesheets.
@@ -72,6 +92,9 @@
     const style = document.createElement('style');
     style.textContent = entry.text;
     shadow.append(style);
+    const containmentStyle = document.createElement('style');
+    containmentStyle.textContent = HOST_CONTAINMENT_CSS;
+    shadow.append(containmentStyle);
   }
 </script>
 

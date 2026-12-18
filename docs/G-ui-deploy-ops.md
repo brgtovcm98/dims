@@ -120,9 +120,10 @@ services:
 - [ ] 관리자 비밀번호 설정, 기본값 없음
 - [ ] MCP 토큰은 해시 저장, 사용하지 않는 토큰 폐기
 - [ ] 카드 Markdown 렌더링의 DOMPurify 정제 확인 (D 문서 4절)
-- [ ] HTML/CSS 템플릿 정제와 Shadow DOM 격리 확인: 템플릿의 스크립트·외부 주소가 제거되고 카드 CSS가 앱 화면에 적용되지 않음 (D 문서 4절)
+- [ ] HTML/CSS 템플릿 정제와 Shadow DOM 격리 확인: 템플릿의 스크립트·외부 주소가 제거되고 카드 CSS가 앱 화면에 적용되지 않음. 닫히지 않은 따옴표·괄호·주석 규칙은 `sanitize_css_syntax` 경고와 함께 제거되며 containment 규칙은 사용자 CSS와 별도 스타일시트로 적용됨 (D 문서 4절)
 - [ ] CSP 헤더 적용: `default-src 'self'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `frame-src 'none'`, `object-src 'none'`, `img-src 'self' data: blob:`, `media-src 'self' blob:`, `font-src 'self'`(글꼴은 앱과 함께 배포), `connect-src 'self'`, `worker-src 'self'`, `manifest-src 'self'`, `style-src 'self' 'unsafe-inline'`. `script-src`는 `'self'`와 SvelteKit `csp` 해시 모드(`mode: 'hash'`)로 추가되는 앱·하이드레이션 인라인 스크립트 해시, `app.html` 테마 인라인 스크립트의 고정 `sha256` 해시만 허용하고 `'unsafe-inline'`·`'unsafe-eval'`은 쓰지 않는다. `style-src`의 `'unsafe-inline'`은 `app.html` 래퍼·`BrandMark`·`HtmlCssEditor`의 `style` 속성과 `CardView` Shadow DOM 안 정제된 CSS의 `<style>` 대체 경로 때문이며, 스크립트 인라인은 허용하지 않는다. `adoptedStyleSheets`로 붙인 카드 CSS가 이 정책에서 적용되는지 M1에서 확인
 - [ ] 보안 헤더 일관성: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`을 HTML 페이지·JSON API·`/mcp`·`/healthz`·정적 자산·(추가될) 서비스 워커 응답에 모두 붙인다. SvelteKit 페이지 응답은 `csp` 설정의 해시가 붙은 헤더를 쓰고, 그 밖의 응답과 정적 자산은 같은 기본 정책을 쓴다. 개발 서버(Vite)는 HMR 때문에 `connect-src`에 `ws:`·`wss:`만 추가하고, 빌드 산출물(`node build`)은 항상 엄격 정책이다. 위반 보고(`report-uri`)는 두지 않는다
+- [ ] 미디어 다운로드 응답(`/media/<sha256>`)이 같은 보안 헤더와 함께 `Content-Disposition: inline; filename="<sha256>"`을 보내고, 카드의 `<img>`·`<audio>` 표시·Range 206·오프라인 캐시가 유지됨 (D 문서 4절)
 - [ ] 백업이 다른 장소에 복사됨
 - [ ] 컨테이너 비루트 실행
 - [ ] 의존성 감사(`npm audit`) 월 1회. 운영 의존성(`npm audit --omit=dev`)과 개발 의존성을 포함한 전체 감사 모두 0건이어야 한다. `drizzle-kit` 0.31.11의 `@esbuild-kit/core-utils` → `esbuild` 0.18.20 체인은 `package.json` `overrides`로 `esbuild` 0.25.12에 고정해 GHSA-67mh-4wv8-2f99를 해소하되 `npm audit fix --force`의 `drizzle-kit` 0.18.1 다운그레이드는 쓰지 않으며, `drizzle-kit` 업그레이드로 이 체인이 사라지면 override도 제거한다

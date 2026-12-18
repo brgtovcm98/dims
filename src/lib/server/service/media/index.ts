@@ -309,6 +309,7 @@ export async function openMedia(
     'Cache-Control': MEDIA_CACHE_CONTROL,
     ETag: `"${sha256}"`,
     'Content-Type': row.mime,
+    'Content-Disposition': `inline; filename="${sha256}"`,
     'Accept-Ranges': 'bytes'
   };
 

@@ -155,6 +155,7 @@ describe('openMedia', () => {
     expect(result.headers['ETag']).toBe(`"${sha}"`);
     expect(result.headers['Cache-Control']).toBe(MEDIA_CACHE_CONTROL);
     expect(result.headers['Content-Type']).toBe('image/png');
+    expect(result.headers['Content-Disposition']).toBe(`inline; filename="${sha}"`);
     expect(await bodyOf(result.stream)).toEqual(PNG);
   });
 
@@ -166,6 +167,7 @@ describe('openMedia', () => {
     expect(first.status).toBe(206);
     expect(first.headers['Content-Range']).toBe(`bytes 0-3/${PNG.length}`);
     expect(first.headers['Content-Length']).toBe('4');
+    expect(first.headers['Content-Disposition']).toBe(`inline; filename="${sha}"`);
     expect(await bodyOf(first.stream)).toEqual(PNG.subarray(0, 4));
 
     const suffix = await openMedia(ctx, sha, 'bytes=-4');
@@ -184,6 +186,7 @@ describe('openMedia', () => {
     const result = await openMedia(ctx, sha, `bytes=${PNG.length}-`);
     expect(result.status).toBe(416);
     expect(result.headers['Content-Range']).toBe(`bytes */${PNG.length}`);
+    expect(result.headers['Content-Disposition']).toBe(`inline; filename="${sha}"`);
     expect(result.stream).toBeUndefined();
   });
 

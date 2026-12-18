@@ -424,6 +424,27 @@ describe('sanitizing warnings — shared allow-list and CSS comments', () => {
       ])
     );
   });
+
+  it('warns about unbalanced CSS syntax without blocking saving', () => {
+    const result = validateNoteTypeDefinition(
+      htmlDefinition({
+        templates: [
+          {
+            id: 'h1',
+            name: 'HTML',
+            mode: 'html',
+            front_html: '{{f:f1}}',
+            back_html: '{{f:f2}}'
+          }
+        ],
+        css: '.balanced { color: blue; }\n.x { color: rgb(0'
+      })
+    );
+    expect(result.errors).toEqual([]);
+    const syntaxWarnings = result.warnings.filter((issue) => issue.code === 'sanitize_css_syntax');
+    expect(syntaxWarnings).toHaveLength(1);
+    expect(syntaxWarnings[0]).toMatchObject({ code: 'sanitize_css_syntax', line: 2 });
+  });
 });
 
 describe('toStoredNoteTypeDefinition', () => {

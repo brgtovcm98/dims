@@ -94,8 +94,9 @@
 5. HTML 방식의 CSS: `core/render`가 아래 규칙으로 정제한 뒤, `CardView`가 카드의 Shadow DOM에 `adoptedStyleSheets`로 붙인다.
    - 제거: `@import`, `@namespace`, `@font-face`, `/media/<sha256>`이 아닌 `url()`(CSS 이스케이프로 감춘 함수 이름 포함), `image-set()`·`image()`·`cross-fade()`·`src()`(접두사 포함, 문자열 주소로 외부를 불러올 수 있어 `/media` 참조도 함께 제거한다. 배경 이미지는 `url(/media/<sha256>)`로 쓴다), `expression(`, `behavior`, `-moz-binding`, `javascript:`가 들어간 규칙.
    - 목록 밖 함수의 `http(s)://`·`//` 인자는 보수적으로 제거한다(문자열 리터럴 안은 제외).
-   - 카드 바깥 상자(`:host`)에 `contain: layout paint`와 `overflow: hidden`을 걸어 `position: fixed`나 큰 음수 여백으로 학습 버튼을 가리지 못하게 한다.
+   - 카드 바깥 상자(`:host`)에 `contain: layout paint`와 `overflow: hidden`을 걸어 `position: fixed`나 큰 음수 여백으로 학습 버튼을 가리지 못하게 한다. 이 containment 규칙(`HOST_CONTAINMENT_CSS`)은 사용자 CSS나 기본 카드 스타일과 같은 스타일시트/스타일 요소에 이어 붙이지 않고 별도 `CSSStyleSheet`(폴백은 별도 `<style>`)로 적용해 사용자 CSS의 파싱이 삼킬 수 없게 한다.
    - 카드 뿌리 요소는 `<div class="card front">` 또는 `<div class="card back">`이다. 앱 테마 변수(`--dims-*`)는 Shadow DOM 안으로 이어지므로 다크 모드는 이 변수로만 맞춘다. 사용자 CSS의 `:host`·`:host(...)`·`:host-context`·`::slotted` 선택자 규칙, `contain`·`container*`와 `overflow`·`overflow-x`·`overflow-y`·`overflow-block`·`overflow-inline`·`overflow-clip-margin` 선언(줄바꿈용 `overflow-wrap`은 허용), `@layer`와 중첩 규칙은 격리를 뒤집을 수 있어 제거하고 편집기에서 경고로 보여 준다. 정제 허용 목록은 `aria-*` 속성을 포함한다.
+   - 문법 균형: 주석을 마스킹한 입력에서 각 규칙·선언의 따옴표와 괄호(`()`, `[]`, `{}`)가 균형 잡혀 있는지 검사해, 닫히지 않은 따옴표·괄호·중괄호·주석이 있는 규칙·선언은 제거하고 `sanitize_css_syntax` 경고로 보여 준다. 닫히지 않은 `rgb(`, `url(` 따위의 함수 토큰이 뒤따르는 규칙을 파서로 삼키지 않게 하기 위해서다. 정제 결과(`sanitizeCss`)는 사용자 CSS만 돌려주고 containment는 별도로 적용한다.
 
 실행 위치: 1~2단계와 CSS 정제는 `core/render`, 3~5단계의 DOM 작업은 브라우저의 `CardView` 컴포넌트(H 문서 7절)가 맡는다. 서버는 카드를 그리지 않는다. 서버가 하는 `sort_text` 추출과 카드 생성 판정(B 문서 4절)은 1단계 이전 텍스트 검사로 충분하므로 DOM이 필요 없다.
 
@@ -105,6 +106,7 @@
 - 허용 형식: 이미지 `image/png`, `image/jpeg`, `image/webp`, `image/gif`, 오디오 `audio/mpeg`, `audio/mp4`, `audio/ogg`, `audio/wav`, `audio/webm`. 서버는 요청의 `Content-Type`만 믿지 않고 파일 앞부분 바이트로 형식을 확인한다. SVG는 스크립트를 품을 수 있으므로 받지 않는다. 기기는 첨부할 때 같은 목록으로 먼저 거른다.
 - 노트 편집기에서 파일을 첨부하면 기기가 `sha256`을 계산해 로컬 `media_cache`에 넣고 위 형식의 참조를 커서 위치에 삽입한다. 온라인 복귀 시 서버에 업로드된다(F 문서 4절).
 - `CardView`는 정제 뒤 미디어 해석 전까지 이미지·오디오의 원본 `/media/<sha256>`을 `src`에 두지 않는다(4절 4단계). 로컬 `media_cache`에 있거나 방금 첨부한 미디어, 온라인에서만 서버에 있는 미디어 모두 해석 결과가 정해진 뒤에만 `src`를 설정해 미업로드 파일을 먼저 요청하지 않는다. 미디어 캐시 우선과 서버 전용 미디어의 표시 동작은 그대로다.
+- 미디어 다운로드 응답(`GET /media/<sha256>`)은 `Content-Disposition: inline; filename="<sha256>"`을 붙인다. 카드의 `<img>`·`<audio>` 표시와 오프라인 캐시(`media_cache`)를 유지하면서, 다운로드 파일 이름을 고정하고 브라우저가 다른 형식으로 추측해 실행하지 않게 한다.
 - 다크 모드는 앱의 CSS 변수 테마를 그대로 따르므로 별도 `.night` 클래스 전달이 필요 없다. HTML 방식도 같은 변수를 쓴다(4절 5단계).
 
 ---
@@ -150,5 +152,5 @@
 - 입력형: 정답 일치·오타·누락 글자 diff 결과 확인.
 - XSS: `<script>`, `onerror`, `javascript:` 링크가 DOMPurify 정제 후 제거됨.
 - HTML/CSS 템플릿: 치환 문법(값 있음·없음 구역, `{{@앞면}}`), 필드 이름 변경 후에도 같은 결과, 저장 전 오류(없는 필드, 어긋난 구역, 크기 초과).
-- HTML/CSS 정제: 템플릿 코드의 `<script>`·`<style>`·`style` 속성·외부 이미지 주소 제거, CSS의 `@import`·외부 `url()` 제거, `position: fixed` 카드가 카드 영역 밖을 덮지 못함, 카드 CSS가 앱 화면에 적용되지 않음.
+- HTML/CSS 정제: 템플릿 코드의 `<script>`·`<style>`·`style` 속성·외부 이미지 주소 제거, CSS의 `@import`·외부 `url()` 제거, 닫히지 않은 따옴표·괄호·주석 규칙 제거와 containment 스타일시트 분리, `position: fixed` 카드가 카드 영역 밖을 덮지 못함, 카드 CSS가 앱 화면에 적용되지 않음.
 - 임포트: UTF-8 BOM, 따옴표 안 줄바꿈·구분자, 빈 마지막 행, 같은 파일 2회 임포트 시 중복 건너뛰기.

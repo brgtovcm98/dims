@@ -33,7 +33,10 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     );
 
     writeSessionCookie(cookies, result.sessionToken, result.expiresAt);
-    return Response.json({ device_id: result.deviceId });
+    return Response.json(
+      { device_id: result.deviceId },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     return toErrorResponse(error);
   }

@@ -34,6 +34,7 @@
 - 입력은 `zod` 스키마로 검증하고, 같은 스키마를 MCP 도구 입력과 동기화 op 검증에도 쓴다.
 - 오류 형식: `{ "error": { "code": "not_found", "message": "…", "details": {…} } }`.
 - 오류 응답은 공통 헬퍼(`fail`·`toErrorResponse`)에서 `Cache-Control: no-store`를 붙인다. 특히 `410 gone` 같은 오류를 브라우저가 캐시해 서버 수정 뒤에도 같은 오류가 반복되지 않게 한다.
+- 비밀값(세션 쿠키, MCP 토큰 원문 등)을 담은 성공 응답도 `Cache-Control: no-store`를 붙인다. `POST /api/v1/auth/login` 성공 응답과 `POST /api/v1/mcp-tokens`의 `201` 발급 응답이 해당한다.
 - 재전송 중복은 엔드포인트별로 막는다: 동기화는 `(device_id, device_seq)`, 미디어는 `sha256`, 임포트는 작업 상태(완료된 작업은 다시 실행하지 않음). 별도의 멱등성 키 표는 두지 않는다.
 
 ### 임포트 API (P06, `docs/D` 5절)
@@ -190,7 +191,7 @@ AI의 추가와 삭제 모두 사람이 웹 UI의 **AI 검토 탭**(`/notes?tab=
 
 ### 웹 로그인
 - 단일 사용자. 비밀번호 해시는 `ADMIN_PASSWORD_HASH` 환경 변수로만 넣는다. 웹에서 최초 비밀번호를 등록하는 화면은 만들지 않는다(공개 직후 남이 먼저 등록할 위험).
-- 비밀번호는 argon2id로 해시한다.
+- 비밀번호는 argon2id로 해시한다. `ADMIN_PASSWORD_HASH`는 `$argon2id$`로 시작하는 argon2id PHC 문자열이어야 하며, 형식이 다르면 비밀번호를 검증하지 않고 `500 internal` `Login is unavailable`로 거부한다. 거부할 때 해시 본문은 응답·로그에 남기지 않는다.
 - 세션: 무작위 256비트 토큰, DB `session` 표에는 SHA-256 해시만 저장. 쿠키는 `HttpOnly; Secure; SameSite=Lax`, 30일 슬라이딩 만료.
 - 로그인 실패 5회/15분이면 15분 동안 새 로그인을 막는다. 터널 뒤에서는 접속 IP를 구분하지 않으므로(`ADDRESS_HEADER` 미사용) 전역 잠금이다. 이미 로그인한 기기의 세션(30일 슬라이딩)은 영향을 받지 않는다. 잠금 상태는 프로세스 메모리에 두고 앱을 재시작하면 초기화한다(단일 프로세스, G 문서 2절). 남이 일부러 잠그는 일이 실제로 생기면 그때 `ADDRESS_HEADER=CF-Connecting-IP`로 IP별 잠금으로 바꾼다.
 - 로그인 실패 응답: 비밀번호가 틀리면 `401`과 함께 `error.details.remaining_attempts`(이 실패 뒤 잠금까지 남은 횟수, 0 이상 정수)를 준다. 잠금 중이면 `429`와 `error.details.retry_after_ms`(기존). 화면(P01)은 서버의 영문 `message`를 그대로 보이지 않고 한국어 문구로 바꾼다(H 문서 P01).
