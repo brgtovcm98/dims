@@ -125,7 +125,7 @@ services:
 - [x] 보안 헤더 일관성: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`을 HTML 페이지·JSON API·`/mcp`·`/healthz`·정적 자산·(추가될) 서비스 워커 응답에 모두 붙인다. SvelteKit 페이지 응답은 `csp` 설정의 해시가 붙은 헤더를 쓰고, 그 밖의 응답과 정적 자산은 같은 기본 정책을 쓴다. 개발 서버(Vite)는 HMR 때문에 `connect-src`에 `ws:`·`wss:`만 추가하고, 빌드 산출물(`node build`)은 항상 엄격 정책이다. 위반 보고(`report-uri`)는 두지 않는다
 - [x] 미디어 다운로드 응답(`/media/<sha256>`)이 같은 보안 헤더와 함께 `Content-Disposition: inline; filename="<sha256>"`을 보내고, 카드의 `<img>`·`<audio>` 표시·Range 206·오프라인 캐시가 유지됨 (D 문서 4절)
 - [ ] 백업이 다른 장소에 복사됨
-- [ ] 컨테이너 비루트 실행
+- [x] 컨테이너 비루트 실행: 빌드한 이미지에서 프로세스가 uid/gid 10001(`dims`)로 돌고 `/app`은 쓰기 불가, `/data`만 쓰기 가능함(아래 2026-12-19 점검 기록)
 - [ ] 의존성 감사(`npm audit`) 월 1회. 운영 의존성(`npm audit --omit=dev`)과 개발 의존성을 포함한 전체 감사 모두 0건이어야 한다. `drizzle-kit` 0.31.11의 `@esbuild-kit/core-utils` → `esbuild` 0.18.20 체인은 `package.json` `overrides`로 `esbuild` 0.25.12에 고정해 GHSA-67mh-4wv8-2f99를 해소하되 `npm audit fix --force`의 `drizzle-kit` 0.18.1 다운그레이드는 쓰지 않으며, `drizzle-kit` 업그레이드로 이 체인이 사라지면 override도 제거한다
 
 ### 점검 기록 (2026-12-18, 오케스트레이션 점검 1회차)
@@ -136,6 +136,19 @@ services:
   - 관리자 비밀번호 해시(`ADMIN_PASSWORD_HASH`) 실제 설정. 코드에는 기본 비밀번호가 없고, 값이 비었거나 argon2id가 아니면 로그인이 닫히는 것을 확인했다.
   - 사용하지 않는 MCP 토큰의 폐기(운영 DB 상태). 토큰이 해시로만 저장되고 폐기 즉시 `401`인 것은 확인했다.
   - 백업의 다른 장소 복사(rclone 등 실제 설정).
-  - 컨테이너 비루트 실행: `Dockerfile`의 `USER dims`(uid 10001)는 읽어서 확인했지만 이미지를 빌드·실행하지는 않았다.
+  - 컨테이너 비루트 실행: 1회차에는 읽어서만 확인했고, 실제 빌드·실행 확인은 아래 2026-12-19 기록에서 했다.
   - 의존성 감사 월 1회 주기: 2026-12-18 기준 `npm audit` 전체·운영 모두 0건이다. 주기 준수는 운영 절차다.
 - 한계: 로그인 병렬 대량 실패의 정확한 카운트 경합, 304 재검증 헤더, 다른 브라우저(Chromium 외)의 CSS 파서 동작은 확인하지 않았다.
+
+### 점검 기록 (2026-12-19, Docker 이미지 빌드·실행 검증)
+- 방법: `Dockerfile`로 날짜 태그 이미지를 빌드하고 `docker-compose.yml`의 `app` 서비스만(포트는 로컬 루프백으로만 임시 노출) 임시 `DATA_DIR` 바인드 디렉터리와 합성 값(`ORIGIN`, 임의 비밀번호의 argon2id 해시)으로 실행했다. `cloudflared`는 띄우지 않았고 실제 `TUNNEL_TOKEN`·도메인·운영 데이터는 쓰지 않았다. 호스트는 Rancher Desktop(macOS, Linux VM)이다.
+- 확인한 것:
+  - 비루트 실행: `docker exec`의 `id`와 PID 1의 `/proc/1/status`가 uid/gid 10001이고, `/app`에 쓰기는 `Permission denied`, `/data`는 쓰기 가능하다.
+  - `/healthz`: `200 {"ok":true}`와 보안 헤더 확인, 컨테이너 헬스체크 `healthy`.
+  - 마이그레이션 전 자동 백업: 마이그레이션 0000만 적용한 기존 DB로 시작하면 `backups/pre-migrate-<ms>.db`가 만들어지고 마이그레이션이 2건으로 적용된다. 새 DB 시작에서는 만들어지지 않는다(설계대로).
+  - 일간 백업: 백업 기록이 없는 첫 시작에서 `backups/srs-YYYYMMDD.db`가 생성된다(시작 시 지연 없는 1회 실행 경로). 04:30 정규 시각 실행은 기다리지 않아 확인하지 못했다.
+  - 복구 연습: 앱 중지 → 복원 스크립트(락 `hostname`이 달라 옵션 없이는 거부, `--force-stale-lock`으로 `{"restored":true,"epoch_changed":true}`) → 기존 DB가 `srs.db.bak*`로 이동 → 앱 시작 후 `epoch` 변경과 `quick_check` ok, `/healthz` `200`.
+  - 자동 재시작: 도커 데몬 쪽에서 앱 프로세스를 SIGKILL하면 `RestartCount` 1로 다시 올라와 `healthy`가 되고 `/healthz`가 `200`이다. `docker restart`도 정상 복귀했다.
+  - 볼륨 권한: uid 10001 소유 디렉터리는 정상 동작하고, `root` 소유 비어 있지 않은 볼륨은 `unable to open database file`로 즉시 종료(exit 1)한다. 그래서 `./data`를 10001 소유로 미리 만드는 규칙이 필요하다. Rancher Desktop의 바인드 마운트는 컨테이너 안에서 소유자가 항상 10001로 보여 호스트 쪽 소유권 거부는 재현하지 못했다(named volume으로 확인).
+- 확인하지 못한 것: 호스트 재부팅·도커 데몬 재시작 뒤 복구(운영 호스트에서 확인), 04:30 정규 백업 시각 실행, Linux 호스트의 바인드 마운트 소유권, `cloudflared` 연동.
+- 관찰: `docker stop`/`docker compose stop`은 앱이 SIGTERM을 처리하지 않아 종료 유예 뒤 SIGKILL(exit 137)로 끝나고 `app.lock`이 남는다. 복원 스크립트의 `--force-stale-lock`이 이 경우를 위한 것이다. SQLite WAL은 비정상 종료에도 안전하므로 이번에는 코드를 바꾸지 않았다.
