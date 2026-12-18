@@ -14,7 +14,6 @@
   import { studyState, type StudyTarget } from '../state/study.svelte.js';
   import { detectDevice } from '../device.js';
   import { resolveStudyKey } from '../shortcuts.js';
-  import { isBuiltinNoteTypeId } from '#lib/core/notetype/index.js';
   import { typedDiffRuns, type TypeDiffRun } from '#lib/core/render/typediff.js';
   import {
     clozeFrontText,
@@ -189,7 +188,6 @@
   const notetype = $derived(studyState.current?.note.notetype ?? '');
   const isType = $derived(notetype === 'type');
   const isCloze = $derived(notetype === 'cloze');
-  const isBuiltin = $derived(notetype !== '' && isBuiltinNoteTypeId(notetype));
 
   const remainingTotal = $derived(studyRemainingTotal(studyState.remaining));
 
@@ -258,7 +256,6 @@
         {remainingTotal}
         {isType}
         {isCloze}
-        {isBuiltin}
         {clozeFrontHtml}
         {typedCorrect}
         {typedRuns}

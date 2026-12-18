@@ -25,10 +25,14 @@ describe('TypedAnswerBox', () => {
     const box = target.querySelector('.typed-answer');
     expect(box?.classList.contains('correct')).toBe(true);
     expect(box?.classList.contains('wrong')).toBe(false);
-    expect(target.textContent).toContain('내 답');
+    expect(target.textContent).not.toContain('내 답');
+    expect(target.querySelector('.typed-answer-label')).toBeNull();
     expect(target.querySelector('.typeGood')?.textContent).toBe('Domain Name System');
     expect(target.getAttribute('aria-label')).toBeNull();
-    expect(target.querySelector('[aria-label="내 답"]')).not.toBeNull();
+    const group = target.querySelector('[role="group"][aria-label="내 답"]');
+    expect(group).not.toBeNull();
+    expect(group?.children).toHaveLength(1);
+    expect(group?.firstElementChild?.classList.contains('typed-diff')).toBe(true);
   });
 
   it('marks a missed or wrong answer with danger state and diff spans', () => {

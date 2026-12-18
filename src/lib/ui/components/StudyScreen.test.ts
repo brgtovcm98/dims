@@ -5,6 +5,8 @@ import { mount, tick, unmount } from 'svelte';
 import { getRuntime } from '../runtime.js';
 import { seedBuiltinData } from '../../client/__fixtures__/testing.js';
 import { saveNoteLocally } from '../../client/write/actions/note.js';
+import { saveNoteTypeLocally } from '../../client/write/actions/entities.js';
+import type { NoteTypeDefinition } from '../../shared/types.js';
 import { studyState } from '../state/study.svelte.ts';
 import StudyScreen from './StudyScreen.svelte';
 
@@ -87,14 +89,125 @@ function buttonByText(root: ParentNode, text: string): HTMLButtonElement {
   return button;
 }
 
+function revealButton(root: ParentNode): HTMLButtonElement {
+  const button = root.querySelector<HTMLButtonElement>('button[aria-label="정답 보기"]');
+  if (!button) throw new Error('reveal button not found');
+  return button;
+}
+
+describe('StudyScreen study card layouts', () => {
+  it('shows the front, divider and back after revealing a custom block card', async () => {
+    const runtime = getRuntime();
+    const db = runtime.db;
+    await Promise.all([db.note.clear(), db.card.clear(), db.outbox.clear()]);
+    const definition: NoteTypeDefinition = {
+      fields: [
+        { id: 'f-word', name: '단어', kind: 'markdown', required: true },
+        { id: 'f-meaning', name: '뜻', kind: 'markdown', required: false }
+      ],
+      sort_field_id: 'f-word',
+      templates: [
+        {
+          id: 't-word',
+          name: '단어 → 뜻',
+          mode: 'blocks',
+          front: [{ field_id: 'f-word', style: 'title' }],
+          back: [{ field_id: 'f-meaning', style: 'body' }]
+        }
+      ],
+      css: ''
+    };
+    await saveNoteTypeLocally(runtime.store, {
+      typeId: 'custom-words',
+      name: 'Words',
+      versionId: 'custom-words@1',
+      definition,
+      now: NOW
+    });
+    await saveNoteLocally(runtime.store, {
+      id: 'custom-note-1',
+      deckId: 'deck-1',
+      notetype: 'custom-words',
+      versionId: 'custom-words@1',
+      fields: { 'f-word': 'Front word', 'f-meaning': 'Back meaning' },
+      tags: [],
+      now: NOW
+    });
+
+    const target = mountStudy();
+    await waitFor(() => studyState.current?.note.id === 'custom-note-1');
+    await flush();
+    expect(target.querySelectorAll('.card-host')).toHaveLength(1);
+    expect(target.textContent).toContain('Front word');
+
+    revealButton(target).click();
+    await waitFor(() => studyState.revealed);
+    await waitFor(() => target.querySelectorAll('.card-host').length === 2);
+    const hosts = [...target.querySelectorAll<HTMLElement>('.card-host')];
+    expect(hosts.map((host) => host.getAttribute('data-card-face'))).toEqual(['front', 'back']);
+    expect(hosts[0]?.textContent).toContain('Front word');
+    expect(hosts[1]?.textContent).toContain('Back meaning');
+    expect(target.querySelector('.card-divider')).not.toBeNull();
+  });
+
+  it('shows the filled cloze sentence above the divider and the memo hierarchy below', async () => {
+    const runtime = getRuntime();
+    const db = runtime.db;
+    await Promise.all([db.note.clear(), db.card.clear(), db.outbox.clear()]);
+    await saveNoteLocally(runtime.store, {
+      id: 'cloze-note-1',
+      deckId: 'deck-1',
+      notetype: 'cloze',
+      versionId: 'cloze@1',
+      fields: {
+        text: 'The capital is {{c1::Paris}} near the river.',
+        memo: 'Memo title\n\nMemo description'
+      },
+      tags: [],
+      now: NOW
+    });
+
+    const target = mountStudy();
+    await waitFor(() => studyState.current?.note.id === 'cloze-note-1');
+    await flush();
+    const frontHost = target.querySelector<HTMLElement>('.cloze-sentence .card-host');
+    expect(frontHost?.getAttribute('data-card-face')).toBe('front');
+    expect(frontHost?.querySelector('.cloze')?.textContent).toBe('[···]');
+
+    revealButton(target).click();
+    await waitFor(() => studyState.revealed);
+    await waitFor(
+      () =>
+        target
+          .querySelector('.cloze-face.revealed .cloze-memo .card-host')
+          ?.textContent?.includes('Memo description') ?? false
+    );
+    expect(studyState.current?.clozeMemoHtml).toContain('Memo title');
+    expect(studyState.current?.clozeBackHtml).not.toContain('Memo title');
+    const hosts = [...target.querySelectorAll<HTMLElement>('.cloze-face.revealed .card-host')];
+    expect(hosts).toHaveLength(2);
+    expect(hosts[0]?.getAttribute('data-card-face')).toBe('front');
+    expect(hosts[0]?.querySelector('.cloze')?.textContent).toBe('Paris');
+    expect(hosts[0]?.textContent).not.toContain('Memo title');
+    expect(hosts[1]?.getAttribute('data-card-face')).toBe('back');
+    expect(hosts[1]?.textContent).toContain('Memo title');
+    expect(hosts[1]?.textContent).toContain('Memo description');
+    const divider = target.querySelector('.cloze-face.revealed .card-divider');
+    expect(divider).not.toBeNull();
+    expect(divider?.nextElementSibling?.classList.contains('cloze-memo')).toBe(true);
+  });
+});
+
 describe('StudyScreen D06 shortcut panel', () => {
   it('opens with E, blocks Space/1 while open, saves and re-renders keeping reveal', async () => {
     mountStudy();
-    await waitFor(() => studyState.current !== null);
+    await waitFor(
+      () =>
+        studyState.current?.note.id === 'note-1' &&
+        document.querySelector('button[aria-label="정답 보기"]') !== null
+    );
     await flush();
-    const reveal = [...document.querySelectorAll('button')].find(
-      (button) => button.getAttribute('aria-label') === '정답 보기'
-    ) as HTMLButtonElement;
+    const reveal = document.querySelector<HTMLButtonElement>('button[aria-label="정답 보기"]')!;
     reveal.click();
     await flush();
     expect(studyState.revealed).toBe(true);

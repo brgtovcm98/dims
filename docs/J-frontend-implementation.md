@@ -50,7 +50,7 @@ H 8절 경로 구조를 그대로 쓴다. 각 레이아웃이 하는 일:
 - 학습 화면(`/study/*`)과 폰의 `P09` 편집 하위 화면(`/note-types/[id]`)은 레이아웃에서 탐색 메뉴(`C6`)를 숨긴다. 폰의 `P09` 목록(`/note-types`)과 편집 하위 화면은 공통 모바일 헤더 대신 자체 상단 바를 쓰고, 목록은 아래쪽 탭을 유지한다. 경로 정보(`page.route.id`)로 판단한다(H 2절, H 8절).
 - 공통 셸: 데스크톱은 `AppNav`(사이드바), 폰은 `AppNav`(하단 탭 4개)와 `MobileHeader`(상단 Dims + 상태 칩)를 `+layout.svelte`에서 배치한다. 사이드바 접기 상태는 `localStorage` 키 `dims.sidebar`에만 저장하고(`dims.sidebar`는 서버에 동기화하지 않는다), 접기 버튼은 `aria-expanded`·`aria-label`을 갖는다. 접었을 때 폭은 64px이고 아이콘만 보이며 AI 검토 대기 배지의 접근 가능한 이름은 유지한다.
 - AI 검토 대기 배지는 `note` 표에서 `status`가 `draft`/`pending_delete`이고 `deleted_at`이 없는 행을 한 번의 Dexie 인덱스 count 쿼리로 세어 `bus`의 `note` 테이블 메시지에 갱신한다. 노트 목록 AI 검토 탭 배지와 같은 계산 모듈(`ui/notes/review-count.ts`의 상태 목록·판정·count 쿼리)을 재사용한다. 0이면 숨김, 99 초과는 `99+`, 링크의 접근 가능한 이름은 "검토 대기 N건"이다. 파생 값이므로 별도 저장하지 않으며 5만 장 경로(`ui/notes/virtual.ts`)는 바꾸지 않는다.
-- 사이드바 하단 `StatusBar`(variant `sidebar`)는 상태 첫 줄 + `오후 2:32 · 미전송 0건` 둘째 줄을 표시하고 클릭 시 수동 동기화한다. 모바일 헤더의 `StatusBar`(variant `header`)는 상태 칩만 표시한다. 정상 상태 문구는 "동기화 완료"를 쓴다. P07 일반 설정에 테마 선택이 있으므로 사이드바 테마 행은 두지 않는다. `/import`에서는 "설정"을 활성으로 강조한다.
+- 사이드바 하단 `StatusBar`(variant `sidebar`)는 상태 첫 줄 + `오후 2:32 · 미전송 0건` 둘째 줄을 표시하고 클릭 시 수동 동기화한다. 로컬 쓰기(덱·노트·학습 등)가 커밋되면 온라인 여부와 관계없이 엔진이 아웃박스·미업로드 미디어 건수를 다시 읽어 `C1`에 즉시 반영한다(오프라인에서는 이 갱신만 하고 동기화는 예약하지 않는다). 모바일 헤더의 `StatusBar`(variant `header`)는 상태 칩만 표시한다. 정상 상태 문구는 "동기화 완료"를 쓴다. P07 일반 설정에 테마 선택이 있으므로 사이드바 테마 행은 두지 않는다. `/import`에서는 "설정"을 활성으로 강조한다.
 - `(local)` 페이지는 데이터를 `load`가 아니라 컴포넌트 안의 상태 객체(4절)로 읽는다. `load`는 IndexedDB 열기와 로그인 판단만 한다. 다른 탭의 변경을 받아 다시 읽어야 하는데 `load`를 다시 돌리면 화면 전체가 다시 그려지기 때문이다.
 - 내부 링크와 `goto`는 `$app/paths`의 `resolve()`를 거친 경로만 쓰고, 쿼리·해시는 `ui/paths.ts`의 `hrefSuffix({ query, hash })`로 만들어 `resolve(\`/route${hrefSuffix(...)}\`)` 안에 넣는다. 문자열을 직접 이어 붙이지 않는다.
 
@@ -147,7 +147,7 @@ await localWrite(['note', 'card', 'note_tag'], async (w) => {
 엔진 상태는 `idle | syncing | offline | auth_required | device_revoked | device_changed | upgrade_required | error`이고 `StatusBar`(C1)가 이 값을 그린다. `SyncStatus.pullProgress`는 진행 중인 풀에서 지금까지 받은 원시 행 수 `{ notes, media }`(없으면 `null`)이며, 풀 루프를 시작할 때 0으로 두고 페이지마다 `rows.note`·`rows.media` 수를 더하며 실행이 끝나면 `null`로 지운다. 서버가 전체 건수를 주지 않으므로 P01 초기 동기화 화면은 이 값만 건수로 보여 주고 비율은 표시하지 않는다.
 
 ### 시점 (`sync/triggers.ts`)
-F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라인일 때만), 앱 시작, `online` 이벤트, `visibilitychange`로 보이게 될 때, 학습 화면 진입, 미전송이 있으면 30초마다, 수동 버튼. 앱 시작과 수동 버튼만 풀에 `counts=1`을 붙인다.
+F 4절 "시점"을 그대로 건다: 로컬 쓰기 후 1초 디바운스(온라인일 때만), 앱 시작, `online` 이벤트, `visibilitychange`로 보이게 될 때, 학습 화면 진입, 미전송이 있으면 30초마다, 수동 버튼. 앱 시작과 수동 버튼만 풀에 `counts=1`을 붙인다. 로컬 쓰기 후에는 디바운스와 별도로 엔진의 아웃박스·미디어 건수 재읽기(`refreshPending()`)를 온라인·오프라인 모두 호출해 `SyncStatus.pending`·`mediaPending`을 즉시 갱신한다.
 
 ### 미디어 업로드 (`sync/media-upload.ts`)
 `media_cache`에서 `uploaded = false`인 파일을 하나씩 `POST /api/v1/media`로 올린다. 성공하면 `uploaded = true`, 실패하면 `upload_error`를 남기고 다음 파일로 간다. 실패가 있어도 푸시는 계속한다(F 4절).
@@ -226,7 +226,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 - `UpgradeRequiredModal`은 화면 위 24% 스크림(`--dims-dialog-scrim`)과 480px 공용 대화상자 셸(`--dims-dialog-width-narrow`·16px 반경·`--dims-line` 1px 테두리·`--dims-shadow-dialog`·22px Bold 제목) 모달로 칩·제목·안내문·보존 데이터 요약·전폭 버튼을 그린다. 요약 문자열은 `ui/states.ts`의 `preservedDataSummary(pendingChanges, pendingMedia)`가 만들고 값은 `app.status.pending`·`mediaPending`(로컬 아웃박스·`media_cache`에서 센 실제 수)이다. 버튼은 새로고침만 하고 로컬 데이터를 지우지 않는다(F 4절).
 
 ### 로그인 (P01) — `routes/login/+page.svelte`
-- 브랜드는 데스크톱(카드 안 세로 가운데 정렬: 36px 마크·"Dims"·"개인 학습 공간에 로그인하세요")과 모바일(카드 밖 위: 로고+제목 한 줄·"오프라인 우선 간격 반복 학습")을 CSS로 전환한다. 마크는 Figma의 클립보드·체크 아이콘을 인라인 SVG로 그린다(모바일 34px).
+- 브랜드는 데스크톱(카드 안 세로 가운데 정렬: 36px 마크·"Dims"·"개인 학습 공간에 로그인하세요")과 모바일(카드 밖 위: 로고+제목 한 줄·"오프라인 우선 간격 반복 학습")을 CSS로 전환한다. 마크는 사이드바·폰 공통 헤더와 같은 공용 `BrandMark` 컴포넌트를 재사용한다(모바일 34px). `BrandMark`는 Figma의 카드가 뒤에서 겹친 체크 마크로, 앞 카드는 `--dims-ink` 배경·흰 체크(`Icon check`)이고 뒤 카드가 왼쪽 위로 살짝 돌아가며 겹친 모양을 CSS로 그린다. 새 `{@html}`·인라인 SVG를 추가하지 않는다.
 - 카드는 그림자 없이 `--dims-line` 테두리와 `--dims-radius-lg`를 쓰고 폭은 `--dims-auth-card-w`(400px), 데스크톱 안쪽 여백은 위 40px·좌우 36px·아래 36px(테두리 포함 400×379·내용 폭 326), 배경 `--dims-paper`다. 데스크톱 브랜드 세로 간격은 12px, 브랜드 부제는 14px Regular/1.5다. 로그인 버튼 높이는 `--dims-field-h`(44px), 셸 배경은 `--dims-canvas` 단색이다.
 - 비밀번호 보기 토글은 `TextField`의 `action` 슬롯에 버튼을 두고 입력값은 그대로 둔 채 `type`만 `password`/`text`로 바꾼다. `aria-pressed`·`aria-label`을 붙이고 잠김(`lockState.inputDisabled`)이면 비활성화한다. 데스크톱은 눈 아이콘, 모바일은 "보기"/"숨기기" 텍스트를 보여 준다.
 - 힌트는 폼 안에서 순서를 바꿔 데스크톱에서는 입력 아래, 모바일에서는 버튼 아래에 둔다. 문구는 바꾸지 않는다.
@@ -244,8 +244,8 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
 - 단축키(`ui/shortcuts.ts`): G 1절 표. `keydown`을 학습 화면에서만 등록한다. 입력형 입력창에 포커스가 있으면 `Enter` 외 단축키를 모두 무시한다. 도움말이나 D06 편집 패널이 열려 있으면 단축키를 끄고(`dialogOpen`), 열려 있는 동안 `reveal`·`rate`도 실행하지 않는다. 한글 입력기 조합 중(`event.isComposing`)인 키는 무시한다.
 - 편집(D06): [편집]·✎ 버튼과 `E` 단축키가 `/notes/[id]` 이동 대신 `NoteEditor` `mode="study"`를 연다. 데스크톱은 오른쪽 오버레이 패널(약 440px)과 어두운 덮개, 폰은 전체 화면 시트이며 `sheet` prop은 `detectDevice() === 'phone'`(가로 폰 포함, resize 때 갱신)으로 판단한다. 폰 시트 헤더의 `취소` 버튼은 44×44px 히트 영역을 두고, 편집/미리보기 분할 탭은 공용 `Tabs`(높이 34px·항목 26px)를 쓴다. 패널은 `role="dialog"`·`aria-modal`에 포커스 가두기와 이전 포커스 복귀를 두고, Esc는 변경이 있으면 이탈 확인을 거친다. 편집 폼은 기존 `NoteEditor`의 필드·태그·미디어 첨부·검증·저장 경로를 재사용하고, 유형/덱은 정보 행으로 고정 표시한다. 저장 후 패널을 닫으면 `studyState.refreshCurrent()`가 같은 카드를 다시 읽어 렌더링하되 `revealed`·`revealedAt`·입력값을 보존하고, 카드가 없어졌으면 `reload()`로 다음 카드로 간다.
 - 완료 상태: 남은 학습 단계 카드의 가장 이른 `due_at`으로 "N분 뒤 카드 M장"을 보여 주고, 그 시각에 큐를 다시 계산하는 타이머를 건다. 완료 카드의 3칸 통계(학습한 카드·학습 시간·다시)는 홈 오늘 요약과 같은 `client/repo` 요약 함수(`review_log`에서 오늘 구간·되돌린 복습 제외)로 계산하고, 한도 칩 값은 `settings.newPerDay`·`reviewsPerDay`를 그대로 표시한다.
-- 화면 구성: 상단 바는 데스크톱 브레드크럼(그룹 > 덱)·동기화 상태·[편집]·⋯ 메뉴, 모바일은 뒤로·덱명·✎·⋯다. 상단 바(`StudyHeader`)는 데스크톱 높이 80px·`--dims-paper` 배경이고, 셸(`StudyScreen`)은 `--dims-canvas` 배경이다. 데스크톱 학습 영역은 헤더 아래 74px(상단 y=154px)에서 시작하며 카드 영역 최소 높이는 480px다. 카드 위에는 신규·학습 중·복습 색 점 카운트를 둔 남은 카드 줄을 같은 폭으로 두고, 카드 컬럼은 최대 808px 가운데 정렬이다. 입력형 입력창은 카드 안에 두고 정답 후 `내 답` 상자(diff)와 `정답`·해설을 보여 준다. 빈칸 채우기는 카드 안에 "빈칸 채우기" 칩과 `[···]` 빈칸 상자를 그린다. 완료 화면 제목(`StudyCompletion`)은 26px Bold/1.35다.
-- 오늘의 기본 카드: 기본 유형(`basic`·`reversed`)의 뒷면은 앞면을 위에 유지한 채 구분선 아래 정답·해설을 보여 준다. 사용자 정의 템플릿과 빈칸·입력형은 각자 렌더 결과를 그대로 쓴다. D07은 `ConfirmDialog`의 `variant="help"`(520px `--dims-dialog-width-help`, 28px 패딩·16px 간격, 20px Bold 제목, 푸터 구분선 없음, 45% 스크림)로 칩·제목·경고 상자·등급 4행·[확인] 하나를 그린다.
+- 화면 구성: 상단 바는 데스크톱 브레드크럼(그룹 > 덱)·동기화 상태·[편집]·⋯ 메뉴, 모바일은 뒤로·덱명·✎·⋯다. 상단 바(`StudyHeader`)는 데스크톱 높이 80px·`--dims-paper` 배경이고, 셸(`StudyScreen`)은 `--dims-canvas` 배경이다. 데스크톱 학습 영역은 헤더 아래 74px(상단 y=154px)에서 시작하며 카드 영역 최소 높이는 480px다. 카드 위에는 신규·학습 중·복습 색 점 카운트를 둔 남은 카드 줄을 같은 폭으로 두고, 카드 컬럼은 최대 808px 가운데 정렬이다. 입력형 입력창은 카드 안에 두고 정답 후 `--dims-canvas` 배경·`--dims-line` 테두리·높이 64px의 `내 답` 상자(diff)와 구분선·`정답`·해설을 보여 준다(상자 안에는 라벨을 그리지 않고 `role="group" aria-label="내 답"`만 둔다). 빈칸 채우기는 카드 안에 "빈칸 채우기" 칩과 최대 폭 480px·28px Bold/1.55 문장, 180×63px·`--dims-active`·반경 12px의 `[···]` 빈칸 상자를 그리고, 정답 공개 후 같은 상자에 정답을 채운 뒤 구분선 아래 메모 제목(15px Bold)·설명(16px Regular muted)을 보여 준다. `StudyCardView`는 빈칸 `backHtml`을 문장과 메모로 나누는 `core/render`의 `renderClozeBackParts`를 쓴다. 완료 화면 제목(`StudyCompletion`)은 26px Bold/1.35다.
+- 카드 뒷면: 블록 방식(`blocks`) 카드(기본 유형 `basic`·`reversed`·`type`과 사용자 정의 블록 템플릿)는 정답 공개 후 앞면을 위에 유지한 채 구분선 아래 뒷면 계층을 보여 준다. `type`·`cloze`는 전용 칩·상자 레이아웃을 우선하고, HTML/CSS 사용자 템플릿(`html`)은 뒷면만 렌더한다. D07은 `ConfirmDialog`의 `variant="help"`(520px `--dims-dialog-width-help`, 28px 패딩·16px 간격, 20px Bold 제목, 푸터 구분선 없음, 45% 스크림)로 칩·제목·경고 상자·등급 4행·[확인] 하나를 그린다.
 
 ### 홈 (P02)
 - 그룹·덱별 신규·학습 중·복습 예정 수는 `core/queue.counts`로 계산한다(전역 한도 반영, H P02). 덱마다 큐 전체를 만들지 않고 수만 센다.

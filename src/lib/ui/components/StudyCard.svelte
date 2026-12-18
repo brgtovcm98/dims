@@ -11,7 +11,6 @@
     remainingTotal,
     isType,
     isCloze,
-    isBuiltin,
     clozeFrontHtml,
     typedCorrect,
     typedRuns,
@@ -20,7 +19,6 @@
     remainingTotal: number;
     isType: boolean;
     isCloze: boolean;
-    isBuiltin: boolean;
     clozeFrontHtml: string;
     typedCorrect: boolean;
     typedRuns: TypeDiffRun[];
@@ -52,6 +50,7 @@
     <div
       class="card-area"
       class:revealed={studyState.revealed}
+      class:cloze={isCloze}
       role="group"
       aria-label="학습 카드 (탭하면 정답 보기)"
       onpointerup={(event) => {
@@ -95,14 +94,16 @@
           {:else if isCloze}
             <div class="cloze-face">
               <span class="mode-chip">빈칸 채우기</span>
-              <CardView
-                html={clozeFrontHtml}
-                mode={studyState.current.mode}
-                face="front"
-                css={studyState.current.css}
-                db={getRuntime().db}
-                online={app.online}
-              />
+              <div class="cloze-sentence">
+                <CardView
+                  html={clozeFrontHtml}
+                  mode={studyState.current.mode}
+                  face="front"
+                  css={studyState.current.css}
+                  db={getRuntime().db}
+                  online={app.online}
+                />
+              </div>
             </div>
           {:else}
             <CardView
@@ -140,16 +141,31 @@
         {:else if isCloze}
           <div class="cloze-face revealed">
             <span class="mode-chip">빈칸 채우기</span>
-            <CardView
-              html={studyState.current.backHtml}
-              mode={studyState.current.mode}
-              face="back"
-              css={studyState.current.css}
-              db={getRuntime().db}
-              online={app.online}
-            />
+            <div class="cloze-sentence">
+              <CardView
+                html={studyState.current.clozeBackHtml}
+                mode={studyState.current.mode}
+                face="front"
+                css={studyState.current.css}
+                db={getRuntime().db}
+                online={app.online}
+              />
+            </div>
+            {#if studyState.current.clozeMemoHtml}
+              <div class="card-divider"></div>
+              <div class="cloze-memo">
+                <CardView
+                  html={studyState.current.clozeMemoHtml}
+                  mode={studyState.current.mode}
+                  face="back"
+                  css={studyState.current.css}
+                  db={getRuntime().db}
+                  online={app.online}
+                />
+              </div>
+            {/if}
           </div>
-        {:else if isBuiltin && studyState.current.mode === 'blocks'}
+        {:else if studyState.current.mode === 'blocks'}
           <div class="builtin-reveal">
             <CardView
               html={studyState.current.frontHtml}
@@ -286,6 +302,11 @@
     cursor: default;
   }
 
+  .card-area.cloze {
+    justify-content: flex-start;
+    padding-top: 54px;
+  }
+
   .type-card-face,
   .cloze-face,
   .builtin-reveal {
@@ -295,6 +316,24 @@
     gap: 1rem;
     width: 100%;
     min-width: 0;
+  }
+
+  .cloze-sentence,
+  .cloze-memo {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cloze-sentence {
+    margin-top: 26px;
+  }
+
+  .cloze-face.revealed .card-divider {
+    margin-top: 22px;
+  }
+
+  .cloze-memo {
+    margin-top: 18px;
   }
 
   .builtin-reveal {
@@ -353,10 +392,65 @@
     font-weight: 600;
   }
 
-  .cloze-face :global(.card-host[data-card-mode='blocks'][data-card-face='back'] p:first-child) {
-    font-size: 1.375rem;
-    font-weight: 600;
+  .cloze-face :global(.card-host[data-card-mode='blocks'][data-card-face='front'] p:first-child) {
+    max-width: 480px;
+    margin: 0 auto;
+    font-size: var(--dims-text-28);
+    font-weight: var(--dims-font-weight-bold);
     line-height: 1.55;
+    letter-spacing: -0.02em;
+    text-align: center;
+  }
+
+  .cloze-face :global(.card-host[data-card-mode='blocks'][data-card-face='front'] .cloze) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 180px;
+    height: 63px;
+    max-width: 100%;
+    margin: 24px auto 0;
+    padding: 0 12px;
+    border-radius: var(--dims-radius-card);
+    background: var(--dims-active);
+    color: var(--dims-ink);
+    font-size: var(--dims-text-28);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: 1;
+    letter-spacing: 0.12em;
+  }
+
+  .cloze-face.revealed
+    .cloze-sentence
+    :global(.card-host[data-card-mode='blocks'][data-card-face='front'] .cloze) {
+    font-size: var(--dims-text-26);
+    letter-spacing: normal;
+  }
+
+  .cloze-face.revealed
+    .cloze-memo
+    :global(.card-host[data-card-mode='blocks'][data-card-face='back']) {
+    text-align: center;
+  }
+
+  .cloze-face.revealed
+    .cloze-memo
+    :global(.card-host[data-card-mode='blocks'][data-card-face='back'] p) {
+    margin: 0;
+    font-size: var(--dims-text-16);
+    font-weight: var(--dims-font-weight-regular);
+    line-height: 1.5;
+    color: var(--dims-ink-muted);
+  }
+
+  .cloze-face.revealed
+    .cloze-memo
+    :global(.card-host[data-card-mode='blocks'][data-card-face='back'] p:first-child) {
+    margin-bottom: 16px;
+    font-size: var(--dims-text-md);
+    font-weight: var(--dims-font-weight-bold);
+    line-height: 1.5;
+    color: var(--dims-ink);
   }
 
   @media (max-width: 767px), (orientation: landscape) and (max-height: 500px) {
@@ -392,6 +486,10 @@
       border-radius: var(--dims-radius-card);
     }
 
+    .card-area.cloze {
+      padding-top: var(--dims-space-3);
+    }
+
     .typed-input {
       height: 56px;
     }
@@ -415,6 +513,10 @@
       flex: 1;
       min-height: 0;
       padding: var(--dims-space-2);
+    }
+
+    .card-area.cloze {
+      padding-top: var(--dims-space-2);
     }
 
     .remaining-row {

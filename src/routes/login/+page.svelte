@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import BrandMark from '#lib/ui/components/BrandMark.svelte';
   import Button from '#lib/ui/components/Button.svelte';
   import TextField from '#lib/ui/components/TextField.svelte';
   import Icon from '#lib/ui/components/Icon.svelte';
@@ -163,22 +164,6 @@
   }
 </script>
 
-{#snippet brandMark()}
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M9 4H7a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-2" />
-    <rect x="9" y="2.5" width="6" height="3.5" rx="1" fill="currentColor" stroke="none" />
-    <path d="m8.5 12.5 2.5 2.5 4.5-5" />
-  </svg>
-{/snippet}
-
 <svelte:head>
   <title>로그인 · Dims</title>
 </svelte:head>
@@ -188,7 +173,7 @@
     {#if phase !== 'syncing'}
       <header class="brand-mobile">
         <div class="brand-row">
-          <span class="mark mark-sm" aria-hidden="true">{@render brandMark()}</span>
+          <BrandMark size={34} />
           <h1>Dims</h1>
         </div>
         <p class="brand-sub">오프라인 우선 간격 반복 학습</p>
@@ -198,7 +183,7 @@
     <div class="login-card">
       {#if phase !== 'syncing'}
         <div class="brand-desktop">
-          <span class="mark" aria-hidden="true">{@render brandMark()}</span>
+          <BrandMark size={36} />
           <h1>Dims</h1>
           <p class="brand-sub">개인 학습 공간에 로그인하세요</p>
         </div>
@@ -328,26 +313,6 @@
     display: flex;
     align-items: center;
     gap: var(--dims-space-1);
-  }
-
-  .mark {
-    display: inline-grid;
-    place-items: center;
-    width: var(--dims-brand-mark);
-    height: var(--dims-brand-mark);
-    color: var(--dims-ink);
-    flex: 0 0 auto;
-  }
-
-  .mark-sm {
-    width: var(--dims-brand-mark-sm);
-    height: var(--dims-brand-mark-sm);
-  }
-
-  .mark svg {
-    width: 100%;
-    height: 100%;
-    display: block;
   }
 
   .brand-desktop h1,

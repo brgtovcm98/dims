@@ -843,7 +843,8 @@ test('P09 15: two devices create different versions offline and their notes keep
       await page.getByRole('button', { name: '정답 보기', exact: true }).click();
       await expect(cardArea).toContainText(meaningB);
       await expect(cardArea).toContainText(memoB);
-      await expect(cardArea).not.toContainText(wordB);
+      // 블록 카드는 정답 공개 뒤에도 앞면을 구분선 위에 유지한다(docs/H P03).
+      await expect(cardArea).toContainText(wordB);
     }
   } finally {
     await deviceB.context.close();

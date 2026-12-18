@@ -5,9 +5,11 @@ import { createManualTimers } from '../__fixtures__/testing.js';
 
 function fakeEngine() {
   const request = vi.fn(async () => ({}));
+  const refreshPending = vi.fn(async () => undefined);
   let listener: ((status: SyncStatus) => void) | null = null;
   const engine = {
     request,
+    refreshPending,
     subscribe(fn: (status: SyncStatus) => void) {
       listener = fn;
       return () => {
@@ -29,7 +31,7 @@ function fakeEngine() {
       });
     }
   };
-  return { engine: engine as unknown as SyncEngine, request, raw: engine };
+  return { engine: engine as unknown as SyncEngine, request, refreshPending, raw: engine };
 }
 
 describe('sync triggers', () => {
@@ -48,12 +50,13 @@ describe('sync triggers', () => {
     expect(request).toHaveBeenCalledWith('write');
   });
 
-  it('does not schedule while offline', () => {
-    const { engine, request } = fakeEngine();
+  it('refreshes pending counts on local writes even while offline without scheduling sync', () => {
+    const { engine, request, refreshPending } = fakeEngine();
     const timers = createManualTimers();
     const triggers = createSyncTriggers(engine, { timers, isOnline: () => false });
 
     triggers.notifyWrite();
+    expect(refreshPending).toHaveBeenCalledTimes(1);
     expect(timers.pending()).toBe(0);
     expect(request).not.toHaveBeenCalled();
   });
