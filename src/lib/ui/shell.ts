@@ -79,10 +79,12 @@ export function formatSyncTime(timestamp: number | null, timeZone?: string): str
 export function formatSyncMeta(
   timestamp: number | null,
   pending: number,
-  timeZone?: string
+  timeZone?: string,
+  state?: string
 ): string {
-  const time = formatSyncTime(timestamp, timeZone) ?? '동기화 전';
   const pendingCount = Number.isFinite(pending) ? Math.max(0, Math.floor(pending)) : 0;
+  if (state === 'auth_required') return `눌러서 로그인 · 미전송 ${pendingCount}건`;
+  const time = formatSyncTime(timestamp, timeZone) ?? '동기화 전';
   return `${time} · 미전송 ${pendingCount}건`;
 }
 
@@ -123,5 +125,5 @@ export function syncDisplay(input: SyncDisplayInput): SyncDisplay {
     tone = 'warning';
   }
 
-  return { title, meta: formatSyncMeta(lastSyncedAt, pending, timeZone), tone };
+  return { title, meta: formatSyncMeta(lastSyncedAt, pending, timeZone, state), tone };
 }
