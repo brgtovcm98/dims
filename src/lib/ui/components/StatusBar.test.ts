@@ -42,11 +42,13 @@ function setState(state: typeof app.status.state): void {
   app.status = { ...app.status, state };
 }
 
-async function mountStatus(): Promise<HTMLElement> {
+async function mountStatus(
+  props: { variant?: 'inline' | 'sidebar' | 'header'; iconOnly?: boolean } = {}
+): Promise<HTMLElement> {
   const target = document.createElement('div');
   document.body.append(target);
   targets.push(target);
-  instances.push(mount(StatusBar, { target }));
+  instances.push(mount(StatusBar, { target, props }));
   await tick();
   return target;
 }
@@ -74,6 +76,34 @@ describe('C1 StatusBar error states (M-9)', () => {
     expect(button.classList.contains('danger')).toBe(true);
     expect(button.classList.contains('review')).toBe(false);
     expect(button.textContent).toContain('앱 업데이트 필요');
+  });
+
+  it('shows login prompt metadata only for auth_required in sidebar and icon-only states', async () => {
+    app.status = {
+      ...app.status,
+      state: 'auth_required',
+      pending: 2,
+      lastSyncedAt: Date.UTC(2026, 11, 15, 14, 32)
+    };
+    const target = await mountStatus({ variant: 'sidebar' });
+    const button = target.querySelector<HTMLButtonElement>('button.status')!;
+    expect(button.querySelector('.title')?.textContent).toBe('다시 로그인 필요');
+    expect(button.querySelector('.meta')?.textContent).toBe('눌러서 로그인 · 미전송 2건');
+    await unmount(instances.pop()!);
+
+    const iconTarget = await mountStatus({ variant: 'sidebar', iconOnly: true });
+    const iconButton = iconTarget.querySelector<HTMLButtonElement>('button.status')!;
+    expect(iconButton.getAttribute('title')).toBe('다시 로그인 필요 · 눌러서 로그인 · 미전송 2건');
+    expect(iconButton.getAttribute('aria-label')).toBe(
+      '다시 로그인 필요. 눌러서 로그인 · 미전송 2건'
+    );
+    await unmount(instances.pop()!);
+
+    app.status = { ...app.status, state: 'offline', lastSyncedAt: null };
+    const offlineTarget = await mountStatus({ variant: 'sidebar' });
+    const offlineMeta = offlineTarget.querySelector('button.status .meta')?.textContent ?? '';
+    expect(offlineMeta).toBe('동기화 전 · 미전송 2건');
+    expect(offlineMeta).not.toContain('눌러서 로그인');
   });
 
   it('sends auth_required and device_revoked clicks to login with next', async () => {

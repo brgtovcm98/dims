@@ -105,6 +105,8 @@ describe('C1 shell helpers (H 2절, J 2절)', () => {
     expect(formatSyncTime(null, 'UTC')).toBeNull();
     expect(formatSyncMeta(timestamp, 0, 'UTC')).toBe('오후 2:32 · 미전송 0건');
     expect(formatSyncMeta(null, 3, 'UTC')).toBe('동기화 전 · 미전송 3건');
+    expect(formatSyncMeta(timestamp, 3, 'UTC', 'auth_required')).toBe('눌러서 로그인 · 미전송 3건');
+    expect(formatSyncMeta(null, 3, 'UTC', 'offline')).toBe('동기화 전 · 미전송 3건');
 
     expect(
       syncDisplay({
@@ -186,6 +188,43 @@ describe('C1 shell helpers (H 2절, J 2절)', () => {
         timeZone: 'UTC'
       })
     ).toMatchObject({ title: '미전송 3건 · 미디어 2개', tone: 'review' });
+  });
+
+  it('shows the login prompt metadata only for 401 session expiry', () => {
+    const timestamp = Date.UTC(2026, 11, 15, 14, 32);
+    expect(
+      syncDisplay({
+        state: 'auth_required',
+        online: true,
+        pending: 2,
+        mediaPending: 0,
+        lastSyncedAt: timestamp,
+        timeZone: 'UTC'
+      })
+    ).toEqual({ title: '다시 로그인 필요', meta: '눌러서 로그인 · 미전송 2건', tone: 'danger' });
+    expect(
+      syncDisplay({
+        state: 'auth_required',
+        online: true,
+        pending: 2,
+        mediaPending: 0,
+        lastSyncedAt: null,
+        timeZone: 'UTC'
+      }).meta
+    ).toBe('눌러서 로그인 · 미전송 2건');
+
+    for (const state of ['idle', 'offline', 'error', 'device_revoked'] as const) {
+      expect(
+        syncDisplay({
+          state,
+          online: state !== 'offline',
+          pending: 2,
+          mediaPending: 0,
+          lastSyncedAt: timestamp,
+          timeZone: 'UTC'
+        }).meta
+      ).toBe('오후 2:32 · 미전송 2건');
+    }
   });
 
   it('builds a login link with the current location as an encoded next path', () => {
