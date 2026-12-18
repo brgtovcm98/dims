@@ -99,6 +99,7 @@ CSP는 SvelteKit `csp` 설정(`mode: 'hash'`)으로 페이지 응답에 넣고(G
 
 ### 오류 응답
 `http/errors.ts`의 `fail(code, message, details?)`가 E 2절 형식 `{ error: { code, message, details } }`와 상태 코드를 함께 만들고, `toErrorResponse`도 같은 헬퍼로 변환해 오류 응답에 `Cache-Control: no-store`를 붙인다. 서비스는 `DomainError(code, details)`를 던지고 진입점이 변환한다. `DomainError` 정의는 `service/errors.ts` 하나뿐이고 코드→상태 맵(`DOMAIN_ERROR_STATUS`)과 `status` 필드를 함께 가진다.
+세션 쿠키나 MCP 토큰 원문처럼 비밀값을 담은 성공 응답(`POST /api/v1/auth/login`, `POST /api/v1/mcp-tokens`의 `201`)도 라우트에서 같은 `Cache-Control: no-store`를 명시한다(E 2절).
 
 | 코드 | 상태 | 쓰는 곳 |
 |---|---|---|
@@ -160,7 +161,7 @@ DOM 없이 문자열만 다룬다. 정제와 DOM 작업은 브라우저 `CardVie
   - `decompileTemplate(stored, fields)`: 저장형을 편집기 표시형으로 되돌린다.
   - `starterTemplate(blocks | fields)`: 블록 배치 또는 필드 목록으로 시작 코드를 만든다.
   - `templateToBlocks(stored)`: HTML → 블록 되돌리기. 쓰인 필드를 나온 순서대로 본문 블록으로.
-- `css.ts` `sanitizeCss(source) → { css, removed[] }`: D 4절 5단계 목록을 제거하고 제거 항목을 경고로 돌려준다. 정규식이 아니라 토큰 단위 해석기로 구현한다(주석·문자열 안의 `url(` 오검출 방지). `:host` 규칙(`contain`, `overflow`)은 사용자 CSS 뒤에 앱이 덧붙인다.
+- `css.ts` `sanitizeCss(source) → { css, findings[] }`: D 4절 5단계 목록을 제거하고 제거 항목을 경고로 돌려준다. 정규식이 아니라 토큰 단위 해석기로 구현한다(주석·문자열 안의 `url(` 오검출 방지). 주석을 마스킹한 각 규칙·선언의 따옴표·`()`·`[]`·`{}` 균형과 닫히지 않은 주석을 검사해 불균형 항목은 `sanitize_css_syntax` finding과 함께 제거한다. 결과 `css`에는 사용자 CSS만 담고(정제 결과만 돌려줌) `HOST_CONTAINMENT_CSS`(`:host` `contain: layout paint`·`overflow: hidden`)는 별도 상수로 두어 `CardView`가 별도 `CSSStyleSheet`/`<style>`로 붙인다.
 - `media-ref.ts`: `[sound:<sha256>]` → `<audio controls src="/media/<sha256>">`, 필드 값에서 참조 `sha256` 목록 추출(미리 받기, 유효성 검사용).
 
 ### 텍스트 (`core/text`)
@@ -291,7 +292,7 @@ kind별 처리기:
 ### media
 - 업로드: 스트림을 `/data/media/tmp/<무작위>`에 쓰면서 SHA-256과 크기를 잰다 → 20MB 초과면 중단·삭제 후 `413` → 해시가 요청 값과 다르면 `400` → 이미 `media` 행이 있으면 임시 파일을 지우고 성공 → 없으면 `data/media/<앞 2자>/<sha256>`로 `rename` 후 `media` 행 삽입(파일 이동은 트랜잭션 밖, 행 삽입은 그 뒤 트랜잭션).
 - 허용 MIME은 이미지(`image/png`, `image/jpeg`, `image/webp`, `image/gif`)와 오디오(`audio/mpeg`, `audio/mp4`, `audio/ogg`, `audio/wav`, `audio/webm`)로 시작한다. 파일 앞부분 바이트로 형식을 확인하고, 요청의 `Content-Type`만 믿지 않는다. SVG는 스크립트를 품을 수 있으므로 받지 않는다.
-- 다운로드: `Cache-Control: private, max-age=31536000, immutable`, `ETag: "<sha256>"`, `Content-Type`은 저장된 `mime`. 범위 요청(`Range`)은 오디오 탐색에 필요하므로 지원한다.
+- 다운로드: `Cache-Control: private, max-age=31536000, immutable`, `ETag: "<sha256>"`, `Content-Type`은 저장된 `mime`, `Content-Disposition: inline; filename="<sha256>"`(고정 파일명). 범위 요청(`Range`)은 오디오 탐색에 필요하므로 지원한다.
 
 ### import (`service/import`)
 - `upload(file, query)`: 크기·행 수 확인 → `core/import`로 파싱·구분자 감지 → `import_job(status='previewed')` 저장. 원본 파일은 `/data/imports/<job_id>.csv`에 보관한다(실행·오류 CSV용). 응답은 열 목록·처음 20행 원문(`sample_rows`)·`suggested_mapping`이다. 필드 값 해석, 행별 오류, 예상 결과는 `preview`가 돌려준다(E 2절).
@@ -302,7 +303,7 @@ kind별 처리기:
 
 ### devices · tokens · audit · ops · export
 - `devices.revoke`: `revoked_at` 설정과 `audit_log`. 그 기기의 세션은 지우지 않는다. 남겨 둔 세션으로 온 요청은 `hooks`가 `403`으로 거부하고(2절), 세션 정리 작업(8절)이 만료 뒤 지운다.
-- `tokens.issue(ctx, { name, scopes, expiresAt? })`: 이름 앞뒤 공백 제거 1~100자, `scopes`는 `read`/`write`의 중복 없는 비어 있지 않은 배열, `expiresAt`은 있으면 미래 시각만 허용. 무작위 256비트 → base64url 원문을 발급 응답에만 한 번 → `token_hash = sha256(원문)` 저장 → 같은 트랜잭션 `audit_log(token_issue)`. 원문·해시를 로그·감사에 남기지 않는다.
+- `tokens.issue(ctx, { name, scopes, expiresAt? })`: 이름 앞뒤 공백 제거 1~100자, `scopes`는 `read`/`write`의 중복 없는 비어 있지 않은 배열, `expiresAt`은 있으면 미래 시각만 허용. 무작위 256비트 → base64url 원문을 발급 응답에만 한 번(응답에 `Cache-Control: no-store`) → `token_hash = sha256(원문)` 저장 → 같은 트랜잭션 `audit_log(token_issue)`. 원문·해시를 로그·감사에 남기지 않는다.
 - `tokens.list(ctx)`: `token_hash`를 빼고 `{ id, name, scopes, created_at, expires_at, last_used_at, revoked_at }` 최신순. `tokens.revoke(ctx, id)`: 이미 폐기됐으면 기존 `revoked_at`을 유지하고 감사는 처음 폐기 때만 남긴다. 없으면 `not_found`.
 - `audit.record(tx, ctx, action, targetIds, summary)`: 같은 트랜잭션에서 기록. 기록 대상·동작 이름은 E 5절 목록만. `audit.list(ctx, query)`: `actor`, `action`, `token_id`, `from`, `to` 필터와 `(created_at DESC, id DESC)` 복합 커서(`<created_at>:<id>`), `limit` 1~100(기본 50). 응답은 `{ items, next_cursor }`.
 - `auth/bearer.ts`: `sha256(token)`으로 `api_token`을 찾아 폐기·만료를 거절하고, 성공 시 `last_used_at`을 60초 간격으로만 갱신한다. 반환한 `AuthInfo`의 `clientId`는 토큰 id, `scopes`는 저장 범위다. `/mcp` 경로만 이 검증을 쓰고 다른 API는 세션 쿠키만 본다.
@@ -321,9 +322,9 @@ kind별 처리기:
 
 ## 7. 인증
 
-- `auth/password.ts`: argon2id 검증만 한다(해시는 환경 변수 `ADMIN_PASSWORD_HASH`로만 들어옴, E 4절). 비교 시간은 라이브러리의 상수 시간 비교에 맡긴다.
+- `auth/password.ts`: argon2id 검증만 한다(해시는 환경 변수 `ADMIN_PASSWORD_HASH`로만 들어옴, E 4절). `$argon2id$` 접두사가 없는 해시(예: `$argon2i$`·`$argon2d$`)는 검증 라이브러리를 호출하지 않고 거부하며, 서비스는 `500 internal` `Login is unavailable`로 응답한다(해시 본문은 로그에 남기지 않음). 비교 시간은 라이브러리의 상수 시간 비교에 맡긴다.
 - `auth/lockout.ts`: 15분 창의 실패 시각 목록을 프로세스 메모리에 둔다. 5회 차면 15분 잠금, 잠금 중 시도는 검증하지 않고 `429`. 전역 잠금이다(E 4절). 재시작하면 초기화된다(E 4절).
-- 로그인 성공: 기기를 정한다. 로그인 요청에 기존 `device_id`가 있고 그 기기가 존재하며 폐기되지 않았으면 그 기기를 이어 쓴다(세션 만료 뒤 재로그인, F 6절). 그 밖에는 기기 행을 새로 만든다(`id = uuidv7`, `name`은 User-Agent에서 만든 기본 이름, 나중에 P07에서 변경). 세션 토큰(256비트)을 만들어 `session`에 해시만 저장한다. 쿠키 이름은 `dims_session`이고 `HttpOnly; Secure; SameSite=Lax; Path=/`, 만료 30일. 응답 본문에 `device_id`를 돌려준다. 기기는 이 값이 저장된 값과 다르면 아웃박스 처리를 사용자에게 묻는다(J 6절).
+- 로그인 성공: 기기를 정한다. 로그인 요청에 기존 `device_id`가 있고 그 기기가 존재하며 폐기되지 않았으면 그 기기를 이어 쓴다(세션 만료 뒤 재로그인, F 6절). 그 밖에는 기기 행을 새로 만든다(`id = uuidv7`, `name`은 User-Agent에서 만든 기본 이름, 나중에 P07에서 변경). 세션 토큰(256비트)을 만들어 `session`에 해시만 저장한다. 쿠키 이름은 `dims_session`이고 `HttpOnly; Secure; SameSite=Lax; Path=/`, 만료 30일. 응답은 `Cache-Control: no-store`로 본문에 `device_id`를 돌려준다. 기기는 이 값이 저장된 값과 다르면 아웃박스 처리를 사용자에게 묻는다(J 6절).
 - 슬라이딩 만료: `resolveSession`이 `last_seen_at`이 하루 넘게 지났을 때만 `expires_at`을 연장하고 쿠키를 다시 보낸다(요청마다 쓰지 않기 위해).
 
 ## 8. 백그라운드 작업

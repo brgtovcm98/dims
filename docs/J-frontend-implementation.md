@@ -212,7 +212,7 @@ D 4절 처리 순서 중 3~5단계를 맡는다.
    - 없고 오프라인이면 "미디어 없음" 자리 표시 요소로 바꾼다.
    - 표시한 파일은 `last_used_at`을 갱신한다(캐시 정리 기준).
 4. 블록 방식: 카드 영역 요소에 그대로 넣는다. 앱 기본 카드 스타일(`card-base.css`)이 적용된다. 기본 방식 전용 표제·본문·보조 규칙은 `.card-host[data-card-mode="blocks"]`·`data-card-face` 호스트 속성으로 한정해 HTML 방식의 사용자 템플릿에 영향을 주지 않는다(D 4절).
-5. HTML 방식: 호스트 요소에 `attachShadow({ mode: 'open' })`, 뿌리 `<div class="card front|back">`에 넣고, `core/render/css.sanitizeCss` 결과 + 앱이 덧붙이는 `:host { contain: layout paint; overflow: hidden }` + 기본 카드 스타일을 `CSSStyleSheet`로 만들어 `adoptedStyleSheets`에 붙인다. 같은 유형 버전의 시트는 캐시해 카드마다 다시 해석하지 않는다.
+5. HTML 방식: 호스트 요소에 `attachShadow({ mode: 'open' })`, 뿌리 `<div class="card front|back">`에 넣고, `core/render/css.sanitizeCss` 결과(사용자 CSS, 불균형 문법은 제거됨)와 기본 카드 스타일을 한 `CSSStyleSheet`로, `HOST_CONTAINMENT_CSS`(`:host { contain: layout paint !important; overflow: hidden !important }`)를 별도 `CSSStyleSheet`로 만들어 `shadow.adoptedStyleSheets = [userSheet, containmentSheet]`로 붙인다. `replaceSync`를 못 쓰는 환경은 같은 내용을 별도 `<style>` 요소 두 개로 넣는다(containment를 사용자 CSS 문자열에 이어 붙이지 않는다). 같은 유형 버전의 시트는 캐시해 카드마다 다시 해석하지 않고 containment 시트는 한 번만 만든다.
 6. 다크 모드는 앱 테마 변수(`--dims-*`)가 상속으로 Shadow DOM 안에 이어지는 것으로만 맞춘다(D 4절). 사용자 CSS의 `:host`·`:host(...)`·`:host-context` 선택자는 정제 단계에서 제거되므로 `data-theme`를 호스트에 달아 `:host([data-theme="dark"])`로 맞추는 방식은 쓰지 않는다.
 7. 입력형(`type`) 카드는 앞면 아래 입력창을 `CardView` 밖의 Svelte 컴포넌트로 그리고, 정답 보기 시 `core/render/typediff` 결과를 뒷면 위에 그린다.
 
