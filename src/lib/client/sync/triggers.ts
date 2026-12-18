@@ -98,6 +98,7 @@ export function createSyncTriggers(
 
   return {
     notifyWrite() {
+      void engine.refreshPending().catch(() => undefined);
       if (!isOnline()) return;
       clearDebounce();
       debounceHandle = timers.setTimeout(() => {

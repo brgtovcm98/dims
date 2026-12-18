@@ -8,7 +8,7 @@ import type { Grade } from 'ts-fsrs';
 import { Rating } from 'ts-fsrs';
 import { isBuiltinNoteTypeId } from '#lib/core/notetype/index.js';
 import { previewIntervals } from '#lib/core/scheduler/review.js';
-import { renderFaces } from '#lib/core/render/faces.js';
+import { renderClozeBackParts, renderFaces } from '#lib/core/render/faces.js';
 import type { RenderMode } from '#lib/core/render/types.js';
 import { diffTypedAnswer, type TypeDiffResult } from '#lib/core/render/typediff.js';
 import { dayStart } from '#lib/core/time/day.js';
@@ -41,6 +41,8 @@ export interface StudyCardView {
   definition: NoteTypeDefinition | null;
   frontHtml: string;
   backHtml: string;
+  clozeBackHtml: string;
+  clozeMemoHtml: string;
   mode: RenderMode;
   css: string;
   intervals: RatingInterval[];
@@ -313,6 +315,9 @@ class StudyState {
           tags
         });
 
+    const clozeParts =
+      noteRow.notetype === 'cloze' ? renderClozeBackParts(noteRow.fields, cardRow.card_ord) : null;
+
     const intervals = previewIntervals({
       card: toStudyCard(cardRow),
       now,
@@ -325,6 +330,8 @@ class StudyState {
       definition: customDefinition,
       frontHtml: rendered.front,
       backHtml: rendered.back,
+      clozeBackHtml: clozeParts?.sentence ?? rendered.back,
+      clozeMemoHtml: clozeParts?.memo ?? '',
       mode: rendered.mode,
       css: customDefinition?.css ?? '',
       intervals

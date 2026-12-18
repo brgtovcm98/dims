@@ -156,6 +156,7 @@ export class SyncEngine {
   private cancelScheduledPrefetch: (() => void) | null = null;
   private prefetchAbort: AbortController | null = null;
   private pausedState: SyncEngineState | null = null;
+  private pendingRefreshSeq = 0;
   private status: SyncStatus = {
     state: 'idle',
     pending: 0,
@@ -749,11 +750,17 @@ export class SyncEngine {
     };
   }
 
-  private async refreshPending(): Promise<void> {
+  /**
+   * Re-reads the local outbox and pending media counts (C1). Local writes call
+   * this immediately so offline changes are visible without waiting for sync.
+   */
+  async refreshPending(): Promise<void> {
+    const seq = ++this.pendingRefreshSeq;
     const [pending, mediaPending] = await Promise.all([
       this.db.outbox.count(),
       this.db.media_cache.where('uploaded').equals(0).count()
     ]);
+    if (seq !== this.pendingRefreshSeq) return;
     this.update({ pending, mediaPending });
   }
 

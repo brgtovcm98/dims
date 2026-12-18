@@ -5,18 +5,47 @@
 </script>
 
 <span class="mark" style={`--mark-size: ${size}px`} aria-hidden="true">
-  <Icon name="check" size={Math.round(size * 0.58)} />
+  <span class="back"></span>
+  <span class="front">
+    <Icon name="check" size={Math.round(size * 0.44)} />
+  </span>
 </span>
 
 <style>
   .mark {
-    display: inline-grid;
-    place-items: center;
+    position: relative;
+    display: inline-block;
     width: var(--mark-size);
     height: var(--mark-size);
-    border-radius: var(--dims-radius-sm);
-    background: var(--dims-ink);
-    color: var(--dims-on-primary);
     flex: 0 0 auto;
+  }
+
+  .back,
+  .front {
+    position: absolute;
+    display: block;
+    background: var(--dims-ink);
+    border-radius: 22%;
+  }
+
+  .back {
+    top: 0;
+    left: 2%;
+    width: 72%;
+    height: 72%;
+    transform: rotate(-10deg);
+    transform-origin: 50% 50%;
+  }
+
+  .front {
+    right: 0;
+    bottom: 0;
+    width: 80%;
+    height: 80%;
+    display: grid;
+    place-items: center;
+    color: var(--dims-on-primary);
+    border: calc(var(--mark-size) * 0.04) solid var(--dims-paper);
+    border-radius: 20%;
   }
 </style>
