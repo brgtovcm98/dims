@@ -183,7 +183,8 @@ test('media downloads keep inline fixed filename, range 206, card display and of
     const onlineAudio = host.locator('audio').first();
     await expect
       .poll(async () => onlineAudio.getAttribute('src'), { timeout: 10_000 })
-      .toBe(`/media/${audioSha}`);
+      // 미디어 캐시가 준비되면 앱이 /media 주소를 blob: 주소로 바꾸므로 둘 다 허용한다.
+      .toMatch(new RegExp(`^(/media/${audioSha}|blob:)`));
     await expect
       .poll(
         async () => onlineAudio.evaluate((element) => (element as HTMLAudioElement).readyState),
