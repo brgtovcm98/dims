@@ -20,6 +20,7 @@
     "test:coverage": "svelte-kit sync && vitest run --coverage",
     "test:e2e": "playwright test",
     "test:e2e:sw": "playwright test --config playwright.sw.config.ts",
+    "test:e2e:browsers": "playwright test --config playwright.browsers.config.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

@@ -37,3 +37,11 @@ A 그대로이고 자동 `skipWaiting`이 없음, 클릭 뒤 `SKIP_WAITING`→`c
 보존. 기본 `playwright.config.ts` 프로젝트는 이 spec을 `testIgnore`로 제외한다. 루트
 `npm run build`는 기본 타임스탬프 버전을 그대로 쓰고, `DIMS_BUILD_VERSION`이 없으면 동작이 바뀌지
 않는다.
+
+## Chromium 외 브라우저 CSS 정제·격리 E2E (`npm run test:e2e:browsers`)
+
+기본 `npm run test:e2e`와 분리된 `playwright.browsers.config.ts`로
+`tests/e2e/css-containment.spec.ts`만 Playwright Firefox·WebKit에서 실행한다. 기본 실행 시간을
+늘리지 않기 위한 선택 스크립트이며, firefox·webkit 바이너리는 미리 설치해야 한다
+(`npx playwright install firefox webkit`). `npm run build` 뒤 실행 전용 임시 `DATA_DIR`와 별도
+주소(기본 `http://127.0.0.1:4203`, `E2E_PORT`로 변경)에서 `node build` 서버를 띄운다.
