@@ -6,11 +6,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { count, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { OpenedDatabase } from '../db/client.js';
@@ -246,6 +247,51 @@ describe('restore script (G 3절, I 8절)', () => {
     } finally {
       restored.sqlite.close();
     }
+  });
+
+  it('validates a WAL backup without leaving -shm/-wal sidecar files or changing backup bytes', async () => {
+    const fixture = await setup();
+    rmSync(join(fixture.dataDir, 'app.lock'), { force: true });
+    const backupsDir = dirname(fixture.backupPath);
+    const originalBytes = readFileSync(fixture.backupPath);
+    // The fixture backup inherits WAL mode from the live database.
+    expect([originalBytes[18], originalBytes[19]]).toEqual([2, 2]);
+    expect(readdirSync(backupsDir)).toEqual(['srs-20260201.db']);
+
+    const restored = runRestore(fixture.dataDir, fixture.backupPath);
+    expect(restored.status, restored.stderr).toBe(0);
+    expect(JSON.parse(restored.stdout)).toEqual({ restored: true, epoch_changed: true });
+    expect(readdirSync(backupsDir)).toEqual(['srs-20260201.db']);
+    expect(existsSync(`${fixture.backupPath}-wal`)).toBe(false);
+    expect(existsSync(`${fixture.backupPath}-shm`)).toBe(false);
+    expect(readFileSync(fixture.backupPath).equals(originalBytes)).toBe(true);
+
+    // Validation failure must also leave backups/ free of sidecar files and the backup unchanged.
+    const rejectedPath = join(backupsDir, 'srs-newer.db');
+    copyFileSync(fixture.backupPath, rejectedPath);
+    const journal = JSON.parse(
+      readFileSync(join(FULL_MIGRATIONS, 'meta', '_journal.json'), 'utf8')
+    ) as { entries: Array<{ when: number }> };
+    const latest = Math.max(...journal.entries.map((entry) => entry.when));
+    const newer = new Database(rejectedPath);
+    try {
+      newer
+        .prepare('UPDATE __drizzle_migrations SET created_at = ? WHERE created_at = ?')
+        .run(latest + 1, latest);
+    } finally {
+      newer.close();
+    }
+    for (const suffix of ['-wal', '-shm']) {
+      rmSync(`${rejectedPath}${suffix}`, { force: true });
+    }
+    const rejectedBytes = readFileSync(rejectedPath);
+    const rejected = runRestore(fixture.dataDir, rejectedPath);
+    expect(rejected.status).not.toBe(0);
+    expect(rejected.stderr).toContain('backup migration version is unknown or incompatible');
+    expect(readdirSync(backupsDir).sort()).toEqual(['srs-20260201.db', 'srs-newer.db']);
+    expect(existsSync(`${rejectedPath}-wal`)).toBe(false);
+    expect(existsSync(`${rejectedPath}-shm`)).toBe(false);
+    expect(readFileSync(rejectedPath).equals(rejectedBytes)).toBe(true);
   });
 
   it('rejects an invalid SQLite file and a newer/unknown migration version without touching the target', async () => {
