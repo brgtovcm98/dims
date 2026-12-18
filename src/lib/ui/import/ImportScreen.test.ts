@@ -592,6 +592,181 @@ describe('P06 import screen', () => {
     expect((getByLabelText(target, '열 3 매핑') as HTMLSelectElement).value).toBe('tags');
   });
 
+  it('renders the custom-type preview as a 6-column table with a details toggle for remaining fields and tags', async () => {
+    const runtime = getRuntime();
+    const fieldNames = [
+      '단어',
+      '읽는 법',
+      '뜻',
+      '예문',
+      '예문 해석',
+      '품사',
+      '이미지',
+      '발음',
+      '메모'
+    ];
+    const fields = fieldNames.map((name, index) => ({
+      id: `f${index + 1}`,
+      name,
+      kind: 'markdown' as const,
+      required: index < 3
+    }));
+    const definition = {
+      fields,
+      sort_field_id: 'f1',
+      templates: [
+        {
+          id: 't1',
+          name: '단어 → 뜻',
+          mode: 'blocks' as const,
+          front: [{ field_id: 'f1', style: 'body' as const }],
+          back: [{ field_id: 'f3', style: 'body' as const }]
+        }
+      ],
+      css: ''
+    };
+    await runtime.db.note_type.put({
+      id: 'custom-preview-type',
+      name: '일본어 단어',
+      current_version_id: 'custom-preview@1',
+      archived_at: null,
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      device_id: 'device-a',
+      server_seq: 5
+    });
+    await runtime.db.note_type_version.put({
+      id: 'custom-preview@1',
+      type_id: 'custom-preview-type',
+      parent_id: null,
+      definition,
+      created_at: NOW,
+      device_id: 'device-a',
+      server_seq: 5
+    });
+    const columns = fieldNames.map((header, index) => ({ index, header }));
+    const upload: UploadResult = {
+      id: 'job-custom',
+      filename: 'jlpt.csv',
+      delimiter: 'comma',
+      has_header: true,
+      row_count: 2,
+      columns,
+      sample_rows: [['見直す', 'みなおす', '다시 검토하다']],
+      notetype_id: 'basic',
+      version_id: 'basic@1',
+      suggested_mapping: columns.map(() => ({ kind: 'ignore' as const }))
+    };
+    const preview: PreviewResult = {
+      id: 'job-custom',
+      delimiter: 'comma',
+      has_header: true,
+      row_count: 2,
+      columns,
+      sample_rows: upload.sample_rows,
+      version_id: 'custom-preview@1',
+      rows: [
+        {
+          row_number: 2,
+          fields: {
+            f1: '見直す',
+            f2: 'みなおす',
+            f3: '다시 검토하다',
+            f4: 'もう一度、計画を見直す。',
+            f5: '계획을 다시 한번 검토한다.',
+            f6: '동사',
+            f7: '',
+            f8: '',
+            f9: ''
+          },
+          tags: ['일본어::n2', '동사'],
+          action: 'add',
+          cards: 4,
+          warnings: [],
+          errors: []
+        },
+        {
+          row_number: 3,
+          fields: {
+            f1: '確かめる',
+            f2: '',
+            f3: '확인하다',
+            f4: '',
+            f5: '',
+            f6: '동사',
+            f7: '',
+            f8: '',
+            f9: ''
+          },
+          tags: [],
+          action: 'error',
+          cards: 0,
+          warnings: [],
+          errors: [{ field_id: 'f2', reason: 'required' }]
+        }
+      ],
+      totals: { notes_to_add: 1, cards_to_create: 4, skipped: 0, errors: 1, warnings: 0 }
+    };
+    const { api } = apiWith((call) => {
+      if (call.method === 'POST' && call.url.startsWith('/api/v1/imports?')) {
+        return jsonResponse(201, upload);
+      }
+      if (call.url.endsWith('/preview')) return jsonResponse(200, preview);
+      return jsonResponse(500, {});
+    });
+    const target = mountScreen(api);
+    pickFile(
+      target,
+      new File(['단어,읽는 법,뜻\n見直す,みなおす,다시 검토하다'], 'jlpt.csv', { type: 'text/csv' })
+    );
+    await waitFor(() => (target.textContent ?? '').includes('가져오기 설정'));
+    const typeSelect = getByLabelText(target, '노트 유형') as HTMLSelectElement;
+    await waitFor(() =>
+      [...typeSelect.options].some((option) => option.value === 'custom-preview-type')
+    );
+    fireEvent.change(typeSelect, { target: { value: 'custom-preview-type' } });
+    await flush();
+    await waitFor(() => target.querySelectorAll('.mapping-row').length === 9);
+    clickButton(target, '미리보기');
+    await waitFor(() => target.querySelectorAll('tr.preview-row').length === 2);
+
+    const table = target.querySelector<HTMLTableElement>('.preview-table.custom-preview-table');
+    expect(table).not.toBeNull();
+    expect(
+      [...table!.querySelectorAll('thead th')].map((cell) => cell.textContent?.trim())
+    ).toEqual(['파일 행', '단어', '읽는 법', '뜻', '생성 카드', '상태']);
+    const rows = [...target.querySelectorAll<HTMLTableRowElement>('tr.preview-row')];
+    expect(rows[0]?.textContent).toContain('見直す');
+    expect(rows[0]?.textContent).toContain('みなおす');
+    expect(rows[0]?.textContent).toContain('다시 검토하다');
+    expect(rows[0]?.textContent).toContain('4장');
+    expect(rows[0]?.textContent).not.toContain('계획을 다시 한번 검토한다.');
+    expect(rows[1]?.classList.contains('error-row')).toBe(true);
+    expect(rows[1]?.textContent).toContain('비어 있음');
+    expect(rows[1]?.textContent).toContain('0장');
+    expect(rows[1]?.textContent).toContain('오류 · 읽는 법 누락');
+    expect(target.querySelectorAll('.preview-detail-row')).toHaveLength(0);
+
+    const toggle = target.querySelector<HTMLButtonElement>('.more-toggle')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent?.trim()).toBe('더 보기');
+    fireEvent.click(toggle);
+    await flush();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.textContent?.trim()).toBe('접기');
+    const detail = target.querySelector<HTMLTableRowElement>('.preview-detail-row');
+    expect(detail?.id).toBe('preview-detail-2');
+    expect(detail?.textContent).toContain('예문');
+    expect(detail?.textContent).toContain('계획을 다시 한번 검토한다.');
+    expect(detail?.textContent).toContain('태그');
+    expect(detail?.textContent).toContain('일본어::n2, 동사');
+
+    fireEvent.click(toggle);
+    await flush();
+    expect(target.querySelectorAll('.preview-detail-row')).toHaveLength(0);
+  });
+
   it('offers only the current version for a note type', async () => {
     const runtime = getRuntime();
     const definition = {

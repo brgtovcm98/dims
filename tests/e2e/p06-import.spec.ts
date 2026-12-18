@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import type { NoteTypeDefinition } from '../../src/lib/shared/types.js';
 import {
   expectNoHorizontalOverflow,
   goOffline,
@@ -8,6 +9,7 @@ import {
   ensureDeck,
   openWithSession,
   revealNoteRow,
+  seedCustomType,
   unique
 } from './helpers';
 
@@ -118,7 +120,7 @@ async function selectBasicTarget(page: Page, deckId: string): Promise<void> {
 
 test('P06 5: CSV/TSV import walks file, settings, preview, run and opens imported notes in P04', async ({
   context
-}) => {
+}, testInfo) => {
   test.setTimeout(90_000);
   const deckId = await ensureDeck(SHARED_DECK_NAME);
   const token = uniqueToken('P06');
@@ -144,6 +146,24 @@ test('P06 5: CSV/TSV import walks file, settings, preview, run and opens importe
   await expect(page.getByLabel('열 2 매핑')).toHaveValue('field:back');
   await expect(page.getByLabel('열 3 매핑')).toHaveValue('tags');
   await expect(page.locator('.auto-badge')).toHaveCount(3);
+  if (!testInfo.project.name.includes('phone')) {
+    const mappingMetrics = await page
+      .locator('.mapping-row')
+      .first()
+      .evaluate((element) => {
+        const row = element.getBoundingClientRect();
+        const select = element.querySelector('.select-field')!.getBoundingClientRect();
+        const badge = element.querySelector('.auto-badge')!.getBoundingClientRect();
+        return {
+          rowHeight: row.height,
+          selectWidth: select.width,
+          sameLine: Math.abs(select.top + select.height / 2 - (badge.top + badge.height / 2)) < 2
+        };
+      });
+    expect(mappingMetrics.rowHeight).toBe(44);
+    expect(mappingMetrics.selectWidth).toBeLessThanOrEqual(256);
+    expect(mappingMetrics.sameLine).toBe(true);
+  }
 
   await requestPreview(page);
   await expectCurrentStep(page, '미리보기');
@@ -505,6 +525,137 @@ test('P06 entry paths: settings data tab and P04 more menu open /import', async 
   await expect(page.getByRole('heading', { name: '임포트', exact: true })).toBeVisible({
     timeout: 20_000
   });
+});
+
+test('P06: custom-type mapping and preview use compact desktop rows and 6 columns with details toggle', async ({
+  context
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const fieldNames = [
+    '단어',
+    '읽는 법',
+    '뜻',
+    '예문',
+    '예문 해석',
+    '품사',
+    '이미지',
+    '발음',
+    '메모'
+  ];
+  const definition: NoteTypeDefinition = {
+    fields: fieldNames.map((name, index) => ({
+      id: `f${index + 1}`,
+      name,
+      kind: 'markdown',
+      required: index < 3
+    })),
+    sort_field_id: 'f1',
+    templates: [
+      {
+        id: 't1',
+        name: '단어 → 뜻',
+        mode: 'blocks',
+        front: [{ field_id: 'f1', style: 'title' }],
+        back: [{ field_id: 'f3', style: 'body' }]
+      },
+      {
+        id: 't2',
+        name: '뜻 → 단어',
+        mode: 'blocks',
+        front: [{ field_id: 'f3', style: 'title' }],
+        back: [{ field_id: 'f1', style: 'body' }]
+      }
+    ],
+    css: ''
+  };
+  const custom = await seedCustomType({ name: unique('P06 일본어 단어'), definition });
+  const page = await openWithSession(context, { path: '/import' });
+  const rows = [
+    [
+      '見直す',
+      'みなおす',
+      '다시 검토하다',
+      'もう一度、計画を見直す。',
+      '계획을 다시 한 번 검토한다.',
+      '동사'
+    ],
+    ['確かめる', 'たしかめる', '확인하다', '事実を確かめる。', '사실을 확인하다', '동사'],
+    ['進める', '', '진행하다', '前へ進める。', '앞으로 나아가다', '동사']
+  ].map((row) => [...row, '', '', ''].slice(0, 9));
+  const csv = [fieldNames.join(','), ...rows.map((row) => row.join(','))].join('\n');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'jlpt.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv, 'utf8')
+  });
+  await expect(page.getByRole('heading', { name: '가져오기 설정', exact: true })).toBeVisible({
+    timeout: 15_000
+  });
+  await page.locator('#import-type-select').selectOption(custom.typeId);
+  await page.getByLabel('공통 태그').fill('동사');
+  await expect(page.locator('.mapping-row')).toHaveCount(9, { timeout: 15_000 });
+  const isPhone = testInfo.project.name.includes('phone');
+  if (!isPhone) {
+    const mapping = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll<HTMLElement>('.mapping-row')];
+      const first = rows[0]!;
+      const select = first.querySelector<HTMLElement>('.select-field')!.getBoundingClientRect();
+      const badge = first.querySelector<HTMLElement>('.auto-badge')!.getBoundingClientRect();
+      const fileName = first.querySelector<HTMLElement>('.mapping-column strong')!;
+      return {
+        rowHeights: rows.map((row) => row.getBoundingClientRect().height),
+        selectWidth: select.width,
+        sameLine: Math.abs(select.top + select.height / 2 - (badge.top + badge.height / 2)) < 2,
+        fileNameWhiteSpace: getComputedStyle(fileName).whiteSpace
+      };
+    });
+    expect(mapping.rowHeights).toEqual(Array(9).fill(44));
+    expect(mapping.selectWidth).toBeLessThanOrEqual(256);
+    expect(mapping.sameLine).toBe(true);
+    expect(mapping.fileNameWhiteSpace).toBe('nowrap');
+  }
+
+  await page.getByRole('button', { name: '미리보기', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '노트 미리보기', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+  await expect(page.locator('tr.preview-row')).toHaveCount(3, { timeout: 15_000 });
+  const table = page.locator('.preview-table.custom-preview-table');
+  await expect(table).toBeVisible();
+  await expect(table.locator('thead th')).toHaveText([
+    '파일 행',
+    '단어',
+    '읽는 법',
+    '뜻',
+    '생성 카드',
+    '상태'
+  ]);
+  if (!isPhone) {
+    const tableMetrics = await table.evaluate((element) => {
+      const headers = [...element.querySelectorAll('thead th')];
+      const rows = [...element.querySelectorAll('tr.preview-row')];
+      return {
+        headerHeight: headers[0]!.getBoundingClientRect().height,
+        rowHeights: rows.map((row) => row.getBoundingClientRect().height),
+        wrapWidth: element.closest('.preview-table-wrap')!.getBoundingClientRect().width
+      };
+    });
+    expect(tableMetrics.headerHeight).toBe(44);
+    expect(tableMetrics.rowHeights).toEqual([68, 68, 68]);
+    expect(tableMetrics.wrapWidth).toBe(936);
+  }
+  await expect(page.locator('.preview-detail-row')).toHaveCount(0);
+  const toggle = page.locator('.custom-preview-table .more-toggle').first();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const detail = page.locator('.preview-detail-row');
+  await expect(detail).toHaveCount(1);
+  await expect(detail).toContainText('계획을 다시 한 번 검토한다.');
+  await expect(detail).toContainText('태그');
+  await expect(detail).toContainText('동사');
+  await expect(table).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 });
 
 test('P06 entry path: P02 empty state shows the import link', async ({ context }) => {

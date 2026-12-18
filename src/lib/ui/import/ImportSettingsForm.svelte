@@ -86,10 +86,6 @@
         </Select>
       </label>
     </div>
-    {#if flow.duplicateHint}
-      <p class="muted small duplicate-hint">{flow.duplicateHint}</p>
-    {/if}
-
     <div class="tags-header-row">
       <div class="tags-field">
         <TextField
@@ -180,10 +176,6 @@
     font-weight: 500;
     color: var(--dims-ink-muted);
     white-space: nowrap;
-  }
-
-  .duplicate-hint {
-    margin-top: -6px;
   }
 
   .tags-header-row {

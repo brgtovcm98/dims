@@ -133,6 +133,7 @@ describe('NoteEditor preview characterization', () => {
     const navText = () =>
       target.querySelector('.preview-nav span')?.textContent?.replace(/\s+/g, ' ').trim();
     expect(navText()).toBe('1 / 2');
+    expect(target.querySelector('select[aria-label="템플릿 방향"]')).toBeNull();
     const previous = target.querySelector<HTMLButtonElement>('button[aria-label="이전 카드"]')!;
     const next = target.querySelector<HTMLButtonElement>('button[aria-label="다음 카드"]')!;
     expect(previous.disabled).toBe(false);
@@ -172,6 +173,24 @@ describe('NoteEditor preview characterization', () => {
     );
     expect(directionCells(target)).toEqual(['질문 → 답', '답 → 질문']);
     expect(normalizedText(target)).toContain('* 필수 입력 · 값이 없는 선택 필드는 숨겨집니다.');
+
+    const templateSelect = target.querySelector<HTMLSelectElement>(
+      'select[aria-label="템플릿 방향"]'
+    );
+    expect(templateSelect).not.toBeNull();
+    expect([...templateSelect!.options].map((option) => option.textContent?.trim())).toEqual([
+      '질문 → 답',
+      '답 → 질문'
+    ]);
+    expect(target.querySelector('button[aria-label="이전 카드"]')).toBeNull();
+    expect(target.querySelector('button[aria-label="다음 카드"]')).toBeNull();
+    templateSelect!.value = '1';
+    templateSelect!.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(
+      () =>
+        target.querySelector('.generated-table tr.active')?.textContent?.includes('답 → 질문') ??
+        false
+    );
 
     typeSelect.value = 'type';
     typeSelect.dispatchEvent(new Event('change', { bubbles: true }));

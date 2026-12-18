@@ -234,6 +234,7 @@
 
   h1 {
     margin: 0;
+    color: var(--dims-ink);
     font-size: var(--dims-text-26);
     line-height: var(--dims-leading-tight);
     font-weight: var(--dims-font-weight-bold);
