@@ -1,7 +1,8 @@
 import { DATA_DIR } from '$app/env/private';
 import { getDb } from '#lib/server/db/index.js';
+import { contentLengthExceeds } from '#lib/server/http/body.js';
 import { fail, toErrorResponse } from '#lib/server/http/errors.js';
-import { storeMedia } from '#lib/server/service/media/index.js';
+import { MEDIA_MAX_BYTES, storeMedia } from '#lib/server/service/media/index.js';
 import type { RequestHandler } from './$types.js';
 
 export const POST: RequestHandler = async (event) => {
@@ -16,6 +17,9 @@ export const POST: RequestHandler = async (event) => {
   const body = event.request.body;
   if (!body) {
     return fail('invalid_input', 'request body is required');
+  }
+  if (contentLengthExceeds(event.request, MEDIA_MAX_BYTES)) {
+    return fail('payload_too_large', 'media file exceeds 20MB', { maxBytes: MEDIA_MAX_BYTES });
   }
 
   try {

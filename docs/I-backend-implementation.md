@@ -38,7 +38,7 @@ src/
       mcp/                   tools/*.ts(도구 1개당 파일), handler.ts
       auth/                  password.ts, session.ts, bearer.ts, lockout.ts
       jobs/                  backup.ts, purge.ts, scheduler.ts(앱 안 타이머), ops-state.ts(작업 상태·용량 캐시), lock.ts(app.lock)
-      http/                  errors.ts(오류 형식), security-headers.ts, log.ts(JSON 로그)
+      http/                  errors.ts(오류 형식), body.ts(본문 한도·JSON 파싱·드레인), security-headers.ts, log.ts(JSON 로그)
   scripts/
     restore-backup.mjs       앱 밖 복원 스크립트(G 3절, 8절)
   routes/
@@ -89,7 +89,7 @@ src/
 2. 경로로 인증 방식을 고른다. `/mcp`는 `Authorization: Bearer`만 보고 쿠키는 무시한다. 그 밖의 경로는 세션 쿠키만 보고 `Authorization` 헤더는 무시한다(E 4절: 서로의 경로에 쓸 수 없음).
 3. 세션 쿠키가 있으면 `auth.resolveSession(token)`으로 `{ sessionId, deviceId }`를 `event.locals`에 넣는다. 세션의 기기가 폐기됐으면 `locals`에 `deviceRevoked`를 표시하고, 4단계에서 API는 `403 forbidden`, 페이지는 `/login?next=…`로 보낸다(E 4절 "기기 폐기", F 6절). 폐기 기기의 세션을 `401`로 바꾸면 기기가 로그인 만료와 구분하지 못한다.
 4. 인증이 필요한 경로(`/healthz`, `/login`, 정적 자산을 뺀 전부)에서 세션이 없으면 API는 `401` JSON, 페이지는 `/login?next=…`로 보낸다. `(local)` 페이지는 서버 load가 없으므로 껍데기 HTML만 돌려주고 로그인 판단은 브라우저가 한다(H 8절). 껍데기 HTML 요청은 인증 없이 돌려준다. 데이터는 모두 인증된 API로만 나가므로 껍데기에는 사용자 데이터가 없다.
-5. 응답 뒤 한 줄 JSON 로그(9절)를 남긴다.
+5. 응답 뒤 `http/log.ts`의 `logRequest`로 한 줄 JSON 로그(9절)를 남긴다(`/healthz` 제외). `handleError`는 `kind = 'unknown'`인 처리되지 않은 예외만 `logServerError`로 오류 이름·스택 프레임을 남긴다.
 
 CSP는 SvelteKit `csp` 설정(`mode: 'hash'`)으로 페이지 응답에 넣고(G 6절), 나머지 보안 헤더(`X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`)는 `handle`에서 붙인다.
 
@@ -98,7 +98,7 @@ CSP는 SvelteKit `csp` 설정(`mode: 'hash'`)으로 페이지 응답에 넣고(G
 모든 응답(HTML 페이지, JSON API, `/mcp`, `/healthz`, 정적 자산, 서비스 워커)에 보안 헤더를 붙인다. `handle`은 SvelteKit 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: same-origin`을 붙이고, 페이지 응답의 SvelteKit CSP 헤더는 유지하며 CSP 헤더가 없는 응답(JSON API·`/mcp`·`/healthz` 등)에 기본 정책 CSP를 붙인다. adapter-node의 정적 자산 서빙은 `hooks.server.ts`를 거치지 않으므로 `vite.config.ts`의 adapter 래퍼가 생성하는 `build/index.js` Node 진입점에서 같은 보안 헤더를 응답 전에 먼저 붙이고, Vite 개발 서버는 미들웨어로 같은 헤더를 붙인다. `app.html` 인라인 테마 스크립트의 해시는 앱 템플릿과 일치하는지 테스트로 확인한다. 위반 보고(`report-uri`)는 두지 않는다.
 
 ### 오류 응답
-`http/errors.ts`의 `fail(code, message, details?)`가 E 2절 형식 `{ error: { code, message, details } }`와 상태 코드를 함께 만들고, `toErrorResponse`도 같은 헬퍼로 변환해 오류 응답에 `Cache-Control: no-store`를 붙인다. 서비스는 `DomainError(code, details)`를 던지고 진입점이 변환한다. `DomainError` 정의는 `service/errors.ts` 하나뿐이고 코드→상태 맵(`DOMAIN_ERROR_STATUS`)과 `status` 필드를 함께 가진다.
+`http/errors.ts`의 `fail(code, message, details?)`가 E 2절 형식 `{ error: { code, message, details } }`와 상태 코드를 함께 만들고, `toErrorResponse`도 같은 헬퍼로 변환해 오류 응답에 `Cache-Control: no-store`를 붙인다. 서비스는 `DomainError(code, details)`를 던지고 진입점이 변환한다. `DomainError` 정의는 `service/errors.ts` 하나뿐이고 코드→상태 맵(`DOMAIN_ERROR_STATUS`)과 `status` 필드를 함께 가진다. adapter-node가 `BODY_SIZE_LIMIT` 초과로 요청 스트림에서 내는 `status === 413` 오류는 `toErrorResponse`가 `payload_too_large` 413 JSON으로 변환한다. JSON 라우트는 `http/body.ts`의 `readJsonBody`로 본문을 읽어 `413`은 `payload_too_large`, 그 밖의 JSON 파싱 오류는 `invalid_input`(400 `Request body must be valid JSON`)으로 구분한다. 업로드 라우트는 `contentLengthExceeds`로 라우트 한도 초과 `Content-Length`를 본문 읽기 전에 거절한다.
 세션 쿠키나 MCP 토큰 원문처럼 비밀값을 담은 성공 응답(`POST /api/v1/auth/login`, `POST /api/v1/mcp-tokens`의 `201`)도 라우트에서 같은 `Cache-Control: no-store`를 명시한다(E 2절).
 
 | 코드 | 상태 | 쓰는 곳 |
@@ -109,7 +109,7 @@ CSP는 SvelteKit `csp` 설정(`mode: 'hash'`)으로 페이지 응답에 넣고(G
 | `not_found` | 404 | |
 | `conflict` | 409 | 임포트 실행 시 버전 변경(재매핑 필요). 완료된 임포트 재실행은 오류가 아니라 이전 결과를 돌려준다(5절 import) |
 | `gone` | 410 | 풀 `since` < `purged_through_seq`, `epoch` 불일치 |
-| `payload_too_large` | 413 | 미디어 20MB, 임포트 10MB·5만 행 초과 |
+| `payload_too_large` | 413 | 미디어 20MB, 임포트 10MB·5만 행 초과, adapter-node `BODY_SIZE_LIMIT`(25MB) 초과 |
 | `unsupported_media_type` | 415 | 허용 MIME 밖 |
 | `upgrade_required` | 426 | `protocol` 불일치 |
 | `too_many_requests` | 429 | 로그인 잠금 |
@@ -290,12 +290,12 @@ kind별 처리기:
 - `study.stats(ctx)`: MCP `get_stats`와 같은 계산. 오늘 요약과 지난 30일 기억률은 `[오늘 시작, 다음 날 시작)` 안의 로그만 포함한다(C 10절). 실제 기억률은 그 범위의 `review_log`에서 `state_before = Review`인 평가 중 `rating ≠ 1` 비율(C 10절). `study.setCardsSuspended(ctx, { cardIds, suspended })`도 중복 id를 한 번만 처리한다.
 
 ### media
-- 업로드: 스트림을 `/data/media/tmp/<무작위>`에 쓰면서 SHA-256과 크기를 잰다 → 20MB 초과면 중단·삭제 후 `413` → 해시가 요청 값과 다르면 `400` → 이미 `media` 행이 있으면 임시 파일을 지우고 성공 → 없으면 `data/media/<앞 2자>/<sha256>`로 `rename` 후 `media` 행 삽입(파일 이동은 트랜잭션 밖, 행 삽입은 그 뒤 트랜잭션).
+- 업로드: 스트림을 `/data/media/tmp/<무작위>`에 쓰면서 SHA-256과 크기를 잰다 → 20MB 초과면 남은 요청 본문을 메모리에 쌓지 않고 드레인(adapter 스트림이 이미 `413`으로 오류 났으면 그 오류를 삼킴)한 뒤 임시 파일을 삭제하고 `413` → 해시가 요청 값과 다르면 `400` → 이미 `media` 행이 있으면 임시 파일을 지우고 성공 → 없으면 `data/media/<앞 2자>/<sha256>`로 `rename` 후 `media` 행 삽입(파일 이동은 트랜잭션 밖, 행 삽입은 그 뒤 트랜잭션). 스트림 오류 시 `reader.cancel()`을 부르지 않는다(adapter-node는 취소 시 소켓을 destroy한다).
 - 허용 MIME은 이미지(`image/png`, `image/jpeg`, `image/webp`, `image/gif`)와 오디오(`audio/mpeg`, `audio/mp4`, `audio/ogg`, `audio/wav`, `audio/webm`)로 시작한다. 파일 앞부분 바이트로 형식을 확인하고, 요청의 `Content-Type`만 믿지 않는다. SVG는 스크립트를 품을 수 있으므로 받지 않는다.
 - 다운로드: `Cache-Control: private, max-age=31536000, immutable`, `ETag: "<sha256>"`, `Content-Type`은 저장된 `mime`, `Content-Disposition: inline; filename="<sha256>"`(고정 파일명). 범위 요청(`Range`)은 오디오 탐색에 필요하므로 지원한다.
 
 ### import (`service/import`)
-- `upload(file, query)`: 크기·행 수 확인 → `core/import`로 파싱·구분자 감지 → `import_job(status='previewed')` 저장. 원본 파일은 `/data/imports/<job_id>.csv`에 보관한다(실행·오류 CSV용). 응답은 열 목록·처음 20행 원문(`sample_rows`)·`suggested_mapping`이다. 필드 값 해석, 행별 오류, 예상 결과는 `preview`가 돌려준다(E 2절).
+- `upload(file, query)`: 크기·행 수 확인 → `core/import`로 파싱·구분자 감지 → `import_job(status='previewed')` 저장. 원본 파일은 `/data/imports/<job_id>.csv`에 보관한다(실행·오류 CSV용). 응답은 열 목록·처음 20행 원문(`sample_rows`)·`suggested_mapping`이다. 필드 값 해석, 행별 오류, 예상 결과는 `preview`가 돌려준다(E 2절). 스트림이 10MB를 넘으면 남은 본문을 메모리에 쌓지 않고 드레인한 뒤 `payload_too_large`(413)를 던지며 `reader.cancel()`로 소켓을 끊지 않는다. 라우트는 `Content-Length > 10MB`를 본문 읽기 전에 `413`으로 거절한다.
 - `preview(id, options)`: 저장된 원본을 옵션으로 다시 검증해 처음 20행·합계를 돌려준다(저장 상태는 `previewed` 유지, E 2절 형식).
 - `run(id, options)`: 상태가 `done`이면 이전 결과를 그대로 돌려준다(E 2절 재전송 중복). 선택한 버전이 현재 버전과 다르면 `409`(D 5절). 한 트랜잭션에서 노트·카드·태그·`note_fts` 생성 → `status='done'`, `summary`, `error_rows`. 실패하면 전체 롤백.
 - 임포트로 만든 행도 `server_seq`를 받아 다음 풀에서 기기로 간다.
@@ -346,8 +346,8 @@ kind별 처리기:
 
 ## 9. 로그·관찰
 
-- `http/log.ts`: 요청마다 `{ t, method, route, status, ms, actor }` 한 줄 JSON을 stdout에. `route`는 `[id]` 같은 매개변수 자리 표시가 남은 경로 정의를 쓰고 실제 ID·쿼리는 넣지 않는다.
-- 오류는 `{ t, level: 'error', route, code, stack }`. 요청 본문, 카드 내용, 토큰, 쿠키, 미디어 메타데이터는 어떤 단계에서도 로그에 넣지 않는다(G 5절).
+- `http/log.ts`: `handle`이 요청 완료 시 `logRequest`로 `{ t, level, method, path, status, duration_ms }` 한 줄 JSON을 stdout에 남긴다. `t`는 UTC 밀리초(`Date.now()`), `level`은 `status < 500`이면 `'info'`·`500` 이상이면 `'error'`, `path`는 `event.url.pathname`(쿼리 문자열 제외)이다. `/healthz` 요청은 남기지 않는다. `method`·`path`·`status`·`duration_ms`만 넘기므로 쿼리 문자열·헤더·본문·쿠키·토큰·카드 내용·파일명이 로그에 들어가지 않는다.
+- `handleError`는 `kind = 'unknown'`인 예외만 `logServerError`로 `{ t, level: 'error', name, stack }`을 stderr에 남긴다. `name`은 오류 이름, `stack`은 V8 스택에서 메시지 첫 줄을 뺀 `at …` 프레임만이다. 요청 본문, 카드 내용, 토큰, 쿠키, 미디어 메타데이터는 어떤 단계에서도 로그에 넣지 않는다(G 5절).
 - `/healthz`: `SELECT 1` 성공 여부만 `200`/`503`으로.
 
 ## 10. 설정값

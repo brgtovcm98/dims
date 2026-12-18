@@ -1,8 +1,9 @@
 import { DATA_DIR } from '$app/env/private';
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { SESSION_COOKIE, resolveSessionToken } from '#lib/server/auth/session.js';
 import { writeSessionCookie } from '#lib/server/auth/cookie.js';
 import { getDb, initializeDatabase } from '#lib/server/db/index.js';
+import { logRequest, logServerError } from '#lib/server/http/log.js';
 import { BASE_SECURITY_HEADERS, DEV_SECURITY_HEADERS } from '#lib/server/http/security-headers.js';
 import { startJobSchedulerOnce } from '#lib/server/jobs/scheduler.js';
 
@@ -49,8 +50,12 @@ function withSecurityHeaders(response: Response): Response {
  * free of path policy so `(local)` shell pages keep working without a session.
  */
 export const handle: Handle = async ({ event, resolve }) => {
+  const startedAt = Date.now();
+  const path = event.url.pathname;
+  const shouldLog = path !== '/healthz';
+
   // /mcp accepts only Bearer tokens (E 3·4절); never resolve a session cookie there.
-  const isMcp = event.url.pathname === '/mcp' || event.url.pathname.startsWith('/mcp/');
+  const isMcp = path === '/mcp' || path.startsWith('/mcp/');
   const token = isMcp ? undefined : event.cookies.get(SESSION_COOKIE);
   if (token) {
     const resolved = await resolveSessionToken(getDb(), token, Date.now());
@@ -64,5 +69,35 @@ export const handle: Handle = async ({ event, resolve }) => {
     }
   }
 
-  return withSecurityHeaders(await resolve(event));
+  let response: Response;
+  try {
+    response = withSecurityHeaders(await resolve(event));
+  } catch (error) {
+    if (shouldLog) {
+      logRequest({
+        t: Date.now(),
+        method: event.request.method,
+        path,
+        status: 500,
+        duration_ms: Math.max(0, Date.now() - startedAt)
+      });
+    }
+    throw error;
+  }
+
+  if (shouldLog) {
+    logRequest({
+      t: Date.now(),
+      method: event.request.method,
+      path,
+      status: response.status,
+      duration_ms: Math.max(0, Date.now() - startedAt)
+    });
+  }
+  return response;
+};
+
+export const handleError: HandleServerError = ({ kind, error }) => {
+  if (kind !== 'unknown') return;
+  logServerError({ t: Date.now(), error });
 };
