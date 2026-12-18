@@ -119,11 +119,23 @@ services:
 - [ ] `ORIGIN`(또는 `paths.origin`)이 실제 공개 주소와 같음
 - [ ] 관리자 비밀번호 설정, 기본값 없음
 - [ ] MCP 토큰은 해시 저장, 사용하지 않는 토큰 폐기
-- [ ] 카드 Markdown 렌더링의 DOMPurify 정제 확인 (D 문서 4절)
-- [ ] HTML/CSS 템플릿 정제와 Shadow DOM 격리 확인: 템플릿의 스크립트·외부 주소가 제거되고 카드 CSS가 앱 화면에 적용되지 않음. 닫히지 않은 따옴표·괄호·주석 규칙은 `sanitize_css_syntax` 경고와 함께 제거되며 containment 규칙은 사용자 CSS와 별도 스타일시트로 적용됨 (D 문서 4절)
-- [ ] CSP 헤더 적용: `default-src 'self'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `frame-src 'none'`, `object-src 'none'`, `img-src 'self' data: blob:`, `media-src 'self' blob:`, `font-src 'self'`(글꼴은 앱과 함께 배포), `connect-src 'self'`, `worker-src 'self'`, `manifest-src 'self'`, `style-src 'self' 'unsafe-inline'`. `script-src`는 `'self'`와 SvelteKit `csp` 해시 모드(`mode: 'hash'`)로 추가되는 앱·하이드레이션 인라인 스크립트 해시, `app.html` 테마 인라인 스크립트의 고정 `sha256` 해시만 허용하고 `'unsafe-inline'`·`'unsafe-eval'`은 쓰지 않는다. `style-src`의 `'unsafe-inline'`은 `app.html` 래퍼·`BrandMark`·`HtmlCssEditor`의 `style` 속성과 `CardView` Shadow DOM 안 정제된 CSS의 `<style>` 대체 경로 때문이며, 스크립트 인라인은 허용하지 않는다. `adoptedStyleSheets`로 붙인 카드 CSS가 이 정책에서 적용되는지 M1에서 확인
-- [ ] 보안 헤더 일관성: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`을 HTML 페이지·JSON API·`/mcp`·`/healthz`·정적 자산·(추가될) 서비스 워커 응답에 모두 붙인다. SvelteKit 페이지 응답은 `csp` 설정의 해시가 붙은 헤더를 쓰고, 그 밖의 응답과 정적 자산은 같은 기본 정책을 쓴다. 개발 서버(Vite)는 HMR 때문에 `connect-src`에 `ws:`·`wss:`만 추가하고, 빌드 산출물(`node build`)은 항상 엄격 정책이다. 위반 보고(`report-uri`)는 두지 않는다
-- [ ] 미디어 다운로드 응답(`/media/<sha256>`)이 같은 보안 헤더와 함께 `Content-Disposition: inline; filename="<sha256>"`을 보내고, 카드의 `<img>`·`<audio>` 표시·Range 206·오프라인 캐시가 유지됨 (D 문서 4절)
+- [x] 카드 Markdown 렌더링의 DOMPurify 정제 확인 (D 문서 4절)
+- [x] HTML/CSS 템플릿 정제와 Shadow DOM 격리 확인: 템플릿의 스크립트·외부 주소가 제거되고 카드 CSS가 앱 화면에 적용되지 않음. 닫히지 않은 따옴표·괄호·주석 규칙은 `sanitize_css_syntax` 경고와 함께 제거되며 containment 규칙은 사용자 CSS와 별도 스타일시트로 적용됨 (D 문서 4절)
+- [x] CSP 헤더 적용: `default-src 'self'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `frame-src 'none'`, `object-src 'none'`, `img-src 'self' data: blob:`, `media-src 'self' blob:`, `font-src 'self'`(글꼴은 앱과 함께 배포), `connect-src 'self'`, `worker-src 'self'`, `manifest-src 'self'`, `style-src 'self' 'unsafe-inline'`. `script-src`는 `'self'`와 SvelteKit `csp` 해시 모드(`mode: 'hash'`)로 추가되는 앱·하이드레이션 인라인 스크립트 해시, `app.html` 테마 인라인 스크립트의 고정 `sha256` 해시만 허용하고 `'unsafe-inline'`·`'unsafe-eval'`은 쓰지 않는다. `style-src`의 `'unsafe-inline'`은 `app.html` 래퍼·`BrandMark`·`HtmlCssEditor`의 `style` 속성과 `CardView` Shadow DOM 안 정제된 CSS의 `<style>` 대체 경로 때문이며, 스크립트 인라인은 허용하지 않는다. `adoptedStyleSheets`로 붙인 카드 CSS가 이 정책에서 적용되는지 M1에서 확인
+- [x] 보안 헤더 일관성: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`을 HTML 페이지·JSON API·`/mcp`·`/healthz`·정적 자산·(추가될) 서비스 워커 응답에 모두 붙인다. SvelteKit 페이지 응답은 `csp` 설정의 해시가 붙은 헤더를 쓰고, 그 밖의 응답과 정적 자산은 같은 기본 정책을 쓴다. 개발 서버(Vite)는 HMR 때문에 `connect-src`에 `ws:`·`wss:`만 추가하고, 빌드 산출물(`node build`)은 항상 엄격 정책이다. 위반 보고(`report-uri`)는 두지 않는다
+- [x] 미디어 다운로드 응답(`/media/<sha256>`)이 같은 보안 헤더와 함께 `Content-Disposition: inline; filename="<sha256>"`을 보내고, 카드의 `<img>`·`<audio>` 표시·Range 206·오프라인 캐시가 유지됨 (D 문서 4절)
 - [ ] 백업이 다른 장소에 복사됨
 - [ ] 컨테이너 비루트 실행
 - [ ] 의존성 감사(`npm audit`) 월 1회. 운영 의존성(`npm audit --omit=dev`)과 개발 의존성을 포함한 전체 감사 모두 0건이어야 한다. `drizzle-kit` 0.31.11의 `@esbuild-kit/core-utils` → `esbuild` 0.18.20 체인은 `package.json` `overrides`로 `esbuild` 0.25.12에 고정해 GHSA-67mh-4wv8-2f99를 해소하되 `npm audit fix --force`의 `drizzle-kit` 0.18.1 다운그레이드는 쓰지 않으며, `drizzle-kit` 업그레이드로 이 체인이 사라지면 override도 제거한다
+
+### 점검 기록 (2026-12-18, 오케스트레이션 점검 1회차)
+- 방법: 정적 코드 검토(OWASP Top 10 2021 A01~A10), 임시 `DATA_DIR`·합성 데이터로 띄운 `node build` 서버 동적 검증(인증 경계, MCP 토큰 범위, CSRF/Origin, 보안 헤더, 업로드, XSS·SQL·템플릿 인젝션·CSV 수식, 입력 한도, 정보 노출), Playwright 렌더링 확인. 공개 터널·실데이터·외부 스캐너는 쓰지 않았다.
+- 체크한 항목은 위 방법으로 확인한 것만이다. 점검에서 나온 문제는 모두 수정해 반영했다: CSS 불균형 괄호의 containment 우회, 임포트·미디어 한도 초과 응답(413), 요청·오류 로그, argon2id 형식 강제, 비밀값 성공 응답 `no-store`, 미디어 `Content-Disposition`, 개발 의존성 감사 경고.
+- 체크하지 않은 항목은 **운영 값이라 코드·임시 서버로 확인할 수 없는 것**이다. 배포 때 직접 확인한다.
+  - `ORIGIN`이 실제 공개 주소와 같은지(저장소에는 자리표시자만 있다).
+  - 관리자 비밀번호 해시(`ADMIN_PASSWORD_HASH`) 실제 설정. 코드에는 기본 비밀번호가 없고, 값이 비었거나 argon2id가 아니면 로그인이 닫히는 것을 확인했다.
+  - 사용하지 않는 MCP 토큰의 폐기(운영 DB 상태). 토큰이 해시로만 저장되고 폐기 즉시 `401`인 것은 확인했다.
+  - 백업의 다른 장소 복사(rclone 등 실제 설정).
+  - 컨테이너 비루트 실행: `Dockerfile`의 `USER dims`(uid 10001)는 읽어서 확인했지만 이미지를 빌드·실행하지는 않았다.
+  - 의존성 감사 월 1회 주기: 2026-12-18 기준 `npm audit` 전체·운영 모두 0건이다. 주기 준수는 운영 절차다.
+- 한계: 로그인 병렬 대량 실패의 정확한 카운트 경합, 304 재검증 헤더, 다른 브라우저(Chromium 외)의 CSS 파서 동작은 확인하지 않았다.
