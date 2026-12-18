@@ -40,12 +40,12 @@
   .front {
     right: 0;
     bottom: 0;
-    width: 74%;
-    height: 74%;
+    width: 80%;
+    height: 80%;
     display: grid;
     place-items: center;
     color: var(--dims-on-primary);
+    border: calc(var(--mark-size) * 0.04) solid var(--dims-paper);
     border-radius: 20%;
-    box-shadow: 0 0 0 calc(var(--mark-size) * 0.045) var(--dims-paper);
   }
 </style>
