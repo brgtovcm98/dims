@@ -484,7 +484,7 @@ test('P06 entry paths: settings data tab and P04 more menu open /import', async 
   });
   await page.getByRole('tab', { name: '데이터·백업' }).click();
   await expect(page).toHaveURL(/\/settings\?tab=data/);
-  const settingsImport = page.getByRole('link', { name: 'CSV/TSV 임포트', exact: true });
+  const settingsImport = page.getByRole('link', { name: '임포트 시작 →', exact: true });
   await expect(settingsImport).toBeVisible();
   await settingsImport.click();
   await expect(page).toHaveURL(/\/import$/);

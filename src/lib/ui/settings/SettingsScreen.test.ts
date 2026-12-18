@@ -113,6 +113,18 @@ describe('P07 settings screen (H P07)', () => {
       item.textContent?.trim()
     );
     expect(tabs).toEqual(['일반·학습', '노트 유형', '기기·동기화', 'MCP·활동 기록', '데이터·백업']);
+    expect(
+      [...target.querySelectorAll('[role="tab"] .tab-label')].map((item) =>
+        item.getAttribute('data-phone-label')
+      )
+    ).toEqual(['일반 · 학습', '노트 유형', '동기화', 'MCP', '데이터']);
+    expect(target.querySelectorAll('.advanced-grid .compact-box')).toHaveLength(6);
+    expect(getByLabelText(target, '형제 카드 자동 매장')).toBeTruthy();
+    expect(getByRole(target, 'switch', { name: '형제 카드 자동 매장' })).toBeTruthy();
+    expect(getByRole(target, 'switch', { name: '간격 흩뜨리기(Fuzz)' })).toBeTruthy();
+    expect(
+      getByRole(target, 'switch', { name: 'MCP로 만든 노트를 초안(draft)으로 두기' })
+    ).toBeTruthy();
 
     const often = getByRole(target, 'radio', { name: /자주/ }) as HTMLInputElement;
     expect((getByRole(target, 'radio', { name: /보통/ }) as HTMLInputElement).checked).toBe(true);
@@ -909,15 +921,24 @@ describe('P07 settings screen (H P07)', () => {
     const target = mountScreen('data');
     await waitFor(() => (target.textContent ?? '').includes('백업 기록 없음'));
     const onlineText = target.textContent ?? '';
-    expect(onlineText).toContain('CSV/TSV 임포트');
-    expect(onlineText).toContain('백업·내보내기');
+    expect(onlineText).toContain('CSV / TSV 임포트');
+    expect(onlineText).toContain('임포트 시작 →');
+    expect(onlineText).toContain('자동 백업 및 저장소 용량');
     expect(onlineText).toContain('백업을 확인하세요');
     expect(onlineText).toContain('아직 백업 기록이 없습니다.');
+    expect(onlineText).toContain('SQLite DB');
+    expect(onlineText).toContain('미디어 저장소');
     expect(onlineText).toContain('1KB');
     expect(onlineText).toContain('2KB');
     expect(onlineText).toContain('4KB');
+    expect(onlineText).toContain('백업·정리 상세');
+    expect(onlineText).toContain('마지막 백업 시도');
+    expect(onlineText).toContain('마지막 백업 실패');
+    expect(onlineText).toContain('마지막 정리');
+    expect(onlineText).toContain('백업 용량');
     expect(onlineText).toContain('전체 JSON 내보내기');
-    expect(onlineText).toContain('서버 복구 절차');
+    expect(onlineText).toContain('서버 복구 절차 안내');
+    expect(onlineText).toContain('restore-backup.mjs');
     expect(onlineText).not.toContain('준비 중');
     expect(onlineText).not.toMatch(/M4|M6/);
 

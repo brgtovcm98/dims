@@ -19,6 +19,7 @@
   const tabItems = SETTINGS_TABS.map((item) => ({
     id: item.id,
     label: item.label,
+    phoneLabel: item.phoneLabel,
     idAttr: `settings-tab-${item.id}`,
     controls: 'settings-panel'
   }));

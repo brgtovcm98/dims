@@ -243,6 +243,7 @@
         <Button variant="secondary" disabled={!app.online} onclick={() => void openReset()}>
           이 기기 초기화
         </Button>
+        <a class="secondary-link" href="#install-guide">앱 설치 안내</a>
       </div>
       {#if !app.online}
         <p class="muted small">이 기기 초기화는 인터넷 연결 시 사용할 수 있습니다.</p>
@@ -476,8 +477,8 @@
   }
 
   .settings-card {
-    padding: var(--dims-space-3);
-    gap: var(--dims-space-2);
+    padding: 20px var(--dims-space-3);
+    gap: 12px;
     border-color: var(--dims-line);
   }
 
@@ -503,6 +504,28 @@
     flex-wrap: wrap;
     gap: var(--dims-space-1);
     align-items: center;
+  }
+
+  .secondary-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--dims-button-h);
+    padding: 0 var(--dims-button-pad-x);
+    border: 1px solid var(--dims-border);
+    border-radius: var(--dims-button-radius);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font-size: var(--dims-button-font-size);
+    font-weight: var(--dims-button-font-weight);
+    line-height: var(--dims-button-line-height);
+    letter-spacing: var(--dims-button-letter-spacing);
+    white-space: nowrap;
+    text-decoration: none;
+  }
+
+  .secondary-link:hover {
+    background: var(--dims-soft);
   }
 
   .stack {
@@ -548,7 +571,7 @@
 
   .device-details {
     border-top: 1px solid var(--dims-line);
-    padding-top: var(--dims-space-2);
+    padding-top: var(--dims-space-1);
   }
 
   .device-details > summary {
@@ -744,6 +767,10 @@
       padding: var(--dims-space-2);
     }
 
+    .secondary-link {
+      min-height: var(--dims-field-h);
+    }
+
     .device-summary {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -803,6 +830,10 @@
 
   :global(html[data-device='phone']) .settings-card {
     padding: var(--dims-space-2);
+  }
+
+  :global(html[data-device='phone']) .secondary-link {
+    min-height: var(--dims-field-h);
   }
 
   :global(html[data-device='phone']) .device-summary {

@@ -5,7 +5,6 @@
   import Radio from '../components/Radio.svelte';
   import Select from '../components/Select.svelte';
   import Switch from '../components/Switch.svelte';
-  import TextField from '../components/TextField.svelte';
   import { app } from '../state/app.svelte.js';
   import { getRuntime } from '../runtime.js';
   import { createHttpLoginTransport } from '../auth.js';
@@ -248,55 +247,127 @@
                 </ul>
               </AlertBanner>
             {/if}
-            <div class="grid-2">
-              <TextField
-                label="학습 단계"
-                bind:value={form.learningSteps}
-                error={fieldErrors.learningSteps}
-                hint="예: 1m 10m"
-              />
-              <TextField
-                label="재학습 단계"
-                bind:value={form.relearningSteps}
-                error={fieldErrors.relearningSteps}
-                hint="예: 10m"
-              />
-              <TextField
-                label="최대 간격(일)"
-                inputmode="numeric"
-                bind:value={form.maximumInterval}
-                error={fieldErrors.maximumInterval}
-              />
-              <TextField
-                label="거머리 임계값"
-                inputmode="numeric"
-                bind:value={form.leechThreshold}
-                error={fieldErrors.leechThreshold}
-                hint="실패 누적 횟수"
-              />
-              <label class="select-field">
-                <span>거머리 동작</span>
-                <Select size="standard" bind:value={form.leechAction}>
-                  {#each LEECH_ACTIONS as action (action.id)}
-                    <option value={action.id}>{action.label}</option>
-                  {/each}
-                </Select>
+            <div class="advanced-grid">
+              <div class="compact-box steps-box">
+                <div class="compact-desc">
+                  <span class="compact-label">학습 · 재학습 단계</span>
+                  <span class="compact-hint muted" title="예: 1m 10m / 10m">
+                    1일 이상 입력 시 경고 표시
+                  </span>
+                </div>
+                <div class="steps-control">
+                  <input
+                    class="box-input steps-input"
+                    type="text"
+                    aria-label="학습 단계"
+                    title="학습 단계 (예: 1m 10m)"
+                    placeholder="1m 10m"
+                    bind:value={form.learningSteps}
+                    aria-invalid={fieldErrors.learningSteps ? 'true' : undefined}
+                  />
+                  <span class="steps-sep" aria-hidden="true">/</span>
+                  <input
+                    class="box-input steps-input"
+                    type="text"
+                    aria-label="재학습 단계"
+                    title="재학습 단계 (예: 10m)"
+                    placeholder="10m"
+                    bind:value={form.relearningSteps}
+                    aria-invalid={fieldErrors.relearningSteps ? 'true' : undefined}
+                  />
+                </div>
+              </div>
+
+              <label class="compact-box switch-box" title="형제 카드 자동 매장">
+                <span class="compact-desc">
+                  <span class="compact-label">형제 카드 매장</span>
+                  <span class="compact-hint muted">같은 노트의 다른 카드를 다음 날로</span>
+                </span>
+                <Switch bind:checked={form.burySiblings} aria-label="형제 카드 자동 매장" />
+              </label>
+
+              <label class="compact-box" title="최대 복습 간격(일)">
+                <span class="compact-desc">
+                  <span class="compact-label">최대 복습 간격</span>
+                  <span class="compact-hint muted">복습 주기 상한 일수</span>
+                </span>
+                <span class="suffix-input">
+                  <input
+                    class="box-input number-input"
+                    type="text"
+                    inputmode="numeric"
+                    aria-label="최대 간격(일)"
+                    bind:value={form.maximumInterval}
+                    aria-invalid={fieldErrors.maximumInterval ? 'true' : undefined}
+                  />
+                  <span class="input-suffix" aria-hidden="true">일</span>
+                </span>
+              </label>
+
+              <div class="compact-box leech-box">
+                <div class="compact-desc">
+                  <span class="compact-label">거머리 임계값 · 동작</span>
+                  <span class="compact-hint muted">반복 오답 카드 처리 기준</span>
+                </div>
+                <div class="leech-control">
+                  <input
+                    class="box-input number-input"
+                    type="text"
+                    inputmode="numeric"
+                    aria-label="거머리 임계값"
+                    title="거머리 임계값 (실패 누적 횟수)"
+                    bind:value={form.leechThreshold}
+                    aria-invalid={fieldErrors.leechThreshold ? 'true' : undefined}
+                  />
+                  <Select
+                    size="compact"
+                    class="leech-select"
+                    aria-label="거머리 동작"
+                    title="거머리 동작"
+                    bind:value={form.leechAction}
+                  >
+                    {#each LEECH_ACTIONS as action (action.id)}
+                      <option value={action.id}>{action.label}</option>
+                    {/each}
+                  </Select>
+                </div>
+              </div>
+
+              <label class="compact-box switch-box" title="간격 흩뜨리기(Fuzz)">
+                <span class="compact-desc">
+                  <span class="compact-label">Fuzz (간격 분산)</span>
+                  <span class="compact-hint muted">같은 날 쌓임을 방지합니다</span>
+                </span>
+                <Switch bind:checked={form.enableFuzz} aria-label="간격 흩뜨리기(Fuzz)" />
+              </label>
+
+              <label class="compact-box switch-box" title="MCP로 만든 노트를 초안(draft)으로 두기">
+                <span class="compact-desc">
+                  <span class="compact-label">MCP 초안 기본값</span>
+                  <span class="compact-hint muted">AI가 추가한 노트의 초기 상태</span>
+                </span>
+                <Switch
+                  bind:checked={form.mcpNotesAsDraft}
+                  aria-label="MCP로 만든 노트를 초안(draft)으로 두기"
+                />
               </label>
             </div>
-            <div class="checks">
-              <label class="check">
-                <Switch bind:checked={form.enableFuzz} />
-                <span>간격 흩뜨리기(Fuzz)</span>
-              </label>
-              <label class="check">
-                <Switch bind:checked={form.burySiblings} />
-                <span>형제 카드 자동 매장</span>
-              </label>
-              <label class="check">
-                <Switch bind:checked={form.mcpNotesAsDraft} />
-                <span>MCP로 만든 노트를 초안(draft)으로 두기</span>
-              </label>
-            </div>
+            {#if fieldErrors.learningSteps || fieldErrors.relearningSteps || fieldErrors.maximumInterval || fieldErrors.leechThreshold}
+              <div class="advanced-errors">
+                {#if fieldErrors.learningSteps}
+                  <p class="field-error" role="alert">{fieldErrors.learningSteps}</p>
+                {/if}
+                {#if fieldErrors.relearningSteps}
+                  <p class="field-error" role="alert">{fieldErrors.relearningSteps}</p>
+                {/if}
+                {#if fieldErrors.maximumInterval}
+                  <p class="field-error" role="alert">{fieldErrors.maximumInterval}</p>
+                {/if}
+                {#if fieldErrors.leechThreshold}
+                  <p class="field-error" role="alert">{fieldErrors.leechThreshold}</p>
+                {/if}
+              </div>
+            {/if}
           </div>
         </details>
       </section>
@@ -598,8 +669,8 @@
 
   .advanced {
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
-    background: var(--dims-tint);
+    border-radius: var(--dims-radius-card);
+    background: var(--dims-paper);
   }
 
   .advanced > summary {
@@ -607,7 +678,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--dims-space-2);
-    padding: 12px;
+    padding: 13px 17px;
     cursor: pointer;
     list-style: none;
   }
@@ -643,44 +714,143 @@
   .advanced-body {
     display: flex;
     flex-direction: column;
-    gap: var(--dims-space-2);
-    margin: 0 12px 12px;
-    padding-top: var(--dims-space-2);
-    border-top: 1px solid var(--dims-line);
+    gap: 12px;
+    margin: 0;
+    padding: 0 17px 16px;
   }
 
-  .grid-2 {
+  .advanced-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--dims-space-2);
+    gap: 8px 16px;
   }
 
-  .select-field {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .select-field > span {
-    font-size: var(--dims-text-14);
-    font-weight: var(--dims-font-weight-bold);
-    line-height: var(--dims-leading-normal);
-    color: var(--dims-ink);
-  }
-
-  .checks {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--dims-space-2);
-  }
-
-  .check {
+  .compact-box {
     display: flex;
     align-items: center;
-    gap: var(--dims-space-1);
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 56px;
+    padding: 9px 12px 9px 13px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    min-width: 0;
+  }
+
+  .switch-box {
+    cursor: pointer;
+  }
+
+  .compact-desc {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .compact-label {
+    color: var(--dims-ink);
     font-size: var(--dims-text-sm);
+    font-weight: 600;
+    line-height: 1.45;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .compact-hint {
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .steps-control {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+
+  .box-input {
+    height: 30px;
+    min-height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--dims-border-control);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    color: var(--dims-ink);
+    font: inherit;
+    font-size: var(--dims-text-xs);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: 1.45;
+  }
+
+  .box-input[aria-invalid='true'] {
+    border-color: var(--dims-danger);
+  }
+
+  .steps-input {
+    width: 66px;
+    text-align: center;
+  }
+
+  .steps-sep {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+  }
+
+  .suffix-input {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+  }
+
+  .number-input {
+    width: 44px;
+    padding: 0 6px;
+    text-align: right;
+  }
+
+  .suffix-input .number-input {
+    width: 62px;
+    padding-right: 18px;
+  }
+
+  .input-suffix {
+    position: absolute;
+    right: 8px;
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    pointer-events: none;
+  }
+
+  .leech-control {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .leech-control .number-input {
+    flex: 0 0 44px;
+  }
+
+  .leech-control :global(.leech-select) {
+    width: 132px;
+    min-width: 0;
+    flex: 0 1 132px;
+  }
+
+  .advanced-errors {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
 
   .small {
@@ -704,7 +874,7 @@
       padding: var(--dims-space-2);
     }
 
-    .grid-2 {
+    .advanced-grid {
       grid-template-columns: 1fr;
     }
   }
@@ -713,7 +883,7 @@
     padding: var(--dims-space-2);
   }
 
-  :global(html[data-device='phone']) .grid-2 {
+  :global(html[data-device='phone']) .advanced-grid {
     grid-template-columns: 1fr;
   }
 </style>

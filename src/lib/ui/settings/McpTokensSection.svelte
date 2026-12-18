@@ -6,6 +6,7 @@
   import Badge from '../components/Badge.svelte';
   import Button from '../components/Button.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import Icon from '../components/Icon.svelte';
   import Select from '../components/Select.svelte';
   import StatusPill from '../components/StatusPill.svelte';
   import { formatDateTime } from '../format.js';
@@ -221,45 +222,49 @@
   </section>
 {:else}
   <div class="stack">
-    <section class="card" aria-label="Claude Code MCP 연결 안내">
-      <div class="section-head">
-        <h2>Claude Code MCP 연결</h2>
+    <section class="connection-bar" aria-label="Claude Code MCP 연결 안내">
+      <div class="connection-main">
+        <div class="connection-topline">
+          <span class="connection-label">Claude Code MCP 연결 명령</span>
+          <details class="connection-extra">
+            <summary>MCP 주소 · 헤더 예시 · 토큰 입력</summary>
+            <div class="connection-popover">
+              <dl class="connection-facts">
+                <div>
+                  <dt>MCP 주소</dt>
+                  <dd><code class="code-block">{connection.mcpUrl}</code></dd>
+                </div>
+                <div>
+                  <dt>헤더 예시</dt>
+                  <dd>
+                    <code class="code-block">{connection.headerExample}</code>
+                    <Button
+                      variant="ghost"
+                      ariaLabel="헤더 예시 복사"
+                      onclick={() => void copyText('header', connection.headerExample)}
+                    >
+                      {copiedKey === 'header' ? '복사 완료' : '복사'}
+                    </Button>
+                  </dd>
+                </div>
+              </dl>
+              <p class="muted small">
+                &lt;토큰&gt;·&lt;발급한 토큰&gt; 자리에 발급받은 토큰을 직접 넣으세요. 실제 토큰은
+                화면의 어느 저장소에도 남지 않습니다.
+              </p>
+            </div>
+          </details>
+        </div>
+        <code class="connection-command">{connection.command}</code>
       </div>
-      <div class="connection-grid">
-        <div class="connection-row">
-          <span class="label">MCP 주소</span>
-          <code class="code-block">{connection.mcpUrl}</code>
-        </div>
-        <div class="connection-row">
-          <span class="label">헤더 예시</span>
-          <div class="copy-row">
-            <code class="code-block">{connection.headerExample}</code>
-            <Button
-              variant="secondary"
-              onclick={() => void copyText('header', connection.headerExample)}
-            >
-              {copiedKey === 'header' ? '복사 완료' : '복사'}
-            </Button>
-          </div>
-        </div>
-        <div class="connection-row">
-          <span class="label">Claude Code 연결 명령</span>
-          <div class="copy-row">
-            <code class="code-block">{connection.command}</code>
-            <Button
-              variant="secondary"
-              ariaLabel="연결 명령 복사"
-              onclick={() => void copyText('command', connection.command)}
-            >
-              {copiedKey === 'command' ? '복사 완료' : '복사'}
-            </Button>
-          </div>
-        </div>
-      </div>
-      <p class="muted small">
-        &lt;토큰&gt;·&lt;발급한 토큰&gt; 자리에 발급받은 토큰을 직접 넣으세요. 실제 토큰은 화면의
-        어느 저장소에도 남지 않습니다.
-      </p>
+      <Button
+        variant="secondary"
+        ariaLabel="연결 명령 복사"
+        onclick={() => void copyText('command', connection.command)}
+      >
+        <Icon name="copy" size={14} />
+        {copiedKey === 'command' ? '복사 완료' : '복사'}
+      </Button>
     </section>
 
     <section class="card" aria-label="MCP 접근 토큰">
@@ -316,15 +321,13 @@
         </div>
       {:else if tokens.length > 0}
         <div class="table-wrap">
-          <table>
+          <table class="token-table">
             <thead>
               <tr>
                 <th scope="col">이름</th>
                 <th scope="col">권한 범위</th>
-                <th scope="col">생성 시각</th>
                 <th scope="col">만료일</th>
                 <th scope="col">마지막 사용</th>
-                <th scope="col">상태</th>
                 <th scope="col">작업</th>
               </tr>
             </thead>
@@ -332,17 +335,18 @@
               {#each tokens as token (token.id)}
                 {@const status = tokenStatus(token, now)}
                 <tr>
-                  <td class="name">{token.name}</td>
+                  <td class="name" title={`생성 ${formatDateTime(token.created_at)}`}>
+                    <div class="token-name-line">
+                      <span class="token-name">{token.name}</span>
+                      <StatusPill label={tokenStatusLabel(status)} tone={tokenStatusTone(status)} />
+                    </div>
+                  </td>
                   <td class="mono">{tokenScopeLabel(token.scopes)}</td>
-                  <td>{formatDateTime(token.created_at)}</td>
                   <td>
                     {token.expires_at === null ? '만료 없음' : formatDateTime(token.expires_at)}
                   </td>
                   <td>{formatDateTime(token.last_used_at)}</td>
-                  <td>
-                    <StatusPill label={tokenStatusLabel(status)} tone={tokenStatusTone(status)} />
-                  </td>
-                  <td>
+                  <td class="action-cell">
                     {#if token.revoked_at === null}
                       <Button
                         variant="reject"
@@ -422,33 +426,25 @@
       {:else if auditLoaded && auditItems.length === 0 && !auditError}
         <p class="empty-line">활동 기록이 없습니다.</p>
       {:else if auditItems.length > 0}
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">시각</th>
-                <th scope="col">주체</th>
-                <th scope="col">동작</th>
-                <th scope="col">요약</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each auditItems as item (item.id)}
-                <tr>
-                  <td>{formatDateTime(item.created_at)}</td>
-                  <td>
-                    {auditActorLabel(
-                      item.actor,
-                      item.token_id ? tokenNameById.get(item.token_id) : null
-                    )}
-                  </td>
-                  <td><Badge label={auditActionLabel(item.action)} /></td>
-                  <td class="summary">{auditSummaryLabel(item.action, item.summary)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+        <ul class="audit-list">
+          {#each auditItems as item (item.id)}
+            <li class="audit-row">
+              <Badge label={auditActionLabel(item.action)} />
+              <span class="audit-content">
+                <span class="audit-actor">
+                  {auditActorLabel(
+                    item.actor,
+                    item.token_id ? tokenNameById.get(item.token_id) : null
+                  )}
+                </span>
+                <span class="audit-summary-text">
+                  {auditSummaryLabel(item.action, item.summary)}
+                </span>
+              </span>
+              <time class="audit-time">{formatDateTime(item.created_at)}</time>
+            </li>
+          {/each}
+        </ul>
         {#if auditNextCursor}
           <div class="more-row">
             <Button variant="secondary" loading={auditLoading} onclick={() => void loadAudit(true)}>
@@ -492,12 +488,131 @@
   .card {
     display: flex;
     flex-direction: column;
-    gap: var(--dims-space-2);
-    padding: var(--dims-space-2);
-    border: 1px solid var(--dims-border);
+    gap: 14px;
+    padding: 20px 24px;
+    border: 1px solid var(--dims-line);
     border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
     min-width: 0;
+  }
+
+  .connection-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    padding: 14px 21px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius-card);
+    background: var(--dims-tint);
+    min-width: 0;
+  }
+
+  .connection-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .connection-topline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .connection-label {
+    color: var(--dims-body);
+    font-size: var(--dims-text-sm);
+    font-weight: var(--dims-font-weight-medium);
+    line-height: 1.45;
+  }
+
+  .connection-command {
+    display: block;
+    color: var(--dims-ink);
+    font-family: var(--dims-font-mono);
+    font-size: var(--dims-text-xs);
+    line-height: 1.5;
+    white-space: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  .connection-bar :global(.btn) {
+    min-height: 36px;
+    padding: 0 13px;
+    gap: 6px;
+    font-size: var(--dims-text-sm);
+  }
+
+  .connection-extra {
+    position: relative;
+    min-width: 0;
+    font-size: var(--dims-text-xs);
+  }
+
+  .connection-extra > summary {
+    width: fit-content;
+    cursor: pointer;
+    color: var(--dims-ink-muted);
+    font-weight: var(--dims-font-weight-medium);
+  }
+
+  .connection-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 25;
+    width: min(560px, calc(100vw - 64px));
+    padding: 12px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius);
+    background: var(--dims-paper);
+    box-shadow: var(--dims-shadow-popover);
+  }
+
+  .connection-facts {
+    display: grid;
+    gap: 6px;
+    margin: 8px 0;
+  }
+
+  .connection-facts > div {
+    display: grid;
+    grid-template-columns: 86px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+  }
+
+  .connection-facts dt {
+    color: var(--dims-ink-muted);
+    font-weight: 600;
+  }
+
+  .connection-facts dd {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .code-block {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 10px;
+    border: 1px solid var(--dims-line);
+    border-radius: var(--dims-radius-sm);
+    background: var(--dims-paper);
+    color: var(--dims-body);
+    font-family: var(--dims-font-mono);
+    font-size: var(--dims-text-xs);
+    overflow-x: auto;
+    white-space: nowrap;
   }
 
   .offline-card {
@@ -544,81 +659,50 @@
     font-weight: 600;
   }
 
-  .connection-grid {
-    display: flex;
-    flex-direction: column;
-    gap: var(--dims-space-1);
-  }
-
-  .connection-row {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .label {
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    font-weight: 600;
-  }
-
-  .copy-row {
-    display: flex;
-    align-items: stretch;
-    gap: var(--dims-space-1);
-    min-width: 0;
-  }
-
-  .code-block {
-    flex: 1;
-    min-width: 0;
-    padding: 10px 12px;
-    border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
-    background: var(--dims-tint);
-    color: var(--dims-body);
-    font-family: var(--dims-font-mono);
-    font-size: var(--dims-text-xs);
-    overflow-x: auto;
-    white-space: nowrap;
-  }
-
   .table-wrap {
     overflow-x: auto;
     border: 1px solid var(--dims-line);
-    border-radius: var(--dims-radius);
+    border-radius: var(--dims-radius-card);
   }
 
-  table {
+  .token-table {
     width: 100%;
+    min-width: 600px;
     border-collapse: collapse;
     font-size: var(--dims-text-sm);
   }
 
-  th,
-  td {
-    padding: var(--dims-space-1) 10px;
+  .token-table th,
+  .token-table td {
+    padding: 10px 16px;
     border-bottom: 1px solid var(--dims-line);
     text-align: left;
     vertical-align: middle;
   }
 
-  th {
-    background: var(--dims-soft);
+  .token-table th {
+    background: var(--dims-paper);
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
-    font-weight: 600;
+    font-weight: var(--dims-font-weight-medium);
+    line-height: 1.45;
     white-space: nowrap;
   }
 
-  tr:last-child td {
+  .token-table tbody tr:last-child td {
     border-bottom: 0;
   }
 
-  .name {
-    font-weight: 600;
+  .token-name-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .token-name {
     color: var(--dims-ink);
+    font-weight: var(--dims-font-weight-semibold);
     word-break: break-word;
   }
 
@@ -628,10 +712,11 @@
     white-space: nowrap;
   }
 
-  .summary {
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-xs);
-    word-break: break-word;
+  .action-cell :global(.btn) {
+    min-height: 30px;
+    padding: 0 8px;
+    border-color: transparent;
+    background: transparent;
   }
 
   .empty-state {
@@ -657,16 +742,71 @@
   .audit-filters {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--dims-space-1);
+    align-items: center;
+    gap: 8px 12px;
   }
 
   .audit-filters label {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
     color: var(--dims-ink-muted);
     font-size: var(--dims-text-xs);
     font-weight: 600;
+  }
+
+  .audit-filters :global(.select-field) {
+    width: auto;
+    min-width: 92px;
+  }
+
+  .audit-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .audit-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--dims-line);
+  }
+
+  .audit-row:last-child {
+    border-bottom: 0;
+  }
+
+  .audit-content {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+    color: var(--dims-body);
+    font-size: var(--dims-text-sm);
+    line-height: 1.45;
+  }
+
+  .audit-actor {
+    color: var(--dims-ink);
+    font-weight: var(--dims-font-weight-medium);
+  }
+
+  .audit-summary-text {
+    overflow-wrap: anywhere;
+  }
+
+  .audit-time {
+    color: var(--dims-ink-muted);
+    font-size: var(--dims-text-xs);
+    white-space: nowrap;
   }
 
   .more-row {
@@ -679,8 +819,23 @@
   }
 
   @media (max-width: 767px) {
-    .copy-row {
+    .card {
+      padding: 16px;
+    }
+
+    .connection-bar {
       flex-direction: column;
+      align-items: stretch;
+      padding: 14px 16px;
+    }
+
+    .connection-bar :global(.btn) {
+      align-self: flex-start;
+    }
+
+    .token-table th,
+    .token-table td {
+      padding: 10px 12px;
     }
 
     .audit-filters {
@@ -689,12 +844,34 @@
 
     .audit-filters label {
       flex: 1 1 140px;
-      min-width: 0;
+    }
+
+    .audit-row {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .audit-time {
+      grid-column: 2;
     }
   }
 
-  :global(html[data-device='phone']) .copy-row {
+  :global(html[data-device='phone']) .card {
+    padding: 16px;
+  }
+
+  :global(html[data-device='phone']) .connection-bar {
     flex-direction: column;
+    align-items: stretch;
+    padding: 14px 16px;
+  }
+
+  :global(html[data-device='phone']) .connection-bar :global(.btn) {
+    align-self: flex-start;
+  }
+
+  :global(html[data-device='phone']) .token-table th,
+  :global(html[data-device='phone']) .token-table td {
+    padding: 10px 12px;
   }
 
   :global(html[data-device='phone']) .audit-filters {
@@ -703,6 +880,13 @@
 
   :global(html[data-device='phone']) .audit-filters label {
     flex: 1 1 140px;
-    min-width: 0;
+  }
+
+  :global(html[data-device='phone']) .audit-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  :global(html[data-device='phone']) .audit-time {
+    grid-column: 2;
   }
 </style>

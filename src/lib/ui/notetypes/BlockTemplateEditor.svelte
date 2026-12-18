@@ -557,10 +557,10 @@
   .blocks-layout {
     display: grid;
     grid-template-columns:
-      minmax(168px, 0.95fr)
-      minmax(250px, 1.55fr)
-      minmax(250px, 1.85fr);
-    gap: var(--dims-space-2);
+      minmax(168px, 0.214fr)
+      minmax(0, 0.364fr)
+      minmax(240px, 0.422fr);
+    gap: 20px;
     align-items: start;
     min-width: 0;
   }
