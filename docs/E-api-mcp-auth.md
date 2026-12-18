@@ -223,4 +223,5 @@ AI의 추가와 삭제 모두 사람이 웹 UI의 **AI 검토 탭**(`/notes?tab=
 - 토큰 발급 응답에만 원문이 있고 목록·감사 응답에 원문·해시가 없음. 폐기 즉시 MCP 호출 401.
 - 현재 기기 자신의 폐기 요청 → 409.
 - 다른 기기 폐기 API 호출 후 해당 기기의 동기화 요청 → 403 거부. 그 기기에서 다시 로그인하면 새 `device_id`를 받음.
-- Claude Code와 MCP Inspector로 도구 목록과 호출 확인.
+- 프로토콜 자동 점검: `npm run build` 뒤 `npx tsx scripts/mcp-check.ts`가 임시 `DATA_DIR`·임시 포트(기본 4220, `MCP_CHECK_PORT`)에 자체 서버를 띄워 위 항목을 JSON-RPC(Streamable HTTP)와 웹 API로 직접 확인한다(인증 경계 401·범위 403, 도구 11종 목록, 읽기·쓰기·삭제 제안 흐름, 입력 오류 시 무저장, 감사 기록과 서버 로그에 카드 내용·토큰 없음, 폐기 즉시 401). 실패가 하나라도 있으면 종료 코드 1이다. 이 스크립트는 MCP Inspector나 Claude Code 실연결을 대체하지 않는다.
+- Claude Code와 MCP Inspector로 도구 목록과 호출 확인(공개 주소가 있는 배포 뒤 수동).

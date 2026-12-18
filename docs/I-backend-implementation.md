@@ -372,7 +372,7 @@ A 8절 전략을 파일 위치로 나눈다. 실행 명령은 M0에서 `package.
 | `core/text` 검색 정규화 | 단위 | 같은 위치 | E 6절 "서버와 브라우저에서 같은 노트" |
 | `server/service/*` | 통합(임시 SQLite 파일) | `src/lib/server/**/*.test.ts` | E 6절, F 8절 서버 쪽 |
 | 동기화 두 기기 시나리오 | 통합 | `src/lib/server/service/sync/*.scenario.test.ts` | F 8절 1~5, 8, 10, 12, 18, 19 |
-| MCP 도구 | 서비스 단위 + MCP Inspector 수동 | | E 6절 |
+| MCP 도구 | 서비스 단위 + `scripts/mcp-check.ts` 프로토콜 점검 + MCP Inspector 수동 | | E 6절 |
 
 - 통합 테스트는 테스트마다 새 임시 DB에 마이그레이션을 적용해 시작한다. 실제 홈서버 데이터는 쓰지 않는다(AGENTS.md).
 - 시각과 시간대, 하루 시작은 테스트마다 명시한다. 문서의 예시 값(`Asia/Tokyo` 등)을 고정값으로 복사하지 않는다.
