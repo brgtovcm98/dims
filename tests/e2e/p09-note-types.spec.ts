@@ -1029,6 +1029,8 @@ test('P09 17: HTML/CSS starter code, two-column layout, sanitization, fixed over
     timeout: 10_000
   });
 
+  // 미리보기는 활성 탭의 면을 보여 주므로, 오버레이가 있는 앞면 탭을 선택해 둔다.
+  await page.getByRole('tab', { name: '앞면 HTML' }).click();
   const previewToggle = page
     .getByRole('group', { name: '편집/미리보기 전환' })
     .getByRole('button', { name: '미리보기', exact: true });
