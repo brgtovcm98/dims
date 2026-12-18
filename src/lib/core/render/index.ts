@@ -9,7 +9,7 @@ export {
   type CssSanitizeResult
 } from './css.js';
 export { diffTypedAnswer, type TypeDiffKind, type TypeDiffResult } from './typediff.js';
-export { renderFaces, wrapCardFace } from './faces.js';
+export { renderClozeBackParts, renderFaces, wrapCardFace, type ClozeBackParts } from './faces.js';
 export { markdownToHtml } from './markdown.js';
 export { mediaFieldHtml, replaceSoundTokens } from './media.js';
 export { sanitizeHtml, type SanitizeMode } from './sanitize.js';

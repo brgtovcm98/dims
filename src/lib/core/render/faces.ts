@@ -18,7 +18,8 @@ import type {
   RenderField,
   RenderInput,
   RenderNoteTypeDefinition,
-  RenderTemplate
+  RenderTemplate,
+  RenderWarning
 } from './types.js';
 
 export function renderFaces(input: RenderInput): RenderFacesResult {
@@ -36,7 +37,7 @@ export function wrapCardFace(face: 'front' | 'back', innerHtml: string): string 
 function renderBuiltinFaces(input: BuiltinRenderInput): RenderFacesResult {
   const values = input.fields;
   const memo = values.memo ?? '';
-  const memoBlock = memo.trim() ? markdownBlock('secondary', memo) : '';
+  const memoBlock = renderMemoBlock(memo);
 
   switch (input.noteType) {
     case 'basic': {
@@ -67,10 +68,11 @@ function renderBuiltinFaces(input: BuiltinRenderInput): RenderFacesResult {
     }
     case 'cloze': {
       const cloze = renderClozeFace(values.text ?? '', input.cardOrd);
+      const back = clozeBackParts(cloze, memo);
       return {
         mode: 'blocks',
         front: markdownBlock('body', cloze.front),
-        back: markdownBlock('body', cloze.back) + memoBlock,
+        back: back.sentence + back.memo,
         warnings: cloze.warnings
       };
     }
@@ -83,6 +85,40 @@ function renderBuiltinFaces(input: BuiltinRenderInput): RenderFacesResult {
       };
     }
   }
+}
+
+export interface ClozeBackParts {
+  sentence: string;
+  memo: string;
+  warnings: RenderWarning[];
+}
+
+/**
+ * Cloze back pieces for the study card (H P03, J 8절): the filled sentence and
+ * the optional memo block are rendered separately so the UI can place the
+ * divider and memo hierarchy between them. `renderFaces` still concatenates the
+ * same two strings for its golden `back` output.
+ */
+export function renderClozeBackParts(
+  fields: Record<string, string | undefined>,
+  cardOrd: number
+): ClozeBackParts {
+  const cloze = renderClozeFace(fields.text ?? '', cardOrd);
+  return { ...clozeBackParts(cloze, fields.memo ?? ''), warnings: cloze.warnings };
+}
+
+function clozeBackParts(
+  cloze: ReturnType<typeof renderClozeFace>,
+  memo: string
+): { sentence: string; memo: string } {
+  return {
+    sentence: markdownBlock('body', cloze.back),
+    memo: renderMemoBlock(memo)
+  };
+}
+
+function renderMemoBlock(markdown: string): string {
+  return markdown.trim() ? markdownBlock('secondary', markdown) : '';
 }
 
 function renderCustomFaces(input: CustomRenderInput): RenderFacesResult {

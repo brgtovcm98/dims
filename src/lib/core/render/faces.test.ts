@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { expectGolden } from '../../../../tests/fixtures/render/golden.js';
 import { japaneseDefinition, japaneseFields, renderCases } from './__fixtures__/notes.js';
-import { renderFaces, wrapCardFace } from './faces.js';
+import { renderClozeBackParts, renderFaces, wrapCardFace } from './faces.js';
 
 describe('renderFaces golden output', () => {
   for (const testCase of renderCases) {
@@ -52,5 +52,24 @@ describe('renderFaces structure', () => {
       fields: { text: 'Only {{c1::one}} cloze' }
     });
     expect(result.warnings.map((warning) => warning.code)).toContain('missing-cloze-number');
+  });
+
+  it('splits the cloze back into the filled sentence and memo parts', () => {
+    const fields = {
+      text: 'The capital is {{c1::Paris}} near the {{c1::Seine}}.',
+      memo: 'Title paragraph\n\nDescription paragraph'
+    };
+    const parts = renderClozeBackParts(fields, 1);
+    const rendered = renderFaces({ noteType: 'cloze', cardOrd: 1, fields });
+    expect(parts.sentence + parts.memo).toBe(rendered.back);
+    expect(parts.sentence).toContain('<span class="cloze">Paris</span>');
+    expect(parts.sentence).not.toContain('Title paragraph');
+    expect(parts.memo).toContain('<div class="block block-secondary">');
+    expect(parts.memo).toContain('<p>Title paragraph</p>');
+    expect(parts.memo).toContain('<p>Description paragraph</p>');
+
+    const withoutMemo = renderClozeBackParts({ text: 'Only {{c1::one}} cloze' }, 1);
+    expect(withoutMemo.memo).toBe('');
+    expect(withoutMemo.sentence).toContain('<span class="cloze">one</span>');
   });
 });
