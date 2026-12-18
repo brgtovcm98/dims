@@ -125,4 +125,4 @@ services:
 - [ ] 보안 헤더 일관성: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`을 HTML 페이지·JSON API·`/mcp`·`/healthz`·정적 자산·(추가될) 서비스 워커 응답에 모두 붙인다. SvelteKit 페이지 응답은 `csp` 설정의 해시가 붙은 헤더를 쓰고, 그 밖의 응답과 정적 자산은 같은 기본 정책을 쓴다. 개발 서버(Vite)는 HMR 때문에 `connect-src`에 `ws:`·`wss:`만 추가하고, 빌드 산출물(`node build`)은 항상 엄격 정책이다. 위반 보고(`report-uri`)는 두지 않는다
 - [ ] 백업이 다른 장소에 복사됨
 - [ ] 컨테이너 비루트 실행
-- [ ] 의존성 감사(`npm audit`) 월 1회
+- [ ] 의존성 감사(`npm audit`) 월 1회. 운영 의존성(`npm audit --omit=dev`)과 개발 의존성을 포함한 전체 감사 모두 0건이어야 한다. `drizzle-kit` 0.31.11의 `@esbuild-kit/core-utils` → `esbuild` 0.18.20 체인은 `package.json` `overrides`로 `esbuild` 0.25.12에 고정해 GHSA-67mh-4wv8-2f99를 해소하되 `npm audit fix --force`의 `drizzle-kit` 0.18.1 다운그레이드는 쓰지 않으며, `drizzle-kit` 업그레이드로 이 체인이 사라지면 override도 제거한다
