@@ -127,7 +127,8 @@ test('login and MCP token success responses send Cache-Control: no-store', async
   expect(typeof body.token).toBe('string');
 });
 
-test('media downloads keep inline fixed filename, range 206, card display and offline cache', async ({
+test('media downloads keep inline fixed filename, range 206, 304 headers, card display and offline cache', async ({
+  browser,
   context
 }) => {
   const imageBytes = Buffer.concat([ONE_PIXEL_PNG, Buffer.from(unique('png-tail'))]);
@@ -156,6 +157,31 @@ test('media downloads keep inline fixed filename, range 206, card display and of
   expect(full.headers()['x-content-type-options']).toBe('nosniff');
   expect(full.headers()['content-disposition']).toBe(`inline; filename="${imageSha}"`);
   expect(Buffer.from(await full.body())).toEqual(imageBytes);
+
+  const etag = full.headers()['etag'];
+  expect(etag).toBe(`"${imageSha}"`);
+  const revalidated = await page.request.get(`/media/${imageSha}`, {
+    headers: { 'If-None-Match': etag! }
+  });
+  expect(revalidated.status()).toBe(304);
+  expect(revalidated.headers()['etag']).toBe(etag);
+  expect(revalidated.headers()['cache-control']).toBe('private, max-age=31536000, immutable');
+  expect(revalidated.headers()['x-content-type-options']).toBe('nosniff');
+  expect(revalidated.headers()['referrer-policy']).toBe('same-origin');
+  expect(revalidated.headers()['content-security-policy']).toBeUndefined();
+  expect(await revalidated.body()).toHaveLength(0);
+
+  const anonymous = await browser.newContext({ baseURL: BASE_URL });
+  try {
+    const unauthorized = await anonymous.request.get(`/media/${imageSha}`, {
+      headers: { 'If-None-Match': etag! }
+    });
+    expect(unauthorized.status()).toBe(401);
+    expect(unauthorized.headers()['x-content-type-options']).toBe('nosniff');
+    expect(unauthorized.headers()['referrer-policy']).toBe('same-origin');
+  } finally {
+    await anonymous.close();
+  }
 
   const range = await page.request.get(`/media/${audioSha}`, {
     headers: { Range: 'bytes=0-3' }

@@ -80,6 +80,26 @@ describe('security headers (G 6절, I 2절)', () => {
     );
   });
 
+  it('keeps revalidation headers on 304 without adding a page CSP', async () => {
+    const revalidated = await handle({
+      event: eventFor('/media/' + 'a'.repeat(64)),
+      resolve: async () =>
+        new Response(undefined, {
+          status: 304,
+          headers: {
+            etag: `"${'a'.repeat(64)}"`,
+            'cache-control': 'private, max-age=31536000, immutable'
+          }
+        })
+    });
+    expect(revalidated.status).toBe(304);
+    expect(revalidated.headers.get('etag')).toBe(`"${'a'.repeat(64)}"`);
+    expect(revalidated.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(revalidated.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(revalidated.headers.get('referrer-policy')).toBe('same-origin');
+    expect(revalidated.headers.get('content-security-policy')).toBeNull();
+  });
+
   it('adds headers to non-page responses and preserves the page CSP from SvelteKit', async () => {
     const pageCsp = "default-src 'self'; script-src 'self' 'sha256-page-hash'";
     const pageResponse = await handle({
