@@ -82,10 +82,11 @@
 <style>
   .preview-pane {
     min-width: 0;
+    min-height: 573px;
     background: var(--dims-soft);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-lg);
-    padding: var(--dims-space-2);
+    padding: 18px;
     display: flex;
     flex-direction: column;
     gap: var(--dims-space-1);
@@ -163,6 +164,7 @@
   }
 
   .preview-stage {
+    flex: 1;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-card);
     background: var(--dims-paper);
@@ -176,6 +178,11 @@
   }
 
   @media (max-width: 767px) {
+    .preview-pane {
+      min-height: 0;
+      padding: var(--dims-space-2);
+    }
+
     .mobile-hidden {
       display: none;
     }
@@ -189,6 +196,11 @@
       flex: 1;
       min-height: 34px;
     }
+  }
+
+  :global(html[data-device='phone']) .preview-pane {
+    min-height: 0;
+    padding: var(--dims-space-2);
   }
 
   :global(html[data-device='phone']) .mobile-hidden {

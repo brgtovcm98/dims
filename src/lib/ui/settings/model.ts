@@ -19,12 +19,16 @@ export { isValidTimezone };
 
 export type SettingsTab = 'general' | 'types' | 'devices' | 'tokens' | 'data';
 
-export const SETTINGS_TABS: readonly { id: SettingsTab; label: string }[] = [
-  { id: 'general', label: '일반·학습' },
-  { id: 'types', label: '노트 유형' },
-  { id: 'devices', label: '기기·동기화' },
-  { id: 'tokens', label: 'MCP·활동 기록' },
-  { id: 'data', label: '데이터·백업' }
+export const SETTINGS_TABS: readonly {
+  id: SettingsTab;
+  label: string;
+  phoneLabel?: string;
+}[] = [
+  { id: 'general', label: '일반·학습', phoneLabel: '일반 · 학습' },
+  { id: 'types', label: '노트 유형', phoneLabel: '노트 유형' },
+  { id: 'devices', label: '기기·동기화', phoneLabel: '동기화' },
+  { id: 'tokens', label: 'MCP·활동 기록', phoneLabel: 'MCP' },
+  { id: 'data', label: '데이터·백업', phoneLabel: '데이터' }
 ];
 
 export function parseSettingsTab(value: string | null | undefined): SettingsTab {

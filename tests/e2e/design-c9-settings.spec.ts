@@ -80,16 +80,18 @@ test('P07 data tab connects ops status and avoids internal milestone names', asy
 }) => {
   removeServerBackups();
   const page = await openWithSession(context, { path: '/settings?tab=data' });
-  await expect(page.getByRole('heading', { name: 'CSV/TSV 임포트', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'CSV / TSV 임포트', exact: true })).toBeVisible({
     timeout: 20_000
   });
   const data = page.getByRole('tab', { name: '데이터·백업' });
   await expect(data).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('heading', { name: '백업·내보내기', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: '자동 백업 및 저장소 용량', exact: true })
+  ).toBeVisible();
   await expect(page.getByText('마지막 백업', { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText('백업 기록 없음')).toBeVisible();
   await expect(page.getByRole('link', { name: '전체 JSON 내보내기' })).toBeVisible();
-  await expect(page.getByText('서버 복구 절차')).toBeVisible();
+  await expect(page.getByText('서버 복구 절차 안내')).toBeVisible();
   const exportResponse = await page.request.get('/api/v1/export');
   expect(exportResponse.status()).toBe(200);
   expect(exportResponse.headers()['content-disposition']).toContain('dims-export.json');

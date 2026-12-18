@@ -138,6 +138,18 @@
   let noteCount = $derived(notes.length);
   let nameChanged = $derived(!isNew && typeRow !== null && editName.trim() !== typeRow.name);
   let firstCardPreview = $derived(buildFirstCardPreview(draft, isNew));
+  let htmlSampleValues = $derived.by(() => {
+    const definition = draft;
+    const note = notes.find((candidate) => candidate.deleted_at === null);
+    if (!definition || !note) return {};
+    const values: Record<string, string> = {};
+    for (const field of definition.fields) {
+      if (Object.prototype.hasOwnProperty.call(note.fields, field.id)) {
+        values[field.id] = note.fields[field.id] ?? '';
+      }
+    }
+    return values;
+  });
 
   function cloneDefinition(definition: NoteTypeDefinition): NoteTypeDefinition {
     return JSON.parse(JSON.stringify(definition)) as NoteTypeDefinition;
@@ -788,6 +800,7 @@
                 fields={draft?.fields ?? []}
                 readonly={readOnly}
                 online={app.online}
+                sampleValues={htmlSampleValues}
                 frontHtml={templateEditorHtml(template, 'front')}
                 backHtml={templateEditorHtml(template, 'back')}
                 css={draft?.css ?? ''}

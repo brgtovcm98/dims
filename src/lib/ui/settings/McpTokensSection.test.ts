@@ -156,6 +156,10 @@ describe('P07 MCP tokens & activity section (H P07, D03)', () => {
 
     const target = mountSection();
     await waitFor(() => (target.textContent ?? '').includes('발급한 토큰이 없습니다'));
+    expect(target.querySelector('.connection-bar .connection-command')?.textContent).toContain(
+      `claude mcp add --transport http dims ${window.location.origin}/mcp`
+    );
+    expect(target.querySelector('details.connection-extra')).not.toBeNull();
     expect(target.textContent).toContain('Authorization: Bearer <토큰>');
     expect(target.textContent).toContain(
       `claude mcp add --transport http dims ${window.location.origin}/mcp`
@@ -209,6 +213,13 @@ describe('P07 MCP tokens & activity section (H P07, D03)', () => {
 
     await waitFor(() => (target.textContent ?? '').includes('Test Token'));
     expect(target.textContent).toContain('사용 중');
+    expect(
+      [...target.querySelectorAll('.token-table thead th')].map((item) => item.textContent?.trim())
+    ).toEqual(['이름', '권한 범위', '만료일', '마지막 사용', '작업']);
+    expect(target.querySelector('.token-table tbody td.name')?.getAttribute('title')).toContain(
+      '생성'
+    );
+    expect(target.querySelector('.token-name-line .pill')?.textContent).toContain('사용 중');
     await waitFor(() => (target.textContent ?? '').includes('토큰 발급'));
 
     // Reopening starts at the input form and never shows the old raw token.
@@ -295,6 +306,8 @@ describe('P07 MCP tokens & activity section (H P07, D03)', () => {
     expect(target.textContent).toContain('MCP · Test Token');
     expect(target.textContent).toContain('MCP 초안 추가');
     expect(target.textContent).not.toContain('added 1 notes');
+    expect(target.querySelectorAll('.audit-list .audit-row')).toHaveLength(1);
+    expect(target.querySelector('.audit-row .badge')?.textContent?.trim()).toBe('MCP 초안 추가');
 
     fireEvent.click(getByRole(target, 'button', { name: '더 보기' }));
     await waitFor(() => (target.textContent ?? '').includes('토큰을 폐기했습니다'));
