@@ -15,7 +15,7 @@ import type { PasswordVerifier } from './password.js';
 import { SESSION_COOKIE, SESSION_TTL_MS } from './session.js';
 
 export const TEST_PASSWORD = 'dims-test-password';
-export const TEST_PASSWORD_HASH = 'test-only-argon2id-hash';
+export const TEST_PASSWORD_HASH = '$argon2id$test-only-hash';
 export const TEST_USER_AGENT = 'Dims Test Browser';
 
 /** Constant-time comparison is irrelevant for this injected test seam. */

@@ -2,10 +2,12 @@
  * User CSS sanitization for HTML templates (docs/D 4절 5단계).
  *
  * Removes rules that can import resources, execute legacy script, or point at
- * anything other than `/media/<sha256>`, and removes anything that could undo
- * the shadow host containment (`:host*`/`::slotted` selectors, containment /
- * overflow declarations, and `@layer`). Then appends enforced containment on
- * the shadow host so `position: fixed` cannot cover the study controls.
+ * anything other than `/media/<sha256>`, removes malformed rules/declarations
+ * with unbalanced quotes, brackets, braces or comments, and removes anything
+ * that could undo the shadow host containment (`:host*`/`::slotted` selectors,
+ * containment / overflow declarations, and `@layer`). Returns only the
+ * sanitized user CSS; `HOST_CONTAINMENT_CSS` is applied by `CardView` as a
+ * separate stylesheet so user CSS parsing cannot consume it.
  */
 import { isMediaPath } from './media.js';
 
@@ -15,7 +17,11 @@ export const HOST_CONTAINMENT_CSS = `:host {
 }`;
 
 export type CssSanitizeFindingCode =
-  'sanitize_css_directive' | 'sanitize_css_selector' | 'sanitize_css_property' | 'sanitize_css_url';
+  | 'sanitize_css_directive'
+  | 'sanitize_css_selector'
+  | 'sanitize_css_property'
+  | 'sanitize_css_url'
+  | 'sanitize_css_syntax';
 
 export interface CssSanitizeFinding {
   code: CssSanitizeFindingCode;
@@ -72,23 +78,33 @@ export function sanitizeCss(css: string | undefined): string {
 }
 
 export function sanitizeCssWithFindings(css: string | undefined): CssSanitizeResult {
-  const source = maskCssComments(css ?? '');
-  const { css: rules, findings } = sanitizeRuleList(source, 0, source.length, 0);
-  const trimmed = rules.trim();
-  return {
-    css: trimmed ? `${trimmed}\n${HOST_CONTAINMENT_CSS}` : HOST_CONTAINMENT_CSS,
-    findings
-  };
+  const masked = maskCssCommentsWithDetails(css ?? '');
+  const { css: rules, findings: ruleFindings } = sanitizeRuleList(
+    masked.css,
+    0,
+    masked.css.length,
+    0
+  );
+  const findings = [...ruleFindings];
+  if (masked.unterminatedCommentOffset !== null) {
+    findings.push({
+      code: 'sanitize_css_syntax',
+      message: '닫히지 않은 주석은 제거됩니다',
+      offset: masked.unterminatedCommentOffset
+    });
+  }
+  findings.sort((left, right) => left.offset - right.offset);
+  return { css: rules.trim(), findings };
 }
 
-/**
- * Replaces CSS comments with spaces while preserving newlines and length, so
- * warning offsets and line numbers stay aligned with the original input.
- */
-export function maskCssComments(css: string): string {
+function maskCssCommentsWithDetails(css: string): {
+  css: string;
+  unterminatedCommentOffset: number | null;
+} {
   let output = '';
   let index = 0;
   let quote: string | null = null;
+  let unterminatedCommentOffset: number | null = null;
 
   while (index < css.length) {
     const char = css[index]!;
@@ -114,6 +130,9 @@ export function maskCssComments(css: string): string {
 
     if (char === '/' && css[index + 1] === '*') {
       const end = css.indexOf('*/', index + 2);
+      if (end < 0 && unterminatedCommentOffset === null) {
+        unterminatedCommentOffset = index;
+      }
       const stop = end < 0 ? css.length : end + 2;
       for (let cursor = index; cursor < stop; cursor += 1) {
         const commentChar = css[cursor]!;
@@ -127,7 +146,65 @@ export function maskCssComments(css: string): string {
     index += 1;
   }
 
-  return output;
+  return { css: output, unterminatedCommentOffset };
+}
+
+/**
+ * Replaces CSS comments with spaces while preserving newlines and length, so
+ * warning offsets and line numbers stay aligned with the original input.
+ */
+export function maskCssComments(css: string): string {
+  return maskCssCommentsWithDetails(css).css;
+}
+
+/**
+ * Returns the offset of the first unbalanced quote or bracket, relative to the
+ * original input, or null when the fragment is syntactically balanced.
+ */
+function findSyntaxErrorOffset(text: string, baseOffset: number): number | null {
+  const stack: Array<{ char: string; index: number }> = [];
+  let quote: string | null = null;
+  let quoteStart = 0;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (quote) {
+      if (char === '\\') {
+        index += 1;
+        continue;
+      }
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '\\') {
+      index += 1;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      quoteStart = index;
+      continue;
+    }
+    if (char === '(' || char === '[' || char === '{') {
+      stack.push({ char, index });
+      continue;
+    }
+    if (char === ')' || char === ']' || char === '}') {
+      const open = char === ')' ? '(' : char === ']' ? '[' : '{';
+      const last = stack[stack.length - 1];
+      if (!last || last.char !== open) return baseOffset + index;
+      stack.pop();
+    }
+  }
+
+  if (quote) return baseOffset + quoteStart;
+  const unclosed = stack[stack.length - 1];
+  if (unclosed) return baseOffset + unclosed.index;
+  return null;
+}
+
+function syntaxFinding(offset: number, message: string): CssSanitizeFinding {
+  return { code: 'sanitize_css_syntax', message, offset };
 }
 
 function decodeCssEscapesWithMap(text: string): { decoded: string; map: number[] } {
@@ -450,6 +527,7 @@ function sanitizeRuleList(
     if (index >= end) break;
 
     if (source[index] === '}') {
+      findings.push(syntaxFinding(index, '짝이 맞지 않는 닫는 중괄호는 제거됩니다'));
       index += 1;
       continue;
     }
@@ -478,10 +556,23 @@ function sanitizeRuleList(
       cursor += 1;
     }
 
-    if (cursor >= end) break;
-    const prelude = source.slice(ruleStart, cursor).trim();
+    if (cursor >= end) {
+      if (source.slice(ruleStart, end).trim()) {
+        findings.push(syntaxFinding(ruleStart, '문법이 균형 잡히지 않은 규칙은 제거됩니다'));
+      }
+      break;
+    }
+    const preludeRaw = source.slice(ruleStart, cursor);
+    const prelude = preludeRaw.trim();
+    const preludeOffset = ruleStart + preludeRaw.indexOf(prelude);
+    const preludeError = prelude ? findSyntaxErrorOffset(prelude, preludeOffset) : null;
 
     if (source[cursor] === ';') {
+      if (preludeError !== null) {
+        findings.push(syntaxFinding(preludeError, '문법이 균형 잡히지 않은 규칙은 제거됩니다'));
+        index = cursor + 1;
+        continue;
+      }
       if (prelude.startsWith('@')) {
         const name = atRuleName(prelude);
         const forbidden = FORBIDDEN_AT_RULES.get(name);
@@ -500,10 +591,18 @@ function sanitizeRuleList(
     }
 
     const close = findMatchingBrace(source, cursor, end);
+    if (close < 0) {
+      findings.push(syntaxFinding(ruleStart, '닫히지 않은 규칙은 제거됩니다'));
+      break;
+    }
     const innerStart = cursor + 1;
     const innerEnd = close;
     index = Math.min(close + 1, end);
     if (!prelude) continue;
+    if (preludeError !== null) {
+      findings.push(syntaxFinding(preludeError, '문법이 균형 잡히지 않은 규칙은 제거됩니다'));
+      continue;
+    }
 
     if (prelude.startsWith('@')) {
       const name = atRuleName(prelude);
@@ -576,6 +675,12 @@ function sanitizeDeclarations(
   const processSegment = (segment: string, offset: number) => {
     const trimmed = segment.trim();
     if (!trimmed) return;
+    const trimStart = segment.indexOf(trimmed);
+    const syntaxError = findSyntaxErrorOffset(trimmed, offset + trimStart);
+    if (syntaxError !== null) {
+      findings.push(syntaxFinding(syntaxError, '문법이 균형 잡히지 않은 선언은 제거됩니다'));
+      return;
+    }
     const colon = trimmed.indexOf(':');
     if (colon < 0) {
       kept.push(trimmed);
@@ -583,7 +688,7 @@ function sanitizeDeclarations(
     }
     const rawProperty = trimmed.slice(0, colon);
     const property = rawProperty.trim();
-    const leading = segment.indexOf(trimmed) + trimmed.indexOf(property);
+    const leading = trimStart + trimmed.indexOf(property);
     if (isContainmentProperty(property)) {
       findings.push({
         code: 'sanitize_css_property',
@@ -656,5 +761,5 @@ function findMatchingBrace(css: string, open: number, end: number): number {
     index += 1;
   }
 
-  return end;
+  return -1;
 }

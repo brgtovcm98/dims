@@ -14,7 +14,7 @@ import type { ServiceContext } from '../context.js';
 import { DomainError } from '../errors.js';
 import type { LoginLockout } from '../../auth/lockout.js';
 import { SESSION_TTL_MS } from '../../auth/session.js';
-import type { PasswordVerifier } from '../../auth/password.js';
+import { isArgon2idHash, type PasswordVerifier } from '../../auth/password.js';
 
 export interface LoginInput {
   password: string;
@@ -98,11 +98,16 @@ async function loginSerialized(
     });
   }
 
-  if (!deps.passwordHash) {
+  if (!deps.passwordHash || !isArgon2idHash(deps.passwordHash)) {
     throw new DomainError('internal', 'Login is unavailable');
   }
 
-  const valid = await deps.verifyPassword(input.password, deps.passwordHash);
+  let valid: boolean;
+  try {
+    valid = await deps.verifyPassword(input.password, deps.passwordHash);
+  } catch {
+    throw new DomainError('internal', 'Login is unavailable');
+  }
   if (!valid) {
     const failure = deps.lockout.recordFailure(ctx.now);
     throw new DomainError('unauthorized', 'Invalid password', {

@@ -15,11 +15,23 @@ interface Argon2Module {
   };
 }
 
+export const ARGON2ID_PREFIX = '$argon2id$';
+
+export function isArgon2idHash(hash: string | null | undefined): boolean {
+  return typeof hash === 'string' && hash.startsWith(ARGON2ID_PREFIX);
+}
+
 /**
  * `argon2.verify` performs the constant-time comparison inside the native
- * module; the raw password is never logged or stored.
+ * module; the raw password is never logged or stored. Only `$argon2id$` PHC
+ * strings are accepted (docs/E 4절); malformed or non-argon2id hashes are
+ * rejected before the library is called, without echoing the hash.
  */
 export async function argon2VerifyPassword(password: string, hash: string): Promise<boolean> {
+  if (!isArgon2idHash(hash)) {
+    throw new Error('Unsupported password hash format');
+  }
+
   const moduleName = 'argon2';
   const loaded = (await import(/* @vite-ignore */ moduleName)) as Argon2Module;
   const verify = loaded.verify ?? loaded.default?.verify;
