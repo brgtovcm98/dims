@@ -78,6 +78,7 @@ describe('MCP token and audit API handlers (E 2·4·5절)', () => {
       postJson({ name: ' Claude ', scopes: ['read', 'write'], expires_at: Date.now() + 60_000 })
     );
     expect(issuedResponse.status).toBe(201);
+    expect(issuedResponse.headers.get('cache-control')).toBe('no-store');
     const issued = (await issuedResponse.json()) as Record<string, unknown>;
     expect(typeof issued.token).toBe('string');
     expect(issued).toMatchObject({ name: 'Claude', scopes: ['read', 'write'] });

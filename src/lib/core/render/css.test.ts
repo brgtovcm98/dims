@@ -64,7 +64,7 @@ describe('CSS sanitization', () => {
     expect(output).toContain('.b');
   });
 
-  it('removes :host, :host-context and ::slotted selectors before appending containment', () => {
+  it('removes :host, :host-context and ::slotted selectors and keeps containment separate', () => {
     const output = sanitizeCss(
       ':host { contain: none !important; overflow: visible !important; }' +
         ':host(.card-host) { contain: none !important; overflow: visible !important; }' +
@@ -72,9 +72,10 @@ describe('CSS sanitization', () => {
         '::slotted(*) { color: red; }' +
         '.card { color: blue; }'
     );
-    expect(output).toContain('contain: layout paint !important');
-    expect(output).toContain('overflow: hidden !important');
-    expect(output.endsWith(HOST_CONTAINMENT_CSS)).toBe(true);
+    expect(HOST_CONTAINMENT_CSS).toContain('contain: layout paint !important');
+    expect(HOST_CONTAINMENT_CSS).toContain('overflow: hidden !important');
+    expect(output).not.toContain(HOST_CONTAINMENT_CSS);
+    expect(output).not.toContain('contain: layout paint');
     expect(output).toContain('.card');
     expect(output).not.toContain('contain: none');
     expect(output).not.toContain('overflow: visible');
@@ -86,12 +87,12 @@ describe('CSS sanitization', () => {
     const { css, findings } = sanitizeCssWithFindings(
       '.card { color: red; contain: none; container-type: inline-size; overflow-x: auto; overflow-wrap: anywhere; }'
     );
-    const userCss = css.slice(0, css.lastIndexOf(HOST_CONTAINMENT_CSS));
-    expect(userCss).toContain('color: red');
-    expect(userCss).toContain('overflow-wrap: anywhere');
-    expect(userCss).not.toContain('contain: none');
-    expect(userCss).not.toContain('container-type');
-    expect(userCss).not.toContain('overflow-x');
+    expect(css).toContain('color: red');
+    expect(css).toContain('overflow-wrap: anywhere');
+    expect(css).not.toContain('contain: none');
+    expect(css).not.toContain('container-type');
+    expect(css).not.toContain('overflow-x');
+    expect(css).not.toContain(HOST_CONTAINMENT_CSS);
     expect(findings.map((finding) => finding.code)).toEqual(
       expect.arrayContaining(['sanitize_css_property'])
     );
@@ -102,11 +103,11 @@ describe('CSS sanitization', () => {
       ':h\\6fst(.card-host) { contain: none !important; }' +
         '.card { c\\6fntain: none; overflow: hidden; color: blue; }'
     );
-    const userCss = output.slice(0, output.lastIndexOf(HOST_CONTAINMENT_CSS));
-    expect(userCss).not.toContain('card-host');
-    expect(userCss).not.toContain('contain: none');
-    expect(userCss).not.toContain('overflow: hidden');
-    expect(userCss).toContain('color: blue');
+    expect(output).not.toContain('card-host');
+    expect(output).not.toContain('contain: none');
+    expect(output).not.toContain('overflow: hidden');
+    expect(output).not.toContain(HOST_CONTAINMENT_CSS);
+    expect(output).toContain('color: blue');
   });
 
   it('removes @layer rules so cascade layers cannot undo containment', () => {
@@ -265,8 +266,67 @@ describe('CSS sanitization', () => {
     expect(output).not.toContain('evil.test');
   });
 
-  it('returns containment even when the user CSS is empty or fully removed', () => {
-    expect(sanitizeCss('')).toBe(HOST_CONTAINMENT_CSS);
-    expect(sanitizeCss('@import url(https://evil.test/x.css);')).toBe(HOST_CONTAINMENT_CSS);
+  it('returns no user CSS when empty or fully removed while containment stays a separate rule', () => {
+    expect(sanitizeCss('')).toBe('');
+    expect(sanitizeCss('@import url(https://evil.test/x.css);')).toBe('');
+    expect(HOST_CONTAINMENT_CSS).toContain(':host');
+    expect(HOST_CONTAINMENT_CSS).toContain('contain: layout paint');
+    expect(HOST_CONTAINMENT_CSS).toContain('overflow: hidden');
+  });
+
+  it('removes unbalanced functions, quotes, brackets and braces with syntax findings', () => {
+    const cases: Array<{ css: string; kept?: string; removed: string[] }> = [
+      {
+        css: '.bad { color: rgb(0; } .ok { color: green; }',
+        kept: '.ok',
+        removed: ['rgb(0', '.bad']
+      },
+      {
+        css: '.bad { background: url(https://evil.test/x; } .ok { color: green; }',
+        kept: '.ok',
+        removed: ['evil.test', '.bad']
+      },
+      {
+        css: '.ok { color: green; } .bad { content: "unclosed; }',
+        kept: '.ok',
+        removed: ['unclosed', '.bad']
+      },
+      {
+        css: '.ok { color: green; } .bad { color: red',
+        kept: '.ok',
+        removed: ['.bad', 'color: red']
+      },
+      {
+        css: '.bad { color: [red; } .ok { color: green; }',
+        kept: '.ok',
+        removed: ['[red', '.bad']
+      },
+      {
+        css: '.ok { color: green; } /* unterminated comment',
+        kept: '.ok',
+        removed: ['unterminated']
+      },
+      {
+        css: '.ok { color: green; } } .after { color: blue; }',
+        kept: '.after',
+        removed: []
+      }
+    ];
+    for (const testCase of cases) {
+      const { css, findings } = sanitizeCssWithFindings(testCase.css);
+      if (testCase.kept) expect(css).toContain(testCase.kept);
+      for (const removed of testCase.removed) expect(css).not.toContain(removed);
+      expect(css).not.toContain(HOST_CONTAINMENT_CSS);
+      expect(findings.some((finding) => finding.code === 'sanitize_css_syntax')).toBe(true);
+    }
+  });
+
+  it('keeps balanced strings and nested functions without syntax findings', () => {
+    const { css, findings } = sanitizeCssWithFindings(
+      '.ok { background: linear-gradient(red, rgb(1, 2, 3)); content: "a (b) [c]"; }'
+    );
+    expect(css).toContain('linear-gradient(red, rgb(1, 2, 3))');
+    expect(css).toContain('content: "a (b) [c]"');
+    expect(findings.filter((finding) => finding.code === 'sanitize_css_syntax')).toEqual([]);
   });
 });

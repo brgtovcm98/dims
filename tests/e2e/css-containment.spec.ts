@@ -32,6 +32,26 @@ const CASES: ReadonlyArray<{ name: string; css: string; theme: 'light' | 'dark' 
     name: '@layer containment bypass in dark mode',
     css: `@layer evil { :host(.card-host) { contain: none !important; overflow: visible !important; } ${ATTACK_CSS} }`,
     theme: 'dark'
+  },
+  {
+    name: 'unclosed rgb() function token',
+    css: `${ATTACK_CSS} .x { color: rgb(0`,
+    theme: 'light'
+  },
+  {
+    name: 'unclosed url() function token',
+    css: `${ATTACK_CSS} .x { background: url(https://evil.example/x`,
+    theme: 'light'
+  },
+  {
+    name: 'unclosed quote in declaration',
+    css: `${ATTACK_CSS} .x { content: "unclosed`,
+    theme: 'dark'
+  },
+  {
+    name: 'unclosed comment after rules',
+    css: `${ATTACK_CSS} /* unclosed`,
+    theme: 'light'
   }
 ];
 
@@ -114,6 +134,14 @@ for (const attack of CASES) {
         host.evaluate((element) => Boolean(element.shadowRoot?.querySelector('.card.front')))
       )
       .toBe(true);
+
+    const containment = await host.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { contain: style.contain, overflow: style.overflow };
+    });
+    expect(containment.contain).toContain('layout');
+    expect(containment.contain).toContain('paint');
+    expect(containment.overflow).toBe('hidden');
 
     await page.getByRole('button', { name: '정답 보기', exact: true }).click();
     const good = page.getByRole('button', { name: /^좋음/ });

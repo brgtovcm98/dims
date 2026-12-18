@@ -131,15 +131,27 @@ describe('CardView', () => {
     expect(shadow?.querySelector('.answer')?.textContent).toBe('Shadow answer');
     expect(shadow?.querySelector('.card.back')).not.toBeNull();
 
-    const sheetText =
-      shadow?.querySelector('style')?.textContent ??
-      Array.from(shadow?.adoptedStyleSheets ?? [])
-        .map((sheet) =>
-          Array.from(sheet.cssRules)
-            .map((rule) => rule.cssText)
-            .join('\n')
-        )
-        .join('\n');
+    const shadowStyles = Array.from(shadow?.querySelectorAll('style') ?? []).map(
+      (style) => style.textContent ?? ''
+    );
+    const adoptedText = Array.from(shadow?.adoptedStyleSheets ?? []).map((sheet) =>
+      Array.from(sheet.cssRules)
+        .map((rule) => rule.cssText)
+        .join('\n')
+    );
+    const adopted = shadow?.adoptedStyleSheets ?? [];
+    expect(adopted).toHaveLength(2);
+    const userRules = Array.from(adopted[0]!.cssRules)
+      .map((rule) => rule.cssText)
+      .join('\n');
+    const containmentRules = Array.from(adopted[1]!.cssRules)
+      .map((rule) => rule.cssText)
+      .join('\n');
+    expect(userRules).not.toContain('contain: layout paint');
+    expect(containmentRules).toContain('contain: layout paint');
+    expect(containmentRules).toContain('overflow: hidden');
+
+    const sheetText = [...shadowStyles, ...adoptedText].join('\n');
     expect(sheetText).toContain('contain: layout paint !important');
     expect(sheetText).toContain('overflow: hidden !important');
     expect(sheetText).toContain('.answer');
@@ -154,7 +166,7 @@ describe('CardView', () => {
     expect(appStyles).not.toContain('.answer { color: rgb(255, 0, 0)');
   });
 
-  it('reuses the parsed stylesheet for cards with the same CSS', async () => {
+  it('reuses parsed user and containment stylesheets for cards with the same CSS', async () => {
     const replaceSync = vi.fn();
     class FakeStyleSheet {
       replaceSync(text: string): void {
@@ -168,7 +180,30 @@ describe('CardView', () => {
     render({ html: '<p>two</p>', mode: 'html', face: 'front', css });
     await flush();
 
-    expect(replaceSync).toHaveBeenCalledTimes(1);
+    // The user/card sheet is parsed once and never contains the containment rule.
+    const userCalls = replaceSync.mock.calls
+      .map(([text]) => String(text))
+      .filter((text) => text.includes('.sheet-cache-check'));
+    expect(userCalls).toHaveLength(1);
+    expect(userCalls[0]).not.toContain('contain: layout paint');
+  });
+
+  it('keeps containment in a separate sheet even when user CSS has unbalanced syntax', async () => {
+    const replaceSync = vi.fn();
+    class FakeStyleSheet {
+      replaceSync(text: string): void {
+        replaceSync(text);
+      }
+    }
+    vi.stubGlobal('CSSStyleSheet', FakeStyleSheet);
+    const css = '.unbalanced { color: rgb(0';
+
+    render({ html: '<p>broken</p>', mode: 'html', face: 'front', css });
+    await flush();
+
+    const texts = replaceSync.mock.calls.map(([text]) => String(text));
+    expect(texts.some((text) => text.includes('.unbalanced'))).toBe(false);
+    expect(texts.some((text) => text.includes('rgb(0'))).toBe(false);
   });
 
   it('resolves media through the injected resolver', async () => {

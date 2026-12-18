@@ -45,7 +45,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         ...(input.expires_at === undefined ? {} : { expiresAt: input.expires_at })
       }
     );
-    return Response.json(issued, { status: 201 });
+    return Response.json(issued, {
+      status: 201,
+      headers: { 'Cache-Control': 'no-store' }
+    });
   } catch (error) {
     return toErrorResponse(error);
   }

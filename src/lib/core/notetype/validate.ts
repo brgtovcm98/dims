@@ -58,6 +58,7 @@ export type NoteTypeValidationCode =
   | 'sanitize_css_selector'
   | 'sanitize_css_property'
   | 'sanitize_css_url'
+  | 'sanitize_css_syntax'
   | 'sanitize_css_expression';
 
 export interface NoteTypeValidationIssue {
