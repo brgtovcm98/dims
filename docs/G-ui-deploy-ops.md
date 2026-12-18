@@ -126,4 +126,4 @@ services:
 - [ ] 미디어 다운로드 응답(`/media/<sha256>`)이 같은 보안 헤더와 함께 `Content-Disposition: inline; filename="<sha256>"`을 보내고, 카드의 `<img>`·`<audio>` 표시·Range 206·오프라인 캐시가 유지됨 (D 문서 4절)
 - [ ] 백업이 다른 장소에 복사됨
 - [ ] 컨테이너 비루트 실행
-- [ ] 의존성 감사(`npm audit`) 월 1회
+- [ ] 의존성 감사(`npm audit`) 월 1회. 운영 의존성(`npm audit --omit=dev`)과 개발 의존성을 포함한 전체 감사 모두 0건이어야 한다. `drizzle-kit` 0.31.11의 `@esbuild-kit/core-utils` → `esbuild` 0.18.20 체인은 `package.json` `overrides`로 `esbuild` 0.25.12에 고정해 GHSA-67mh-4wv8-2f99를 해소하되 `npm audit fix --force`의 `drizzle-kit` 0.18.1 다운그레이드는 쓰지 않으며, `drizzle-kit` 업그레이드로 이 체인이 사라지면 override도 제거한다
