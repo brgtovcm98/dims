@@ -1,5 +1,6 @@
 import { DATA_DIR } from '$app/env/private';
 import { getDb } from '#lib/server/db/index.js';
+import { readJsonBody } from '#lib/server/http/body.js';
 import { fail, toErrorResponse } from '#lib/server/http/errors.js';
 import { run } from '#lib/server/service/import/index.js';
 import { importOptionsSchema } from '#lib/shared/schema/import.js';
@@ -13,15 +14,11 @@ export const POST: RequestHandler = async ({ request, params, locals }) => {
     return fail('forbidden', 'This device was revoked');
   }
 
-  let raw: unknown;
-  try {
-    raw = await request.json();
-  } catch {
-    return fail('invalid_input', 'Request body must be valid JSON');
-  }
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
 
   try {
-    const options = importOptionsSchema.parse(raw);
+    const options = importOptionsSchema.parse(read.body);
     const result = await run(
       {
         db: getDb(),

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../../hooks.server.js';
 import {
   APP_THEME_SCRIPT_HASH,
@@ -17,10 +17,19 @@ type HandleEvent = Parameters<typeof handle>[0]['event'];
 function eventFor(path: string): HandleEvent {
   return {
     url: new URL(`http://localhost${path}`),
+    request: new Request(`http://localhost${path}`),
     cookies: { get: () => undefined },
     locals: {}
   } as unknown as HandleEvent;
 }
+
+beforeEach(() => {
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function directiveMap(header: string): Map<string, string> {
   return new Map(

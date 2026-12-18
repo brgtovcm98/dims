@@ -17,6 +17,12 @@ import { normalizeSortText } from '../../core/text/normalize.js';
 import { isReviewStatus } from './review-count.js';
 
 export type NoteTab = 'notes' | 'review';
+
+/** E 3절 `/notes?tab=review` deep link; unknown or missing values fall back to notes. */
+export function parseNoteTab(value: string | null | undefined): NoteTab {
+  return value === 'review' ? 'review' : 'notes';
+}
+
 export type NoteStatusFilter = 'all' | 'active' | 'draft' | 'pending_delete';
 export type CardStateFilter = 'all' | 'new' | 'learning' | 'review' | 'relearning';
 export type SuspendedFilter = 'all' | 'yes' | 'no';

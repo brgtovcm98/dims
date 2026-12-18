@@ -15,6 +15,7 @@ import type { Readable } from 'node:stream';
 import { eq } from 'drizzle-orm';
 import { media } from '../../db/schema.js';
 import { nextServerSeq } from '../../db/seq.js';
+import { drainStream } from '../../http/body.js';
 import type { ServiceContext } from '../context.js';
 import { DomainError } from '../errors.js';
 
@@ -104,6 +105,9 @@ async function writeTemp(
 
       size += value.byteLength;
       if (size > MEDIA_MAX_BYTES) {
+        // Do not reader.cancel(): adapter-node's cancel destroys the request
+        // socket before the 413 JSON response can be delivered.
+        await drainStream(reader);
         throw new DomainError('payload_too_large', 'media file exceeds 20MB', {
           maxBytes: MEDIA_MAX_BYTES
         });
@@ -111,9 +115,6 @@ async function writeTemp(
       hash.update(value);
       await handle.write(value);
     }
-  } catch (error) {
-    await reader.cancel().catch(() => undefined);
-    throw error;
   } finally {
     await handle.close();
   }

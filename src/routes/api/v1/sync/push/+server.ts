@@ -1,4 +1,5 @@
 import { getDb } from '#lib/server/db/index.js';
+import { readJsonBody } from '#lib/server/http/body.js';
 import { fail, toErrorResponse } from '#lib/server/http/errors.js';
 import { pushSync } from '#lib/server/service/sync/index.js';
 import type { RequestHandler } from './$types';
@@ -11,17 +12,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return fail('forbidden', 'This device was revoked');
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return fail('invalid_input', 'Request body must be valid JSON');
-  }
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
 
   try {
     const response = await pushSync(
       { db: getDb(), now: Date.now(), deviceId: locals.deviceId },
-      body
+      read.body
     );
     return Response.json(response);
   } catch (error) {

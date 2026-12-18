@@ -27,7 +27,9 @@
     toggleAllSelection,
     toggleSelection,
     NOTE_LIST_PHONE_QUERY,
-    type NoteFilters
+    parseNoteTab,
+    type NoteFilters,
+    type NoteTab
   } from './model.js';
   import { deleteNoteThroughContract, noteDeleteAvailable } from './delete-contract.js';
   import { loadNoteDeleteInfo, type NoteDeleteInfo } from './note-delete.js';
@@ -68,7 +70,12 @@
   let versions = $state.raw<NoteTypeVersionRow[]>([]);
   let settings = $state.raw<SettingsRow | null>(null);
 
-  let filters = $state<NoteFilters>({ ...EMPTY_FILTERS });
+  function initialNoteTab(): NoteTab {
+    if (typeof window === 'undefined') return 'notes';
+    return parseNoteTab(new URLSearchParams(window.location.search).get('tab'));
+  }
+
+  let filters = $state<NoteFilters>({ ...EMPTY_FILTERS, tab: initialNoteTab() });
   let selected = $state.raw<Set<string>>(new Set<string>());
   let panelNoteId = $state<string | null>(null);
   let panelDirty = $state(false);

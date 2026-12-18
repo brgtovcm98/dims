@@ -3,18 +3,16 @@ import { writeSessionCookie } from '#lib/server/auth/cookie.js';
 import { loginLockout } from '#lib/server/auth/lockout.js';
 import { argon2VerifyPassword } from '#lib/server/auth/password.js';
 import { getDb } from '#lib/server/db/index.js';
-import { fail, toErrorResponse } from '#lib/server/http/errors.js';
+import { readJsonBody } from '#lib/server/http/body.js';
+import { toErrorResponse } from '#lib/server/http/errors.js';
 import { login } from '#lib/server/service/auth/index.js';
 import { loginRequestSchema } from '#lib/shared/schema/auth.js';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, cookies }) => {
-  let raw: unknown;
-  try {
-    raw = await request.json();
-  } catch {
-    return fail('invalid_input', 'Request body must be valid JSON');
-  }
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const raw = read.body;
 
   try {
     const body = loginRequestSchema.parse(raw);

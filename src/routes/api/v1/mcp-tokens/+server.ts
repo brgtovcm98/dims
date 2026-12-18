@@ -1,4 +1,5 @@
 import { getDb } from '#lib/server/db/index.js';
+import { readJsonBody } from '#lib/server/http/body.js';
 import { fail, toErrorResponse } from '#lib/server/http/errors.js';
 import { issue, list } from '#lib/server/service/tokens/index.js';
 import { issueTokenRequestSchema } from '#lib/shared/schema/tokens.js';
@@ -28,15 +29,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return fail('forbidden', 'This device was revoked');
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return fail('invalid_input', 'Request body must be valid JSON');
-  }
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
 
   try {
-    const input = issueTokenRequestSchema.parse(body);
+    const input = issueTokenRequestSchema.parse(read.body);
     const issued = await issue(
       { db: getDb(), now: Date.now(), actor: 'ui', deviceId: locals.deviceId },
       {

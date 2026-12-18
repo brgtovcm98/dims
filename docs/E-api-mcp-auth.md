@@ -35,6 +35,7 @@
 - 오류 형식: `{ "error": { "code": "not_found", "message": "…", "details": {…} } }`.
 - 오류 응답은 공통 헬퍼(`fail`·`toErrorResponse`)에서 `Cache-Control: no-store`를 붙인다. 특히 `410 gone` 같은 오류를 브라우저가 캐시해 서버 수정 뒤에도 같은 오류가 반복되지 않게 한다.
 - 비밀값(세션 쿠키, MCP 토큰 원문 등)을 담은 성공 응답도 `Cache-Control: no-store`를 붙인다. `POST /api/v1/auth/login` 성공 응답과 `POST /api/v1/mcp-tokens`의 `201` 발급 응답이 해당한다.
+- 요청 본문 한도: 임포트 10MB, 미디어 20MB, adapter-node `BODY_SIZE_LIMIT` 25MB를 넘으면 연결을 끊지 않고 `413 payload_too_large` JSON 오류로 답한다. 업로드 라우트(임포트·미디어)는 `Content-Length`가 라우트 한도를 넘으면 본문을 읽기 전에 `413`을 반환하고, 스트리밍 중 한도를 넘으면 남은 본문을 메모리에 쌓지 않고 폐기·드레인한다. JSON 라우트의 `request.json()`이 adapter의 `413` 오류를 내면 `invalid_input`(400)이 아니라 `payload_too_large`(413)로 변환한다. 본문 한도 오류도 공통 오류 형식과 `Cache-Control: no-store`를 따른다.
 - 재전송 중복은 엔드포인트별로 막는다: 동기화는 `(device_id, device_seq)`, 미디어는 `sha256`, 임포트는 작업 상태(완료된 작업은 다시 실행하지 않음). 별도의 멱등성 키 표는 두지 않는다.
 
 ### 임포트 API (P06, `docs/D` 5절)
