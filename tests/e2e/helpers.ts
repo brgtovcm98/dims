@@ -317,6 +317,7 @@ export async function localRows<T = Record<string, unknown>>(
   page: Page,
   storeName: string
 ): Promise<T[]> {
+  await waitForDimsStores(page, [storeName]);
   return page.evaluate(async (name) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('dims');
@@ -719,25 +720,30 @@ export async function revealNoteRow(page: Page, text: string): Promise<Locator> 
 }
 
 export async function waitForLocalCopy(page: Page): Promise<void> {
-  await page.waitForFunction(
-    async () => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('dims');
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      const count = await new Promise<number>((resolve, reject) => {
-        const tx = db.transaction('settings', 'readonly');
-        const request = tx.objectStore('settings').count();
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      db.close();
-      return count > 0;
-    },
-    undefined,
-    { timeout: 20_000 }
-  );
+  await waitForDimsStores(page, ['settings']);
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(async () => {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open('dims');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          try {
+            return await new Promise<boolean>((resolve, reject) => {
+              const tx = db.transaction('settings', 'readonly');
+              const request = tx.objectStore('settings').count();
+              request.onsuccess = () => resolve(request.result > 0);
+              request.onerror = () => reject(request.error);
+            });
+          } finally {
+            db.close();
+          }
+        }),
+      { timeout: 20_000 }
+    )
+    .toBe(true);
 }
 
 /**
@@ -765,7 +771,7 @@ export async function waitForLocalPull(
 
 /** First pull also sends `epoch`; empty epoch is rejected by the pull schema. */
 export async function primeServerEpoch(page: Page, epoch: string): Promise<void> {
-  await waitForDimsDb(page);
+  await waitForDimsStores(page, ['sync_state']);
   await page.evaluate(
     async ({ value, protocol }) => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -773,63 +779,91 @@ export async function primeServerEpoch(page: Page, epoch: string): Promise<void>
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('sync_state', 'readwrite');
-        const store = tx.objectStore('sync_state');
-        const read = store.get('singleton');
-        read.onsuccess = () => {
-          store.put({
-            id: 'singleton',
-            device_id: '',
-            next_device_seq: 1,
-            ack_seq: 0,
-            last_server_seq: 0,
-            last_backup_at: null,
-            clock_offset_ms: 0,
-            protocol,
-            ...(read.result ?? {}),
-            server_epoch: value
-          });
-        };
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-      db.close();
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction('sync_state', 'readwrite');
+          const store = tx.objectStore('sync_state');
+          const read = store.get('singleton');
+          read.onsuccess = () => {
+            store.put({
+              id: 'singleton',
+              device_id: '',
+              next_device_seq: 1,
+              ack_seq: 0,
+              last_server_seq: 0,
+              last_backup_at: null,
+              clock_offset_ms: 0,
+              protocol,
+              ...(read.result ?? {}),
+              server_epoch: value
+            });
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } finally {
+        db.close();
+      }
     },
     { value: epoch, protocol: SYNC_PROTOCOL }
   );
 }
 
+/** Dexie schema v2 stores (`src/lib/client/db/dexie.ts`). */
+const DIMS_STORES = [
+  'settings',
+  'deck',
+  'note_type',
+  'note_type_version',
+  'note',
+  'card',
+  'note_tag',
+  'review_log',
+  'review_undo',
+  'media',
+  'outbox',
+  'media_cache',
+  'schema_inbox',
+  'schema_conflict',
+  'sync_state'
+] as const;
+
+async function dimsStoresReady(page: Page, stores: readonly string[]): Promise<boolean> {
+  return page.evaluate(async (names) => {
+    const databases = await indexedDB.databases();
+    if (!databases.some((database) => database.name === 'dims')) return false;
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('dims');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return names.every((name) => db.objectStoreNames.contains(name));
+    } finally {
+      db.close();
+    }
+  }, stores);
+}
+
+/**
+ * Waits until Dexie has created (or upgraded) the `dims` schema with the named
+ * stores. Raw `indexedDB.open('dims')` before that point would create an empty
+ * v1 database and block Dexie's upgrade.
+ *
+ * Polls with `expect.poll` over `page.evaluate`: Playwright's `waitForFunction`
+ * treats a truthy Promise returned by an async predicate as success without
+ * awaiting it, so an `async` predicate never waits.
+ */
+export async function waitForDimsStores(page: Page, stores: readonly string[]): Promise<void> {
+  await expect.poll(async () => dimsStoresReady(page, stores), { timeout: 10_000 }).toBe(true);
+}
+
 export async function waitForDimsDb(page: Page): Promise<void> {
-  await page.waitForFunction(
-    async () => {
-      const databases = await indexedDB.databases();
-      if (!databases.some((database) => database.name === 'dims')) return false;
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('dims');
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      try {
-        // The name can appear while Dexie is still upgrading the schema; wait
-        // until the stores our seeding transactions touch exist.
-        return (
-          db.objectStoreNames.contains('settings') &&
-          db.objectStoreNames.contains('sync_state') &&
-          db.objectStoreNames.contains('outbox') &&
-          db.objectStoreNames.contains('media_cache')
-        );
-      } finally {
-        db.close();
-      }
-    },
-    undefined,
-    { timeout: 10_000 }
-  );
+  await waitForDimsStores(page, DIMS_STORES);
 }
 
 export async function seedLocalDevice(page: Page, deviceId: string): Promise<void> {
-  await waitForDimsDb(page);
+  await waitForDimsStores(page, ['sync_state']);
   await page.evaluate(
     async ({ id, protocol }) => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -837,23 +871,26 @@ export async function seedLocalDevice(page: Page, deviceId: string): Promise<voi
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('sync_state', 'readwrite');
-        tx.objectStore('sync_state').put({
-          id: 'singleton',
-          device_id: id,
-          next_device_seq: 1,
-          ack_seq: 0,
-          last_server_seq: 0,
-          server_epoch: '',
-          last_backup_at: null,
-          clock_offset_ms: 0,
-          protocol
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction('sync_state', 'readwrite');
+          tx.objectStore('sync_state').put({
+            id: 'singleton',
+            device_id: id,
+            next_device_seq: 1,
+            ack_seq: 0,
+            last_server_seq: 0,
+            server_epoch: '',
+            last_backup_at: null,
+            clock_offset_ms: 0,
+            protocol
+          });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
         });
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-      db.close();
+      } finally {
+        db.close();
+      }
     },
     { id: deviceId, protocol: SYNC_PROTOCOL }
   );
