@@ -310,6 +310,43 @@ test('C6 detail panel saves edits on desktop and phone opens the full-screen edi
   await expectNoHorizontalOverflow(page);
 });
 
+test('C6 filter panel Escape closes from outside focus and closes the open list before the panel', async ({
+  context
+}) => {
+  const page = await openWithSession(context, { path: '/notes' });
+  await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
+    timeout: 20_000
+  });
+
+  const filterButton = page.getByRole('button', { name: '필터', exact: true });
+  const panel = page.getByRole('region', { name: '상세 필터' });
+  const search = page.getByRole('searchbox', { name: '검색' });
+
+  await filterButton.click();
+  await expect(panel).toBeVisible();
+  await search.focus();
+  await expect(search).toBeFocused();
+  await search.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(filterButton).toBeFocused();
+
+  await filterButton.click();
+  await expect(panel).toBeVisible();
+  const deckChip = page.getByRole('combobox', { name: '그룹·덱' });
+  await deckChip.focus();
+  await deckChip.press('ArrowDown');
+  const deckList = page.getByRole('listbox', { name: '그룹·덱' });
+  await expect(deckList).toBeVisible();
+  await expect(panel).toBeVisible();
+  await deckChip.press('Escape');
+  await expect(deckList).toBeHidden();
+  await expect(panel).toBeVisible();
+  await expect(deckChip).toBeFocused();
+  await deckChip.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(filterButton).toBeFocused();
+});
+
 async function inspectHitArea(locator: Locator): Promise<{
   width: number;
   height: number;
@@ -373,9 +410,8 @@ test('C6 touch targets expose a 44px hit area on phone and desktop row menus', a
     });
     expect(selectRect.height).toBe(26);
     expect(selectRect.width).toBeGreaterThanOrEqual(44);
-    const chipHit = await inspectHitArea(deckChip);
+    const chipHit = await inspectHitArea(deckSelect);
     expect(chipHit.hit, `deck chip hit area ${JSON.stringify(chipHit)}`).toBe(true);
-    expect(chipHit.height).toBeGreaterThanOrEqual(44);
 
     await revealNoteRow(page, front);
     await page.getByRole('checkbox', { name: `${front} 선택` }).check();

@@ -32,6 +32,21 @@
     { value: 'all', label: '태그' },
     ...allTags.map((tag) => ({ value: tag, label: tag }))
   ]);
+
+  $effect(() => {
+    const deckAvailable =
+      filters.deck === 'all' || deckOptions.some((option) => option.value === filters.deck);
+    const typeAvailable =
+      filters.notetype === 'all' || types.some((type) => type.id === filters.notetype);
+    const tagAvailable = filters.tag === 'all' || allTags.includes(filters.tag);
+    if (deckAvailable && typeAvailable && tagAvailable) return;
+    filters = {
+      ...filters,
+      deck: deckAvailable ? filters.deck : 'all',
+      notetype: typeAvailable ? filters.notetype : 'all',
+      tag: tagAvailable ? filters.tag : 'all'
+    };
+  });
   const noteStates = [
     { value: 'all', label: '전체' },
     { value: 'active', label: '활성' },
@@ -53,8 +68,6 @@
 
   function onWindowKeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || !open || event.defaultPrevented) return;
-    const path = event.composedPath();
-    if (!panel || (!path.includes(panel) && !path.includes(filterButton))) return;
     event.preventDefault();
     open = false;
     filterButton.focus({ preventScroll: true });
@@ -471,27 +484,9 @@
       width: auto;
     }
 
-    /* Visual 26px chips keep a 44px touch target through the label wrapper. */
+    /* Visual 26px chips use div row padding; the trigger ::after provides the 44px hit area. */
     .select-chip {
       padding: 9px 0;
-    }
-
-    .filter-chips :global(.select-trigger) {
-      height: 26px;
-      min-height: 26px;
-      padding: 4px 8px;
-      border-color: var(--dims-line);
-      border-radius: 999px;
-      background: var(--dims-soft);
-      color: var(--dims-body);
-      font-size: 11px;
-      line-height: 1.45;
-    }
-
-    .filter-chips :global(.select-trigger::after) {
-      content: '';
-      position: absolute;
-      inset: -9px 0;
     }
 
     .filter-chips button {
@@ -613,24 +608,6 @@
 
   :global(html[data-device='phone']) .select-chip {
     padding: 9px 0;
-  }
-
-  :global(html[data-device='phone']) .filter-chips :global(.select-trigger) {
-    height: 26px;
-    min-height: 26px;
-    padding: 4px 8px;
-    border-color: var(--dims-line);
-    border-radius: 999px;
-    background: var(--dims-soft);
-    color: var(--dims-body);
-    font-size: 11px;
-    line-height: 1.45;
-  }
-
-  :global(html[data-device='phone']) .filter-chips :global(.select-trigger::after) {
-    content: '';
-    position: absolute;
-    inset: -9px 0;
   }
 
   :global(html[data-device='phone']) .filter-chips button {

@@ -300,9 +300,11 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
       /\.filter-chips button::after\s*\{[^}]*width:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
     );
     expect(noteFilters).toMatch(/\.select-chip\s*\{[^}]*padding:\s*9px 0;/s);
-    expect(noteFilters).toMatch(
-      /\.filter-chips :global\(\.select-trigger\)\s*\{[^}]*height:\s*26px;[^}]*padding:\s*4px 8px;[^}]*border-radius:\s*999px;/s
+    expect(noteFilters).not.toContain('.filter-chips :global(.select-trigger)');
+    expect(noteFilterSelect).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*\.chip \.select-trigger\s*\{[^}]*height:\s*26px;[^}]*min-height:\s*26px;[^}]*padding:\s*4px 8px;[^}]*border-radius:\s*999px;[^}]*background:\s*var\(--dims-soft\);[^}]*font-size:\s*11px;[^}]*line-height:\s*1\.45;/s
     );
+    expect(noteFilterSelect).toMatch(/\.chip \.select-trigger::after\s*\{[^}]*inset:\s*-9px 0;/s);
     expect(noteFilters).toMatch(
       /\.filter-chips button\s*\{[^}]*height:\s*26px;[^}]*min-height:\s*26px;[^}]*padding:\s*4px 8px;[^}]*border:\s*1px solid var\(--dims-line\);[^}]*border-radius:\s*999px;[^}]*background:\s*var\(--dims-soft\);[^}]*font-size:\s*11px;[^}]*font-weight:\s*500;[^}]*line-height:\s*1\.45;/s
     );

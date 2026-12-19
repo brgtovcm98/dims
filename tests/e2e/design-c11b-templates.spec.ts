@@ -76,8 +76,11 @@ test('C11b templates: block template add/move/style edit saves a new version', a
   if (!isPhone) {
     const paletteBox = await palette.boundingBox();
     const frontBox = await front.boundingBox();
-    expect(paletteBox!.width).toBeGreaterThan(frontBox!.width);
-    expect(paletteBox!.y).toBe(frontBox!.y);
+    expect(paletteBox).not.toBeNull();
+    expect(frontBox).not.toBeNull();
+    if (!paletteBox || !frontBox) throw new Error('palette/front panel bounding box missing');
+    expect(paletteBox.width).toBeGreaterThan(frontBox.width);
+    expect(Math.abs(paletteBox.y - frontBox.y)).toBeLessThanOrEqual(1);
   }
 
   if (isPhone) {

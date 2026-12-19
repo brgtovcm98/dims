@@ -26,12 +26,18 @@
   let active = $state(0);
   let typed = '';
   let lastType = 0;
-  const selected = $derived(
-    Math.max(
-      0,
-      options.findIndex((option) => option.value === value)
-    )
-  );
+  const selected = $derived(options.findIndex((option) => option.value === value));
+
+  $effect(() => {
+    const count = options.length;
+    if (count === 0) {
+      if (open) open = false;
+      if (active !== -1) active = -1;
+      return;
+    }
+    if (active < 0) active = 0;
+    else if (active >= count) active = count - 1;
+  });
 
   function optionId(index: number): string {
     return `${listId}-${index}`;
@@ -70,11 +76,13 @@
   });
 
   $effect(() => {
+    if (active < 0 || active >= options.length) return;
     popup?.querySelector(`[id="${optionId(active)}"]`)?.scrollIntoView?.({ block: 'nearest' });
   });
 
   function show(): void {
-    active = selected;
+    if (options.length === 0) return;
+    active = selected >= 0 ? selected : 0;
     typed = '';
     open = true;
   }
@@ -107,6 +115,10 @@
 
   function onKeydown(event: KeyboardEvent): void {
     const { key } = event;
+    if (options.length === 0) {
+      if (open) open = false;
+      return;
+    }
     switch (key) {
       case 'Escape':
         if (!open) return;
@@ -163,7 +175,9 @@
     aria-describedby={`${id}-value`}
     aria-controls={open ? listId : undefined}
     aria-expanded={open}
-    aria-activedescendant={open ? optionId(active) : undefined}
+    aria-activedescendant={open && active >= 0 && active < options.length
+      ? optionId(active)
+      : undefined}
     bind:this={trigger}
     onclick={() => {
       if (open) open = false;
@@ -292,7 +306,21 @@
     }
 
     .chip .select-trigger {
+      height: 26px;
       min-height: 26px;
+      padding: 4px 8px;
+      border-color: var(--dims-line);
+      border-radius: 999px;
+      background: var(--dims-soft);
+      color: var(--dims-body);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .chip .select-trigger::after {
+      content: '';
+      position: absolute;
+      inset: -9px 0;
     }
   }
 
@@ -301,6 +329,20 @@
   }
 
   :global(html[data-device='phone']) .chip .select-trigger {
+    height: 26px;
     min-height: 26px;
+    padding: 4px 8px;
+    border-color: var(--dims-line);
+    border-radius: 999px;
+    background: var(--dims-soft);
+    color: var(--dims-body);
+    font-size: 11px;
+    line-height: 1.45;
+  }
+
+  :global(html[data-device='phone']) .chip .select-trigger::after {
+    content: '';
+    position: absolute;
+    inset: -9px 0;
   }
 </style>
