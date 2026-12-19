@@ -96,6 +96,7 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(bulkActionBar).toContain('bottom: calc(68px + env(safe-area-inset-bottom));');
     expect(noteList).toContain('padding-bottom: calc(84px + env(safe-area-inset-bottom));');
     expect(noteEditorMeta).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
+    expect(noteTypeList).not.toMatch(/\.type-section\s*\{[^}]*padding:/s);
     expect(baseCss).toContain('scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom));');
   });
 
@@ -257,9 +258,6 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     );
     expect(homePage).toMatch(
       /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.today-card\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/s
-    );
-    expect(noteTypeList).toMatch(
-      /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.types-page\s*\{[^}]*padding:\s*32px var\(--dims-space-3\)/s
     );
     expect(noteTypeList).toMatch(
       /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.builtin-row\s*\{[^}]*grid-template-areas:/s
@@ -548,15 +546,8 @@ describe('Figma typography scale and input specs (H 2절, J 10절)', () => {
       /:global\(html\[data-device='phone'\]\) \.head h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);/s
     );
 
-    expect(noteTypeList).toMatch(
-      /h1\s*\{[^}]*font-size:\s*var\(--dims-text-26\);[^}]*line-height:\s*var\(--dims-leading-tight\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
-    );
-    expect(noteTypeList).toMatch(
-      /@media \(max-width: 767px\)[\s\S]*\.mobile-title\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
-    );
-    expect(noteTypeList).toMatch(
-      /:global\(html\[data-device='phone'\]\) \.mobile-title\s*\{[^}]*font-size:\s*var\(--dims-text-16\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
-    );
+    expect(noteTypeList).not.toContain('mobile-title');
+    expect(noteTypeList).not.toContain('desktop-header');
     expect(noteTypeEditorHeader).toMatch(
       /\.title-wrap h1\s*\{[^}]*font-size:\s*var\(--dims-text-22\);[^}]*line-height:\s*var\(--dims-leading-snug\);[^}]*font-weight:\s*var\(--dims-font-weight-bold\);/s
     );
@@ -711,14 +702,7 @@ describe('Figma typography scale and input specs (H 2절, J 10절)', () => {
       /@media \(min-width: 768px\) and \(max-width: 1023px\)[\s\S]*\.dims-page\s*\{[^}]*padding:\s*32px var\(--dims-space-3\) var\(--dims-space-4\);/s
     );
     expect(baseCss).toMatch(/\.dims-card\s*\{[^}]*border-radius:\s*var\(--dims-radius-card\);/s);
-    for (const source of [
-      homePage,
-      noteList,
-      noteTypeList,
-      importScreen,
-      noteEditor,
-      noteTypeEditor
-    ]) {
+    for (const source of [homePage, noteList, importScreen, noteEditor, noteTypeEditor]) {
       expect(source).toContain('var(--dims-page-pad-x)');
     }
     expect(settings).toContain('class="dims-page settings-page"');
@@ -732,7 +716,6 @@ describe('Figma typography scale and input specs (H 2절, J 10절)', () => {
       /\.notes-screen\s*\{[^}]*width:\s*min\(100%,\s*calc\(var\(--dims-page-w\) \+ var\(--dims-page-pad-x\) \* 2\)\);/s
     );
     expect(importScreen).toContain('var(--dims-page-pad-x)');
-    expect(noteTypeList).toContain('var(--dims-page-pad-x)');
     expect(noteEditor).toMatch(
       /\.editor:not\(\.panel\)\s*\{[^}]*max-width:\s*calc\(var\(--dims-page-w\) \+ var\(--dims-page-pad-x\) \* 2\);/s
     );

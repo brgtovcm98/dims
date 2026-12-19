@@ -30,3 +30,6 @@ export function hrefSuffix(options: HrefSuffixOptions = {}): HrefSuffix {
 export function pathnameForResolve(href: string): string {
   return href.startsWith('/') ? href.slice(1) : href;
 }
+
+/** P07 `노트 유형` tab (P09 list), H P09 · J 2절. */
+export const SETTINGS_TYPES_PATH = '/settings?tab=types';

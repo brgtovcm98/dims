@@ -85,9 +85,22 @@ test('tablet 768px: home, study and note list avoid overflow and keep the detail
 
   await test.step('note type list and block template tablet layout', async () => {
     await page.goto('/note-types');
-    await expect(page.locator('.desktop-header h1')).toBeVisible({ timeout: 20_000 });
+    await expect(page).toHaveURL(/\/settings\?tab=types$/);
+    await expect(page.getByRole('heading', { name: '설정', exact: true })).toBeVisible({
+      timeout: 20_000
+    });
+    await expect(page.getByRole('tab', { name: /노트 유형/ })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
     const builtinDesc = page.locator('.builtin-desc').first();
-    await expect(builtinDesc).toBeVisible();
+    await expect(builtinDesc).toBeVisible({ timeout: 20_000 });
+    const tabsBox = await page.locator('.settings-page [role="tablist"]').boundingBox();
+    const sectionHeadBox = await page
+      .locator('.types-page .type-section .section-head')
+      .first()
+      .boundingBox();
+    expect(sectionHeadBox!.x).toBeCloseTo(tabsBox!.x, 0);
     const descBox = await builtinDesc.boundingBox();
     expect(descBox?.width ?? 0).toBeGreaterThan(200);
     expect(descBox?.height ?? 0).toBeLessThan(40);

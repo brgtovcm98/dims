@@ -657,7 +657,11 @@ test('P09 15: two devices create different versions offline and their notes keep
       await page.goto('/notes/new');
       await expect(page.getByLabel('노트 유형')).toBeVisible();
       await page.goto('/note-types');
-      await expect(page.getByRole('heading', { name: '노트 유형', exact: true })).toBeVisible();
+      await expect(page).toHaveURL(/\/settings\?tab=types$/);
+      await expect(page.getByRole('tab', { name: /노트 유형/ })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
       await page.goto(`/note-types/${custom.typeId}`);
       await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
       await page.goto('/notes/new');
@@ -701,8 +705,11 @@ test('P09 15: two devices create different versions offline and their notes keep
       )!;
 
       await page.getByRole('link', { name: '노트 유형 관리', exact: true }).click();
-      await expect(page).toHaveURL(/\/note-types$/);
-      await expect(page.getByRole('heading', { name: '노트 유형', exact: true })).toBeVisible();
+      await expect(page).toHaveURL(/\/settings\?tab=types$/);
+      await expect(page.getByRole('tab', { name: /노트 유형/ })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
       const typeRow = page.locator('li.type-row').filter({ hasText: typeName });
       await typeRow.getByRole('link', { name: `${typeName} 유형 편집`, exact: true }).click();
       await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
@@ -739,8 +746,11 @@ test('P09 15: two devices create different versions offline and their notes keep
       ]);
 
       await page.getByRole('button', { name: '노트 유형 목록으로', exact: true }).click();
-      await expect(page).toHaveURL(/\/note-types$/);
-      await expect(page.getByRole('heading', { name: '노트 유형', exact: true })).toBeVisible();
+      await expect(page).toHaveURL(/\/settings\?tab=types$/);
+      await expect(page.getByRole('tab', { name: /노트 유형/ })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
 
       return {
         noteId: noteRow.id,
@@ -879,7 +889,11 @@ test('P09 15 regression: note type version and note in the same push batch are b
   const page = await openWithSession(context, { name: 'P09 15 batch device', path: '/notes/new' });
   await expect(page.getByLabel('노트 유형')).toBeVisible();
   await page.goto('/note-types');
-  await expect(page.getByRole('heading', { name: '노트 유형', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/settings\?tab=types$/);
+  await expect(page.getByRole('tab', { name: /노트 유형/ })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
   await page.goto(`/note-types/${custom.typeId}`);
   await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
   await page.goto('/notes/new');
@@ -888,7 +902,7 @@ test('P09 15 regression: note type version and note in the same push batch are b
   await goOffline(context, page);
 
   await page.getByRole('link', { name: '노트 유형 관리', exact: true }).click();
-  await expect(page).toHaveURL(/\/note-types$/);
+  await expect(page).toHaveURL(/\/settings\?tab=types$/);
   const typeRow = page.locator('li.type-row').filter({ hasText: typeName });
   await typeRow.getByRole('link', { name: `${typeName} 유형 편집`, exact: true }).click();
   await expect(page.getByRole('heading', { name: typeName })).toBeVisible();
@@ -901,7 +915,7 @@ test('P09 15 regression: note type version and note in the same push batch are b
   const newVersion = await readCurrentType(page, custom.typeId);
 
   await page.getByRole('button', { name: '노트 유형 목록으로', exact: true }).click();
-  await expect(page).toHaveURL(/\/note-types$/);
+  await expect(page).toHaveURL(/\/settings\?tab=types$/);
   await page.locator('a[href="/notes/new"]:visible').first().click();
   await expect(page).toHaveURL(/\/notes\/new$/);
   const noteTypeSelect = page.getByRole('combobox', { name: '노트 유형', exact: true });

@@ -30,7 +30,7 @@
     NoteTypeField,
     NoteTypeTemplateHtml
   } from '../../shared/types.js';
-  import { pathnameForResolve } from '../paths.js';
+  import { hrefSuffix, pathnameForResolve } from '../paths.js';
   import Icon from '../components/Icon.svelte';
   import Select from '../components/Select.svelte';
   import TextField from '../components/TextField.svelte';
@@ -66,6 +66,7 @@
   const store = runtime.store;
 
   const isNew = $derived(typeId === null);
+  const settingsTypesHref = resolve(`/(local)/settings${hrefSuffix({ query: { tab: 'types' } })}`);
 
   let loading = $state(true);
   let showSkeleton = $state(false);
@@ -630,13 +631,13 @@
   function goBack() {
     if (!readOnly && dirty) {
       pendingLeave = {
-        href: resolve('/(local)/note-types'),
+        href: settingsTypesHref,
         type: 'goto'
       };
       leaveOpen = true;
       return;
     }
-    void goto(resolve('/(local)/note-types'));
+    void goto(settingsTypesHref);
   }
 
   function confirmLeave() {
@@ -692,7 +693,7 @@
     {/if}
   {:else if !draft}
     <p class="error" role="alert">{error || '노트 유형을 찾을 수 없습니다.'}</p>
-    <a class="link" href={resolve('/(local)/note-types')}>노트 유형 목록으로</a>
+    <a class="link" href={settingsTypesHref}>노트 유형 목록으로</a>
   {:else}
     {#if readOnly}
       <p class="notice" role="status">

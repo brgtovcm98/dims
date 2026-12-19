@@ -6,6 +6,7 @@ import { fireEvent, getByLabelText, getByRole } from '@testing-library/dom';
 import { render } from '@testing-library/svelte';
 import { INITIAL_SYNC_STATE } from '#lib/client/index.js';
 import { defaultSettingsRow } from '#lib/client/db/mappers.js';
+import { seedBuiltinData } from '#lib/client/__fixtures__/testing.js';
 import { settingsPayloadSchema } from '#lib/shared/schema/sync.js';
 import { getRuntime } from '../runtime.js';
 import { app } from '../state/app.svelte.js';
@@ -171,6 +172,53 @@ describe('P07 settings screen (H P07)', () => {
 
     fireEvent.click(getByRole(target, 'tab', { name: '기기·동기화' }));
     expect(tabChanges).toEqual(['devices']);
+  });
+
+  it('renders NoteTypeList on the types tab regardless of settings loading or error state', async () => {
+    const runtime = getRuntime();
+    const db = runtime.db;
+    await Promise.all([
+      db.note_type.clear(),
+      db.note_type_version.clear(),
+      db.note.clear(),
+      db.deck.clear(),
+      db.settings.clear()
+    ]);
+    await seedBuiltinData(db, NOW);
+
+    const rawGet = db.settings.get;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    Object.defineProperty(db.settings, 'get', {
+      configurable: true,
+      value: async () => {
+        await gate;
+        return undefined;
+      }
+    });
+
+    const target = mountScreen('types');
+    try {
+      await waitFor(() => target.querySelector('.types-page') !== null);
+      await waitFor(() => target.querySelectorAll('.builtin-row').length === 4);
+      expect(target.querySelector('.skeleton-block')).toBeNull();
+      expect(target.textContent).not.toContain('설정을 불러오지 못했습니다');
+
+      release();
+      await flush();
+      await flush();
+      expect(target.querySelector('.types-page')).not.toBeNull();
+      expect(target.querySelectorAll('.builtin-row')).toHaveLength(4);
+      expect(target.textContent).not.toContain('설정을 불러오지 못했습니다');
+    } finally {
+      release();
+      Object.defineProperty(db.settings, 'get', {
+        configurable: true,
+        value: rawGet
+      });
+    }
   });
 
   it('shows validation errors for invalid legacy settings from storage without crashing', async () => {
