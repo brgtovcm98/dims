@@ -13,7 +13,7 @@
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import Icon from '../components/Icon.svelte';
   import MenuItem from '../components/MenuItem.svelte';
-  import MenuPanel from '../components/MenuPanel.svelte';
+  import PopupMenu from '../components/PopupMenu.svelte';
   import TextField from '../components/TextField.svelte';
   import { hrefSuffix } from '../paths.js';
   import {
@@ -90,14 +90,7 @@
     }
   }
 
-  function closeMenus(): void {
-    for (const details of document.querySelectorAll<HTMLDetailsElement>('details.type-menu')) {
-      details.open = false;
-    }
-  }
-
   function handleMenuAction(item: NoteTypeListItem, menu: UserTypeMenuItem): void {
-    closeMenus();
     if (menu.disabled) return;
     if (menu.action === 'rename') openRename(item);
     else if (menu.action === 'duplicate') void duplicate(item);
@@ -105,7 +98,6 @@
   }
 
   function openRename(item: { id: string; name: string }) {
-    closeMenus();
     renameTarget = { id: item.id, name: item.name };
     renameValue = item.name;
     renameError = '';
@@ -134,7 +126,6 @@
   }
 
   async function duplicate(item: { id: string; name: string }) {
-    closeMenus();
     if (item.id === 'cloze' || item.id === 'type') {
       duplicateTarget = { id: item.id, name: item.name };
       return;
@@ -289,33 +280,34 @@
                 <a class="action-btn" href={resolve('/(local)/note-types/[id]', { id: item.id })}>
                   <Icon name="pencil" size={15} /> 유형 편집
                 </a>
-                <details class="type-menu more-menu">
-                  <summary aria-label={`${item.name} 유형 메뉴`}>
+                <PopupMenu label={`${item.name} 유형 메뉴`} class="type-menu more-menu">
+                  {#snippet trigger()}
                     <Icon name="more" size={20} />
-                  </summary>
-                  <div class="menu-pop">
-                    <MenuPanel role="menu">
-                      {#each userTypeMenuItems(item, busy) as menu (menu.action)}
-                        <MenuItem
-                          role="menuitem"
-                          danger={menu.action === 'delete'}
-                          disabled={menu.disabled}
-                          title={menu.title}
-                          onclick={() => handleMenuAction(item, menu)}
-                        >
-                          {#if menu.action === 'rename'}
-                            <Icon name="pencil" size={15} />
-                          {:else if menu.action === 'duplicate'}
-                            <Icon name="copy" size={15} />
-                          {:else}
-                            <Icon name="trash" size={15} />
-                          {/if}
-                          {menu.label}
-                        </MenuItem>
-                      {/each}
-                    </MenuPanel>
-                  </div>
-                </details>
+                  {/snippet}
+                  {#snippet children({ close })}
+                    {#each userTypeMenuItems(item, busy) as menu (menu.action)}
+                      <MenuItem
+                        role="menuitem"
+                        danger={menu.action === 'delete'}
+                        disabled={menu.disabled}
+                        title={menu.title}
+                        onclick={() => {
+                          close();
+                          handleMenuAction(item, menu);
+                        }}
+                      >
+                        {#if menu.action === 'rename'}
+                          <Icon name="pencil" size={15} />
+                        {:else if menu.action === 'duplicate'}
+                          <Icon name="copy" size={15} />
+                        {:else}
+                          <Icon name="trash" size={15} />
+                        {/if}
+                        {menu.label}
+                      </MenuItem>
+                    {/each}
+                  {/snippet}
+                </PopupMenu>
               </div>
             </li>
           {/each}
@@ -627,23 +619,13 @@
     flex: 0 0 auto;
   }
 
-  .more-menu {
+  :global(.more-menu .menu-trigger) {
     position: relative;
-  }
-
-  .more-menu summary {
-    position: relative;
-    list-style: none;
-    display: grid;
-    place-items: center;
     width: 40px;
     height: 40px;
-    border-radius: var(--dims-radius-sm);
-    color: var(--dims-ink-muted);
-    cursor: pointer;
   }
 
-  .more-menu summary::after {
+  :global(.more-menu .menu-trigger::after) {
     content: '';
     position: absolute;
     left: 50%;
@@ -653,24 +635,12 @@
     transform: translate(-50%, -50%);
   }
 
-  .more-menu summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .more-menu summary:hover {
+  :global(.more-menu .menu-trigger:hover) {
     background: var(--dims-soft);
     color: var(--dims-ink);
   }
 
-  details:not([open]) > .menu-pop {
-    display: none;
-  }
-
-  .menu-pop {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 4px);
-    z-index: 30;
+  :global(.more-menu .menu-pop) {
     min-width: 160px;
   }
 
@@ -906,7 +876,7 @@
       display: none;
     }
 
-    .more-menu summary {
+    :global(.more-menu .menu-trigger) {
       width: 36px;
       height: 36px;
     }
@@ -1053,7 +1023,7 @@
     display: none;
   }
 
-  :global(html[data-device='phone']) .more-menu summary {
+  :global(html[data-device='phone'] .more-menu .menu-trigger) {
     width: 36px;
     height: 36px;
   }

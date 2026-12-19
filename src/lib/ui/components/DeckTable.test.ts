@@ -128,10 +128,34 @@ describe('C3 DeckTable', () => {
     await tick();
     expect(onrename).toHaveBeenCalledWith('일본어');
 
-    const menuButtons = [...target.querySelectorAll<HTMLButtonElement>('.menu-pop button')];
-    menuButtons.find((button) => button.textContent?.trim() === '덱 수정')?.click();
-    menuButtons.find((button) => button.textContent?.trim() === '덱 삭제')?.click();
+    const deckMenu = target.querySelector<HTMLButtonElement>(
+      'tr.deck-row[data-deck-id="d1"] button[aria-haspopup="menu"]'
+    )!;
+    expect(deckMenu.getAttribute('aria-label')).toBe('JLPT N2 어휘 덱 메뉴');
+    expect(target.querySelector('details.deck-menu')).toBeNull();
+
+    deckMenu.click();
+    await tick();
+    await tick();
+    const editItem = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent?.trim() === '덱 수정'
+    );
+    expect(editItem).not.toBeUndefined();
+    editItem?.click();
+    await tick();
     expect(onedit).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }));
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+
+    deckMenu.click();
+    await tick();
+    await tick();
+    const deleteItem = [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent?.trim() === '덱 삭제'
+    );
+    expect(deleteItem).not.toBeUndefined();
+    deleteItem?.click();
+    await tick();
     expect(ondelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }));
+    expect(target.querySelector('[role="menu"]')).toBeNull();
   });
 });

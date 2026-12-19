@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
   import GroupMenu from './GroupMenu.svelte';
   import MenuItem from './MenuItem.svelte';
-  import MenuPanel from './MenuPanel.svelte';
+  import PopupMenu from './PopupMenu.svelte';
   import { hrefSuffix } from '../paths.js';
   import type { DeckSummary, GroupSummary } from '../state/home.svelte.js';
 
@@ -30,11 +30,6 @@
   function toggleGroup(name: string): void {
     collapsed = { ...collapsed, [name]: isExpanded(name) };
   }
-
-  function closeDeckMenu(event: MouseEvent): void {
-    const details = (event.currentTarget as HTMLElement | null)?.closest('details');
-    if (details) details.open = false;
-  }
 </script>
 
 {#snippet deckRow(deck: DeckSummary, nested: boolean)}
@@ -56,30 +51,32 @@
     </td>
     <td class="actions-cell">
       <div class="row-actions">
-        <details class="deck-menu">
-          <summary aria-label={`${deck.name} 덱 메뉴`}><Icon name="more" /></summary>
-          <div class="menu-pop">
-            <MenuPanel>
-              <MenuItem
-                onclick={(event) => {
-                  closeDeckMenu(event);
-                  onedit(deck);
-                }}
-              >
-                <Icon name="pencil" /> 덱 수정
-              </MenuItem>
-              <MenuItem
-                danger
-                onclick={(event) => {
-                  closeDeckMenu(event);
-                  ondelete(deck);
-                }}
-              >
-                <Icon name="trash" /> 덱 삭제
-              </MenuItem>
-            </MenuPanel>
-          </div>
-        </details>
+        <PopupMenu label={`${deck.name} 덱 메뉴`} class="deck-menu">
+          {#snippet trigger()}
+            <Icon name="more" />
+          {/snippet}
+          {#snippet children({ close })}
+            <MenuItem
+              role="menuitem"
+              onclick={() => {
+                close();
+                onedit(deck);
+              }}
+            >
+              <Icon name="pencil" /> 덱 수정
+            </MenuItem>
+            <MenuItem
+              role="menuitem"
+              danger
+              onclick={() => {
+                close();
+                ondelete(deck);
+              }}
+            >
+              <Icon name="trash" /> 덱 삭제
+            </MenuItem>
+          {/snippet}
+        </PopupMenu>
       </div>
     </td>
   </tr>
@@ -367,35 +364,17 @@
     background: var(--dims-soft);
   }
 
-  .deck-menu {
-    position: relative;
-  }
-
-  .deck-menu summary {
-    list-style: none;
-    display: grid;
-    place-items: center;
+  :global(.deck-menu .menu-trigger) {
     width: 32px;
     height: 32px;
-    border-radius: var(--dims-radius-sm);
-    color: var(--dims-ink-muted);
-    cursor: pointer;
   }
 
-  .deck-menu summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .deck-menu summary:hover {
+  :global(.deck-menu .menu-trigger:hover) {
     background: var(--dims-active);
     color: var(--dims-ink);
   }
 
-  .menu-pop {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 4px);
-    z-index: 30;
+  :global(.deck-menu .menu-pop) {
     min-width: 132px;
   }
 
