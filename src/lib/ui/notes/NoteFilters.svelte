@@ -1,7 +1,7 @@
 <script lang="ts">
   import Checkbox from '../components/Checkbox.svelte';
   import Icon from '../components/Icon.svelte';
-  import Select from '../components/Select.svelte';
+  import NoteFilterSelect from './NoteFilterSelect.svelte';
   import { countAdvancedFilters, type DeckFilterOption, type NoteFilters } from './model.js';
   import type { NoteTypeRow } from '../../client/db/tables.js';
 
@@ -20,15 +20,50 @@
   } = $props();
 
   let open = $state(false);
-  let areaEl = $state<HTMLDivElement>();
+  let filterButton: HTMLButtonElement;
+  let panel = $state<HTMLDivElement>();
   const advancedCount = $derived(countAdvancedFilters(filters));
+  const deckChoices = $derived([{ value: 'all', label: '모든 덱' }, ...deckOptions]);
+  const typeChoices = $derived([
+    { value: 'all', label: '노트 유형' },
+    ...types.map(({ id, name }) => ({ value: id, label: name }))
+  ]);
+  const tagChoices = $derived([
+    { value: 'all', label: '태그' },
+    ...allTags.map((tag) => ({ value: tag, label: tag }))
+  ]);
+  const noteStates = [
+    { value: 'all', label: '전체' },
+    { value: 'active', label: '활성' },
+    { value: 'draft', label: '초안' },
+    { value: 'pending_delete', label: '삭제 대기' }
+  ] as const;
+  const cardStates = [
+    { value: 'all', label: '전체' },
+    { value: 'new', label: '신규' },
+    { value: 'learning', label: '학습 중' },
+    { value: 'review', label: '복습' },
+    { value: 'relearning', label: '재학습' }
+  ] as const;
+  const suspensionChoices = [
+    { value: 'all', label: '전체' },
+    { value: 'yes', label: '보류만' },
+    { value: 'no', label: '보류 제외' }
+  ] as const;
 
   function onWindowKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && open) open = false;
+    if (event.key !== 'Escape' || !open || event.defaultPrevented) return;
+    const path = event.composedPath();
+    if (!panel || (!path.includes(panel) && !path.includes(filterButton))) return;
+    event.preventDefault();
+    open = false;
+    filterButton.focus({ preventScroll: true });
   }
 
-  function onWindowClick(event: MouseEvent) {
-    if (open && areaEl && !areaEl.contains(event.target as Node)) open = false;
+  function closeOutsidePanel(event: Event) {
+    if (!open || !panel) return;
+    const path = event.composedPath();
+    if (!path.includes(panel) && !path.includes(filterButton)) open = false;
   }
 
   function update<K extends keyof NoteFilters>(key: K, value: NoteFilters[K]) {
@@ -50,9 +85,9 @@
   }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} onclick={onWindowClick} />
+<svelte:window onkeydown={onWindowKeydown} onclickcapture={closeOutsidePanel} />
 
-<div class="filter-area" bind:this={areaEl}>
+<div class="filter-area">
   <section class="filters" aria-label="노트 필터">
     <label class="search">
       <span class="sr-only">검색</span>
@@ -66,50 +101,35 @@
     </label>
 
     <div class="filter-chips">
-      <label class="select-chip deck-filter">
-        <span class="sr-only">그룹·덱</span>
-        <Select
-          class="chip-select"
-          size="filter"
+      <div class="select-chip deck-filter">
+        <NoteFilterSelect
+          chip
+          label="그룹·덱"
           value={filters.deck}
-          onchange={(event) => update('deck', event.currentTarget.value)}
-        >
-          <option value="all">모든 덱</option>
-          {#each deckOptions as option (option.value)}
-            <option value={option.value}>{option.label}</option>
-          {/each}
-        </Select>
-      </label>
+          options={deckChoices}
+          onchange={(value) => update('deck', value)}
+        />
+      </div>
 
-      <label class="select-chip type-filter">
-        <span class="sr-only">노트 유형</span>
-        <Select
-          class="chip-select"
-          size="filter"
+      <div class="select-chip type-filter">
+        <NoteFilterSelect
+          chip
+          label="노트 유형"
           value={filters.notetype}
-          onchange={(event) => update('notetype', event.currentTarget.value)}
-        >
-          <option value="all">노트 유형</option>
-          {#each types as type (type.id)}
-            <option value={type.id}>{type.name}</option>
-          {/each}
-        </Select>
-      </label>
+          options={typeChoices}
+          onchange={(value) => update('notetype', value)}
+        />
+      </div>
 
-      <label class="select-chip tag-filter">
-        <span class="sr-only">태그</span>
-        <Select
-          class="chip-select"
-          size="filter"
+      <div class="select-chip tag-filter">
+        <NoteFilterSelect
+          chip
+          label="태그"
           value={filters.tag}
-          onchange={(event) => update('tag', event.currentTarget.value)}
-        >
-          <option value="all">태그</option>
-          {#each allTags as tag (tag)}
-            <option value={tag}>{tag}</option>
-          {/each}
-        </Select>
-      </label>
+          options={tagChoices}
+          onchange={(value) => update('tag', value)}
+        />
+      </div>
 
       <span class="chip-action">
         <button
@@ -130,8 +150,12 @@
           class:active={open || advancedCount > 0}
           aria-label="필터"
           aria-expanded={open}
-          aria-controls="note-filter-panel"
-          onclick={() => (open = !open)}
+          aria-controls={open ? 'note-filter-panel' : undefined}
+          bind:this={filterButton}
+          onclick={() => {
+            open = !open;
+            if (open) filterButton.focus({ preventScroll: true });
+          }}
         >
           <Icon name="filter" />
           <span class="filter-label">필터</span>
@@ -145,55 +169,47 @@
   </section>
 
   {#if open}
-    <div class="filter-panel" id="note-filter-panel" role="region" aria-label="상세 필터">
+    <div
+      class="filter-panel"
+      id="note-filter-panel"
+      role="region"
+      aria-label="상세 필터"
+      bind:this={panel}
+    >
       <div class="filter-panel-head">
         <strong>필터</strong>
         <button type="button" class="ghost reset" onclick={reset}>필터 초기화</button>
       </div>
 
-      <label class="panel-field">
-        <span>노트 상태</span>
-        <Select
-          size="standard"
+      <div class="panel-field">
+        <span aria-hidden="true">노트 상태</span>
+        <NoteFilterSelect
+          label="노트 상태"
           value={filters.status}
-          onchange={(event) => update('status', event.currentTarget.value as NoteFilters['status'])}
-        >
-          <option value="all">전체</option>
-          <option value="active">활성</option>
-          <option value="draft">초안</option>
-          <option value="pending_delete">삭제 대기</option>
-        </Select>
-      </label>
+          options={noteStates}
+          onchange={(value) => update('status', value)}
+        />
+      </div>
 
-      <label class="panel-field">
-        <span>카드 상태</span>
-        <Select
-          size="standard"
+      <div class="panel-field">
+        <span aria-hidden="true">카드 상태</span>
+        <NoteFilterSelect
+          label="카드 상태"
           value={filters.cardState}
-          onchange={(event) =>
-            update('cardState', event.currentTarget.value as NoteFilters['cardState'])}
-        >
-          <option value="all">전체</option>
-          <option value="new">신규</option>
-          <option value="learning">학습 중</option>
-          <option value="review">복습</option>
-          <option value="relearning">재학습</option>
-        </Select>
-      </label>
+          options={cardStates}
+          onchange={(value) => update('cardState', value)}
+        />
+      </div>
 
-      <label class="panel-field">
-        <span>보류</span>
-        <Select
-          size="standard"
+      <div class="panel-field">
+        <span aria-hidden="true">보류</span>
+        <NoteFilterSelect
+          label="보류"
           value={filters.suspended}
-          onchange={(event) =>
-            update('suspended', event.currentTarget.value as NoteFilters['suspended'])}
-        >
-          <option value="all">전체</option>
-          <option value="yes">보류만</option>
-          <option value="no">보류 제외</option>
-        </Select>
-      </label>
+          options={suspensionChoices}
+          onchange={(value) => update('suspended', value)}
+        />
+      </div>
 
       <label class="check">
         <Checkbox
@@ -276,10 +292,6 @@
     min-width: 0;
   }
 
-  .select-chip :global(.select-field) {
-    display: grid;
-  }
-
   .type-filter {
     flex-basis: 132px;
     width: 132px;
@@ -321,6 +333,10 @@
 
   .filter-chevron {
     display: inline-flex;
+  }
+
+  .filter-button[aria-expanded='true'] .filter-chevron {
+    transform: rotate(180deg);
   }
 
   .filter-button.active {
@@ -460,7 +476,7 @@
       padding: 9px 0;
     }
 
-    .filter-chips :global(.chip-select select) {
+    .filter-chips :global(.select-trigger) {
       height: 26px;
       min-height: 26px;
       padding: 4px 8px;
@@ -472,8 +488,10 @@
       line-height: 1.45;
     }
 
-    .filter-chips :global(.chip-select .select-chevron) {
-      right: 8px;
+    .filter-chips :global(.select-trigger::after) {
+      content: '';
+      position: absolute;
+      inset: -9px 0;
     }
 
     .filter-chips button {
@@ -508,15 +526,15 @@
       min-height: var(--dims-field-h);
     }
 
-    .deck-filter :global(.select-field) {
+    .deck-filter :global(.filter-select) {
       max-width: 92px;
     }
 
-    .type-filter :global(.select-field) {
+    .type-filter :global(.filter-select) {
       max-width: 86px;
     }
 
-    .tag-filter :global(.select-field) {
+    .tag-filter :global(.filter-select) {
       max-width: 64px;
     }
 
@@ -597,7 +615,7 @@
     padding: 9px 0;
   }
 
-  :global(html[data-device='phone']) .filter-chips :global(.chip-select select) {
+  :global(html[data-device='phone']) .filter-chips :global(.select-trigger) {
     height: 26px;
     min-height: 26px;
     padding: 4px 8px;
@@ -609,8 +627,10 @@
     line-height: 1.45;
   }
 
-  :global(html[data-device='phone']) .filter-chips :global(.chip-select .select-chevron) {
-    right: 8px;
+  :global(html[data-device='phone']) .filter-chips :global(.select-trigger::after) {
+    content: '';
+    position: absolute;
+    inset: -9px 0;
   }
 
   :global(html[data-device='phone']) .filter-chips button {
@@ -645,15 +665,15 @@
     min-height: var(--dims-field-h);
   }
 
-  :global(html[data-device='phone']) .deck-filter :global(.select-field) {
+  :global(html[data-device='phone']) .deck-filter :global(.filter-select) {
     max-width: 92px;
   }
 
-  :global(html[data-device='phone']) .type-filter :global(.select-field) {
+  :global(html[data-device='phone']) .type-filter :global(.filter-select) {
     max-width: 86px;
   }
 
-  :global(html[data-device='phone']) .tag-filter :global(.select-field) {
+  :global(html[data-device='phone']) .tag-filter :global(.filter-select) {
     max-width: 64px;
   }
 

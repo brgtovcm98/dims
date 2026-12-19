@@ -47,10 +47,38 @@ test('C11b templates: block template add/move/style edit saves a new version', a
   test.setTimeout(90_000);
   const isPhone = testInfo.project.name.includes('phone');
   const typeName = unique('C11b Block Type');
-  const custom = await seedCustomType({ name: typeName, definition: BASE_TEMPLATE });
+  const longFieldName = '응용문제풀이와추가설명을포함하는긴이름의필드';
+  const custom = await seedCustomType({
+    name: typeName,
+    definition: {
+      ...BASE_TEMPLATE,
+      fields: [
+        ...BASE_TEMPLATE.fields,
+        { id: 'explanation', name: longFieldName, kind: 'markdown', required: false }
+      ]
+    }
+  });
   const page = await openWithSession(context, { name: 'C11b block device' });
   await waitForHome(page);
   await openTemplateTab(page, custom.typeId, typeName);
+
+  const palette = page.getByRole('complementary', { name: '필드' });
+  const fieldName = palette.getByText(longFieldName, { exact: true });
+  const front = page.getByRole('region', { name: '앞면 블록' });
+  await expect(fieldName).toBeVisible();
+  expect(
+    await fieldName.evaluate(
+      (name) => name.scrollWidth <= name.clientWidth && name.scrollHeight <= name.clientHeight
+    )
+  ).toBe(true);
+  await expect(front).toBeVisible();
+  await expect(page.getByRole('region', { name: '뒷면 블록' })).toBeVisible();
+  if (!isPhone) {
+    const paletteBox = await palette.boundingBox();
+    const frontBox = await front.boundingBox();
+    expect(paletteBox!.width).toBeGreaterThan(frontBox!.width);
+    expect(paletteBox!.y).toBe(frontBox!.y);
+  }
 
   if (isPhone) {
     await expect(page.locator('.editor-page .mobile-template-label')).toBeVisible();

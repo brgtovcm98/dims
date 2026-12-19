@@ -15,14 +15,24 @@ test('C6 note list: one-line filter bar opens the remaining filters and uses car
 }, testInfo) => {
   const deckId = await seedDeck({ name: unique('C6 Filter Deck') });
   const front = unique('C6 filter note');
+  const proposal = unique('C6 filter proposal');
+  const isPhone = testInfo.project.name.includes('phone');
   await seedNote({
     deckId,
     notetype: 'basic',
     fields: { front, back: 'filter back' },
     tags: ['c6-filter']
   });
+  if (!isPhone) {
+    await seedNote({
+      deckId,
+      notetype: 'basic',
+      fields: { front: proposal, back: 'proposal back' },
+      status: 'draft',
+      tags: ['c6-filter']
+    });
+  }
 
-  const isPhone = testInfo.project.name.includes('phone');
   const page = await openWithSession(context, { path: '/notes' });
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
     timeout: 20_000
@@ -34,6 +44,13 @@ test('C6 note list: one-line filter bar opens the remaining filters and uses car
   }
   await expect(await revealNoteRow(page, front)).toBeVisible();
 
+  const tagFilter = page.getByRole('combobox', { name: '태그' });
+  await tagFilter.click();
+  const tags = page.getByRole('listbox', { name: '태그' });
+  await tags.getByRole('option', { name: 'c6-filter', exact: true }).click();
+  await expect(tags).toBeHidden();
+  await expect(tagFilter).toHaveAccessibleDescription('c6-filter');
+
   await page.getByRole('button', { name: /^필터/ }).click();
   const panel = page.getByRole('region', { name: '상세 필터' });
   await expect(panel).toBeVisible();
@@ -44,6 +61,53 @@ test('C6 note list: one-line filter bar opens the remaining filters and uses car
   await expect(panel.getByRole('button', { name: '필터 초기화' })).toBeVisible();
   await expect(page.getByText(/^\d+ \/ \d+개$/)).toBeVisible();
   await expectNoHorizontalOverflow(page);
+
+  const filterButton = page.getByRole('button', { name: '필터', exact: true });
+  if (!isPhone) {
+    await page.getByRole('button', { name: 'AI 검토' }).click();
+    await expect(panel).toBeHidden();
+    await filterButton.click();
+  }
+
+  const matchingRow = isPhone
+    ? page.locator('li.note-card').filter({ hasText: front })
+    : page.getByRole('button', { name: `${proposal} 앞뒤 미리보기` });
+  await expect(matchingRow).toBeVisible();
+
+  const cardState = panel.getByRole('combobox', { name: '카드 상태' });
+  const options = page.getByRole('listbox', { name: '카드 상태' });
+  await cardState.click();
+  await expect(options).toBeVisible();
+  await page.getByRole('heading', { name: '노트', exact: true }).click();
+  await expect(options).toBeHidden();
+  await expect(panel).toBeHidden();
+  await expect(filterButton).toHaveAttribute('aria-expanded', 'false');
+
+  await filterButton.click();
+  await cardState.press('ArrowDown');
+  await cardState.press('End');
+  await cardState.press('Enter');
+  await expect(options).toBeHidden();
+  await expect(cardState).toHaveText('재학습');
+  await expect(cardState).toBeFocused();
+  await expect(matchingRow).toBeHidden();
+
+  await cardState.press('Space');
+  await expect(options.getByRole('option', { name: '재학습', selected: true })).toBeVisible();
+  await options.getByRole('option', { name: '신규' }).click();
+  await expect(cardState).toHaveText('신규');
+  await expect(panel).toBeVisible();
+  await expect(matchingRow).toBeVisible();
+
+  await cardState.press('ArrowDown');
+  await cardState.press('Home');
+  await cardState.press('Escape');
+  await expect(options).toBeHidden();
+  await expect(cardState).toHaveText('신규');
+  await expect(panel).toBeVisible();
+  await cardState.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(filterButton).toBeFocused();
 });
 
 test('C6 bulk bar: suspends and moves one selected note through the D08 dialog', async ({
@@ -301,7 +365,7 @@ test('C6 touch targets expose a 44px hit area on phone and desktop row menus', a
     expect(filterHit.hit, `filter button hit area ${JSON.stringify(filterHit)}`).toBe(true);
 
     const deckChip = page.locator('.filter-chips .deck-filter');
-    const deckSelect = deckChip.locator('select');
+    const deckSelect = deckChip.getByRole('combobox', { name: '그룹·덱' });
     await deckSelect.scrollIntoViewIfNeeded();
     const selectRect = await deckSelect.evaluate((el) => {
       const rect = el.getBoundingClientRect();

@@ -47,7 +47,7 @@ describe('NoteFilters (P04 C6)', () => {
     for (const label of ['노트 상태', '카드 상태', '보류', '거머리만']) {
       expect(panel?.textContent).toContain(label);
     }
-    expect(panel?.querySelectorAll('select')).toHaveLength(3);
+    expect(panel?.querySelectorAll('[role="combobox"]')).toHaveLength(3);
     const leech = panel?.querySelector<HTMLInputElement>('input[type="checkbox"]');
     expect(leech?.checked).toBe(true);
 
@@ -60,6 +60,8 @@ describe('NoteFilters (P04 C6)', () => {
     expect(
       target.querySelector<HTMLInputElement>('#note-filter-panel input[type="checkbox"]')?.checked
     ).toBe(false);
-    expect(target.querySelector<HTMLSelectElement>('#note-filter-panel select')?.value).toBe('all');
+    expect(target.querySelector('#note-filter-panel [role="combobox"] .value')?.textContent).toBe(
+      '전체'
+    );
   });
 });

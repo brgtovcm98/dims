@@ -8,6 +8,7 @@ const read = (relative: string) => readFileSync(join(root, relative), 'utf8');
 
 const noteList = read('notes/NoteList.svelte');
 const noteFilters = read('notes/NoteFilters.svelte');
+const noteFilterSelect = read('notes/NoteFilterSelect.svelte');
 const noteCardList = read('notes/NoteCardList.svelte');
 const bulkActionBar = read('notes/BulkActionBar.svelte');
 const noteEditor = read('notes/NoteEditor.svelte');
@@ -85,7 +86,9 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(noteFilters).toMatch(
       /input\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s
     );
-    expect(noteFilters).toContain("import Select from '../components/Select.svelte';");
+    expect(noteFilterSelect).toMatch(
+      /\.select-trigger\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;/s
+    );
     expect(noteFilters).toMatch(
       /\.filter-chips\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/s
     );
@@ -298,7 +301,7 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     );
     expect(noteFilters).toMatch(/\.select-chip\s*\{[^}]*padding:\s*9px 0;/s);
     expect(noteFilters).toMatch(
-      /\.filter-chips :global\(\.chip-select select\)\s*\{[^}]*height:\s*26px;[^}]*padding:\s*4px 8px;[^}]*border-radius:\s*999px;/s
+      /\.filter-chips :global\(\.select-trigger\)\s*\{[^}]*height:\s*26px;[^}]*padding:\s*4px 8px;[^}]*border-radius:\s*999px;/s
     );
     expect(noteFilters).toMatch(
       /\.filter-chips button\s*\{[^}]*height:\s*26px;[^}]*min-height:\s*26px;[^}]*padding:\s*4px 8px;[^}]*border:\s*1px solid var\(--dims-line\);[^}]*border-radius:\s*999px;[^}]*background:\s*var\(--dims-soft\);[^}]*font-size:\s*11px;[^}]*font-weight:\s*500;[^}]*line-height:\s*1\.45;/s
@@ -1091,16 +1094,15 @@ describe('Figma design final A (H 2절, J 10절)', () => {
     );
   });
 
-  it('uses shared Button/Select filter specs on the note list', () => {
+  it('uses shared Button and filter control dimensions on the note list', () => {
     expect(noteList).toMatch(/<a class="primary" href=\{resolve\('\/\(local\)\/notes\/new'\)\}>/);
     expect(noteList).toMatch(/\.head-actions \.primary\s*\{[^}]*min-width:\s*116px;/s);
     expect(noteList).toMatch(
       /\.primary\s*\{[^}]*min-height:\s*var\(--dims-button-h\);[^}]*padding:\s*0 var\(--dims-button-pad-x\);[^}]*border-radius:\s*var\(--dims-button-radius\);[^}]*font-size:\s*var\(--dims-button-font-size\);[^}]*font-weight:\s*var\(--dims-button-font-weight\);[^}]*line-height:\s*var\(--dims-button-line-height\);[^}]*letter-spacing:\s*var\(--dims-button-letter-spacing\);/s
     );
-    expect(noteFilters).toMatch(/class="chip-select"\s*size="filter"/);
-    expect(noteFilters.match(/size="filter"/g)?.length).toBe(3);
-    expect(selectComponent).toMatch(
-      /\.filter select\s*\{[^}]*height:\s*var\(--dims-field-filter-h\);/s
+    expect(noteFilters.match(/<NoteFilterSelect\s+chip\s/g)?.length).toBe(3);
+    expect(noteFilterSelect).toMatch(
+      /\.chip \.select-trigger\s*\{[^}]*height:\s*var\(--dims-field-filter-h\);/s
     );
     expect(noteFilters).toMatch(
       /\.filter-button\s*\{[^}]*min-width:\s*127px;[^}]*font-size:\s*var\(--dims-text-14\);[^}]*font-weight:\s*var\(--dims-font-weight-medium\);/s
