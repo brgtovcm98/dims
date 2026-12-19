@@ -113,4 +113,42 @@ test('tablet 768px: home, study and note list avoid overflow and keep the detail
     expect((previewBox?.x ?? 0) + (previewBox?.width ?? 0)).toBeLessThanOrEqual(768);
     await expectNoHorizontalOverflow(page);
   });
+
+  await test.step('note editor tablet single column', async () => {
+    await page.goto('/notes/new');
+    await expect(page.getByRole('heading', { name: '노트 추가', exact: true })).toBeVisible({
+      timeout: 20_000
+    });
+    await expect(page.locator('#field-front')).toBeVisible();
+    const editorBody = page.locator('.editor:not(.panel) .editor-body');
+    await expect
+      .poll(() =>
+        editorBody.evaluate(
+          (el) => getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length
+        )
+      )
+      .toBe(1);
+    const paneBox = await page.locator('.editor:not(.panel) .editor-pane').boundingBox();
+    const previewBox = await page.locator('.editor:not(.panel) .preview-pane').boundingBox();
+    expect(previewBox?.y ?? 0).toBeGreaterThanOrEqual((paneBox?.y ?? 0) + (paneBox?.height ?? 0));
+    expect(previewBox?.x ?? 0).toBeLessThanOrEqual((paneBox?.x ?? 0) + 1);
+
+    const formGrid = page.locator('.form-grid.page');
+    await expect
+      .poll(() =>
+        formGrid.evaluate(
+          (el) => getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length
+        )
+      )
+      .toBe(2);
+    const typeLabelBox = await formGrid.locator('.label-row label').boundingBox();
+    expect(typeLabelBox?.height ?? 0).toBeLessThan(30);
+    const deckLabelBox = await formGrid.locator('.deck-field > label').boundingBox();
+    expect(deckLabelBox?.height ?? 0).toBeLessThan(30);
+
+    const toolbar = page.locator('.format-toolbar');
+    await expect(toolbar).toBeVisible();
+    expect(await toolbar.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(false);
+    await expectNoHorizontalOverflow(page);
+  });
 });
