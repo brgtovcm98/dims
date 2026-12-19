@@ -74,7 +74,7 @@ async function fieldMenuAction(
   fieldName: string,
   action: '삭제' | '위로 이동' | '아래로 이동'
 ): Promise<void> {
-  await page.locator(`summary[aria-label="${fieldName} 필드 메뉴"]`).click();
+  await page.locator(`button[aria-label="${fieldName} 필드 메뉴"]`).click();
   await page.getByRole('menuitem', { name: `${fieldName} ${action}`, exact: true }).click();
 }
 

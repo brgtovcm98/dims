@@ -1442,7 +1442,13 @@
     border-radius: var(--dims-radius-lg);
   }
 
-  @media (min-width: 768px) {
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .editor:not(.panel) .editor-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (min-width: 1024px) {
     .editor:not(.panel) .editor-body {
       grid-template-columns: minmax(0, 508fr) minmax(0, 396fr);
       align-items: start;

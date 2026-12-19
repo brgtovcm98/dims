@@ -349,7 +349,8 @@ describe('NoteTypeEditor template tab integration (P09)', () => {
     const extraFieldRow = [...target.querySelectorAll('tbody tr')].find(
       (row) => row.querySelector('button[aria-label="Extra 표시 이름 편집"]') !== null
     )!;
-    extraFieldRow.querySelector<HTMLElement>('summary[aria-label="Extra 필드 메뉴"]')!.click();
+    extraFieldRow.querySelector<HTMLButtonElement>('button[aria-label="Extra 필드 메뉴"]')!.click();
+    await flush();
     extraFieldRow.querySelector<HTMLButtonElement>('button[aria-label="Extra 삭제"]')!.click();
     await waitFor(() => target.textContent?.includes('참조하는 템플릿이 있습니다') ?? false);
     expect(target.textContent).toContain('새 방향');

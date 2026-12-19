@@ -99,6 +99,7 @@
     font-size: var(--dims-text-sm);
     font-weight: 600;
     color: var(--dims-ink);
+    white-space: nowrap;
   }
 
   .label-mobile {
