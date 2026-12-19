@@ -517,8 +517,8 @@ test('P06 entry paths: settings data tab and P04 more menu open /import', async 
   await expect(page.getByRole('heading', { name: '노트', exact: true })).toBeVisible({
     timeout: 20_000
   });
-  await page.locator('details.more-menu summary[aria-label="더보기"]').click();
-  const moreImport = page.locator('details.more-menu a[href="/import"]');
+  await page.locator('.notes-more-menu button[aria-label="더보기"]').click();
+  const moreImport = page.locator('.notes-more-menu a[href="/import"]');
   await expect(moreImport).toBeVisible();
   await moreImport.click();
   await expect(page).toHaveURL(/\/import$/);

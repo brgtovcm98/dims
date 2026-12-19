@@ -123,11 +123,21 @@ describe('NoteList single-row delete confirmation (D04)', () => {
     instances.push(mount(NoteList, { target }));
 
     await waitFor(() => target.querySelector('table [data-note-row]') !== null);
+    const rowMenuTrigger = target.querySelector<HTMLButtonElement>(
+      'button[aria-label="見直す 더보기"]'
+    )!;
+    expect(rowMenuTrigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    rowMenuTrigger.click();
+    await flush();
+    expect(rowMenuTrigger.getAttribute('aria-expanded')).toBe('true');
     const deleteButton = [
       ...target.querySelectorAll<HTMLButtonElement>('.row-menu-pop button')
     ].find((button) => button.textContent?.trim() === '삭제');
     expect(deleteButton).toBeTruthy();
     deleteButton!.click();
+    await flush();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
 
     await waitFor(() => target.querySelector('[role="dialog"]') !== null);
     const dialog = target.querySelector<HTMLElement>('[role="dialog"]')!;

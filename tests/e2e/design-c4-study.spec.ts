@@ -57,7 +57,7 @@ test('C4 study: header, remaining line, D07 help and completion card', async ({ 
     await expect(menu).toContainText('보류');
     await expect(menu).toContainText('평가 도움말');
     await expect(menu).not.toContainText('노트 편집');
-    await page.getByRole('button', { name: '평가 도움말', exact: true }).click();
+    await page.getByRole('menuitem', { name: '평가 도움말', exact: true }).click();
   } else {
     await page.locator('.help-link').click();
   }

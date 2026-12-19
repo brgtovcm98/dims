@@ -43,12 +43,10 @@ async function setMoreMenuWithKeyboard(
   open: boolean
 ): Promise<void> {
   await tabTo(page, /더보기/);
-  const details = page.locator('details.more');
-  const isOpen = await details.evaluate((element) => (element as HTMLDetailsElement).open);
+  const trigger = page.locator('.study-header .more .menu-trigger');
+  const isOpen = (await trigger.getAttribute('aria-expanded')) === 'true';
   if (isOpen !== open) await page.keyboard.press('Enter');
-  await expect
-    .poll(() => details.evaluate((element) => (element as HTMLDetailsElement).open))
-    .toBe(open);
+  await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe(open ? 'true' : 'false');
 }
 
 test('scenario 1: login, create a deck and note, study one cycle with all ratings', async ({
@@ -431,7 +429,7 @@ test('scenario 10: the scenario 1 flow works with keyboard only', async ({ page 
       .toBe(reviewsBefore + 1);
     await expect(ratingButton).toHaveCount(0, { timeout: 10_000 });
     await setMoreMenuWithKeyboard(page, true);
-    await tabTo(page, /되돌리기/);
+    await expect(page.getByRole('menuitem', { name: '되돌리기', exact: true })).toBeFocused();
     const undosBefore = (await localRows<{ id: string }>(page, 'review_undo')).length;
     await page.keyboard.press('Enter');
     await expect

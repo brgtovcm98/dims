@@ -3,7 +3,7 @@
   import Button from '../components/Button.svelte';
   import Icon from '../components/Icon.svelte';
   import MenuItem from '../components/MenuItem.svelte';
-  import MenuPanel from '../components/MenuPanel.svelte';
+  import PopupMenu from '../components/PopupMenu.svelte';
   import Select from '../components/Select.svelte';
 
   let {
@@ -20,8 +20,7 @@
     onDeleteTemplate,
     onMoveTemplate,
     onRenameTemplate,
-    onRequestMode,
-    onMenuClose
+    onRequestMode
   }: {
     definition: NoteTypeDefinition;
     readonly: boolean;
@@ -37,7 +36,6 @@
     onMoveTemplate: (id: string, delta: -1 | 1) => void;
     onRenameTemplate: (event: Event) => void;
     onRequestMode: (mode: 'blocks' | 'html') => void;
-    onMenuClose: (event: Event) => void;
   } = $props();
 </script>
 
@@ -64,66 +62,70 @@
   <Button variant="secondary" disabled={readonly} onclick={onAddTemplate}>+ 템플릿 추가</Button>
 
   {#if activeTemplate}
-    <details class="template-menu">
-      <summary aria-label="템플릿 메뉴" class:disabled={readonly}>
+    <PopupMenu
+      label="템플릿 메뉴"
+      align="left"
+      class="template-menu"
+      menuClass="template-pop"
+      triggerClass={readonly ? 'disabled' : ''}
+    >
+      {#snippet trigger()}
         <Icon name="more" size={18} />
-      </summary>
-      <div class="menu-pop template-pop">
-        <MenuPanel role="menu">
-          <label class="menu-name-field">
-            <span>방향 이름</span>
-            <input
-              type="text"
-              value={activeTemplate.name}
-              disabled={readonly}
-              aria-label="방향 이름"
-              oninput={onRenameTemplate}
-            />
-          </label>
-          <MenuItem
-            role="menuitem"
+      {/snippet}
+      {#snippet children({ close })}
+        <label class="menu-name-field">
+          <span>방향 이름</span>
+          <input
+            type="text"
+            value={activeTemplate.name}
             disabled={readonly}
-            onclick={(event) => {
-              onMenuClose(event);
-              onDuplicateTemplate();
-            }}
-          >
-            <Icon name="copy" size={15} /> 복제
-          </MenuItem>
-          <MenuItem
-            role="menuitem"
-            disabled={readonly || selectedIndex === 0}
-            onclick={(event) => {
-              onMenuClose(event);
-              onMoveTemplate(activeTemplate.id, -1);
-            }}
-          >
-            ↑ 위로 이동
-          </MenuItem>
-          <MenuItem
-            role="menuitem"
-            disabled={readonly || selectedIndex === definition.templates.length - 1}
-            onclick={(event) => {
-              onMenuClose(event);
-              onMoveTemplate(activeTemplate.id, 1);
-            }}
-          >
-            ↓ 아래로 이동
-          </MenuItem>
-          <MenuItem
-            role="menuitem"
-            danger
-            disabled={readonly || definition.templates.length <= 1}
-            onclick={(event) => {
-              onMenuClose(event);
-              onDeleteTemplate();
-            }}
-          >
-            <Icon name="trash" size={15} /> 삭제
-          </MenuItem>
-        </MenuPanel>
-      </div>
-    </details>
+            aria-label="방향 이름"
+            oninput={onRenameTemplate}
+          />
+        </label>
+        <MenuItem
+          role="menuitem"
+          disabled={readonly}
+          onclick={() => {
+            close();
+            onDuplicateTemplate();
+          }}
+        >
+          <Icon name="copy" size={15} /> 복제
+        </MenuItem>
+        <MenuItem
+          role="menuitem"
+          disabled={readonly || selectedIndex === 0}
+          onclick={() => {
+            close();
+            onMoveTemplate(activeTemplate.id, -1);
+          }}
+        >
+          ↑ 위로 이동
+        </MenuItem>
+        <MenuItem
+          role="menuitem"
+          disabled={readonly || selectedIndex === definition.templates.length - 1}
+          onclick={() => {
+            close();
+            onMoveTemplate(activeTemplate.id, 1);
+          }}
+        >
+          ↓ 아래로 이동
+        </MenuItem>
+        <MenuItem
+          role="menuitem"
+          danger
+          disabled={readonly || definition.templates.length <= 1}
+          onclick={() => {
+            close();
+            onDeleteTemplate();
+          }}
+        >
+          <Icon name="trash" size={15} /> 삭제
+        </MenuItem>
+      {/snippet}
+    </PopupMenu>
   {/if}
 
   {#if activeTemplate}
@@ -188,35 +190,23 @@
     align-items: center;
   }
 
-  .template-menu {
-    position: relative;
+  :global(.template-toolbar .template-menu) {
     flex: 0 0 auto;
   }
 
-  .template-menu > summary {
-    display: grid;
-    place-items: center;
-    list-style: none;
-    cursor: pointer;
-    color: var(--dims-ink-muted);
-  }
-
-  .template-menu > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .template-menu > summary {
+  :global(.template-toolbar .template-menu .menu-trigger) {
     width: 36px;
     height: 40px;
     border-radius: var(--dims-radius-sm);
+    color: var(--dims-ink-muted);
   }
 
-  .template-menu > summary:hover {
+  :global(.template-toolbar .template-menu .menu-trigger:hover) {
     background: var(--dims-soft);
     color: var(--dims-ink);
   }
 
-  .template-menu > summary.disabled {
+  :global(.template-toolbar .template-menu .menu-trigger.disabled) {
     opacity: 0.5;
   }
 
@@ -279,17 +269,9 @@
     font-size: var(--dims-text-xs);
   }
 
-  .menu-pop {
-    position: absolute;
+  :global(.template-toolbar .template-menu .menu-pop) {
     top: calc(100% + 6px);
-    right: 0;
     z-index: 20;
-    min-width: 194px;
-  }
-
-  .template-pop {
-    left: 0;
-    right: auto;
     min-width: 220px;
   }
 

@@ -325,7 +325,7 @@ test('C6 touch targets expose a 44px hit area on phone and desktop row menus', a
     return;
   }
 
-  const rowMenu = page.locator('tbody tr .row-menu summary').first();
+  const rowMenu = page.locator('tbody tr .row-menu .menu-trigger').first();
   await expect(rowMenu).toBeVisible();
   const menuHit = await inspectHitArea(rowMenu);
   expect(menuHit.hit, 'row menu hit area').toBe(true);

@@ -310,7 +310,7 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     );
     const noteTable = read('notes/NoteTable.svelte');
     expect(noteTable).toMatch(
-      /\.row-menu summary::after\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
+      /:global\(\.table-wrap \.row-menu \.menu-trigger::after\)\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
     );
     expect(noteTable).not.toMatch(/td\.deck\s*\{[^}]*display:\s*-webkit-box;/s);
     expect(noteTable).toMatch(
@@ -318,7 +318,7 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     );
     const noteTypeList = read('notetypes/NoteTypeList.svelte');
     expect(noteTypeList).toMatch(
-      /:global\(\.more-menu \.menu-trigger::after\)\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
+      /:global\(\.types-page \.more-menu \.menu-trigger::after\)\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
     );
     expect(noteTypeList).toMatch(
       /\.secondary-link\s*\{[^}]*flex:\s*0 0 auto;[^}]*white-space:\s*nowrap;/s
@@ -328,6 +328,64 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     expect(tabs).toMatch(
       /@media \(max-width: 767px\)[\s\S]*\.underline\.sm button\s*\{[^}]*min-height:\s*var\(--dims-field-h\);/s
     );
+  });
+
+  it('scopes shared PopupMenu trigger and menu :global rules to their caller', () => {
+    const callers = [
+      { name: 'GroupMenu', source: read('components/GroupMenu.svelte'), prefix: '.group-menu' },
+      { name: 'DeckTable', source: read('components/DeckTable.svelte'), prefix: '.deck-menu' },
+      {
+        name: 'NoteTypeFieldTable',
+        source: noteTypeFieldTable,
+        prefix: '.field-menu'
+      },
+      {
+        name: 'NoteTable',
+        source: read('notes/NoteTable.svelte'),
+        prefix: '.table-wrap .row-menu'
+      },
+      {
+        name: 'NoteList',
+        source: noteList,
+        prefix: '.notes-screen .notes-more-menu'
+      },
+      {
+        name: 'NoteTypeList',
+        source: noteTypeList,
+        prefix: '.types-page .more-menu'
+      },
+      {
+        name: 'StudyHeader',
+        source: read('components/StudyHeader.svelte'),
+        prefix: '.study-header .more'
+      },
+      {
+        name: 'BlockTemplateEditor',
+        source: blockTemplateEditor,
+        prefix: '.block-template-editor .block-menu'
+      },
+      {
+        name: 'BlockTemplateToolbar',
+        source: read('notetypes/BlockTemplateToolbar.svelte'),
+        prefix: '.template-toolbar .template-menu'
+      },
+      {
+        name: 'HtmlCssEditor',
+        source: htmlCssEditor,
+        prefix: '.html-css-editor .code-menu'
+      }
+    ];
+    for (const caller of callers) {
+      const selectors = [
+        ...caller.source.matchAll(/:global\(([^)]*(?:\.menu-trigger|\.menu-pop)[^)]*)\)/g)
+      ].map((match) => match[1]);
+      expect(selectors.length, caller.name).toBeGreaterThan(0);
+      for (const selector of selectors) {
+        expect(selector, `${caller.name}: ${selector}`).toContain(caller.prefix);
+      }
+    }
+    expect(noteList).toContain('class="notes-more-menu"');
+    expect(noteList).not.toContain('class="more-menu notes-more-menu"');
   });
 
   it('uses the Figma shared button spec and removes phone-size exceptions', () => {

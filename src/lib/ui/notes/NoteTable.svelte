@@ -15,7 +15,7 @@
   import Checkbox from '../components/Checkbox.svelte';
   import Icon from '../components/Icon.svelte';
   import MenuItem from '../components/MenuItem.svelte';
-  import MenuPanel from '../components/MenuPanel.svelte';
+  import PopupMenu from '../components/PopupMenu.svelte';
 
   let {
     rows,
@@ -143,22 +143,16 @@
     if (next >= 0) focusRow(next);
   }
 
-  function closeMenu(event: MouseEvent): void {
-    (event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
+  function placeRowMenu(rowId: string, trigger: HTMLButtonElement, menu: HTMLElement): void {
+    const scroller = scrollerEl;
+    if (!scroller) return;
+    const rowRect = trigger.getBoundingClientRect();
+    const scrollRect = scroller.getBoundingClientRect();
+    menuUpId = rowRect.bottom + (menu.offsetHeight || 84) > scrollRect.bottom - 4 ? rowId : null;
   }
 
-  function toggleMenu(event: Event, id: string): void {
-    const details = event.currentTarget as HTMLDetailsElement;
-    if (!details.open) {
-      if (menuUpId === id) menuUpId = null;
-      return;
-    }
-    const pop = details.querySelector<HTMLElement>('.row-menu-pop');
-    const scroller = scrollerEl;
-    if (!pop || !scroller) return;
-    const rowRect = details.getBoundingClientRect();
-    const scrollRect = scroller.getBoundingClientRect();
-    menuUpId = rowRect.bottom + (pop.offsetHeight || 84) > scrollRect.bottom - 4 ? id : null;
+  function clearRowMenuPlacement(rowId: string): void {
+    if (menuUpId === rowId) menuUpId = null;
   }
 </script>
 
@@ -272,36 +266,39 @@
               </td>
               <td class="due">{formatDue(row.nextDueAt, now, timezone)}</td>
               <td class="actions">
-                <details
-                  class="row-menu"
-                  class:up={menuUpId === row.id}
-                  ontoggle={(event) => toggleMenu(event, row.id)}
+                <PopupMenu
+                  label={`${row.sortText} 더보기`}
+                  title="더보기"
+                  class={`row-menu${menuUpId === row.id ? ' up' : ''}`}
+                  menuClass="row-menu-pop"
+                  onopen={({ trigger, menu }) => placeRowMenu(row.id, trigger, menu)}
+                  onclose={() => clearRowMenuPlacement(row.id)}
                 >
-                  <summary aria-label={`${row.sortText} 더보기`} title="더보기">
+                  {#snippet trigger()}
                     <Icon name="more" />
-                  </summary>
-                  <div class="row-menu-pop">
-                    <MenuPanel>
-                      <MenuItem
-                        onclick={(event) => {
-                          closeMenu(event);
-                          onEdit?.(row.id);
-                        }}
-                      >
-                        편집
-                      </MenuItem>
-                      <MenuItem
-                        danger
-                        onclick={(event) => {
-                          closeMenu(event);
-                          onDelete?.(row.id);
-                        }}
-                      >
-                        삭제
-                      </MenuItem>
-                    </MenuPanel>
-                  </div>
-                </details>
+                  {/snippet}
+                  {#snippet children({ close })}
+                    <MenuItem
+                      role="menuitem"
+                      onclick={() => {
+                        close();
+                        onEdit?.(row.id);
+                      }}
+                    >
+                      편집
+                    </MenuItem>
+                    <MenuItem
+                      role="menuitem"
+                      danger
+                      onclick={() => {
+                        close();
+                        onDelete?.(row.id);
+                      }}
+                    >
+                      삭제
+                    </MenuItem>
+                  {/snippet}
+                </PopupMenu>
               </td>
             </tr>
           {/each}
@@ -572,24 +569,17 @@
     overflow: visible;
   }
 
-  .row-menu {
-    position: relative;
+  :global(.table-wrap .row-menu) {
     display: inline-block;
   }
 
-  .row-menu summary {
+  :global(.table-wrap .row-menu .menu-trigger) {
     position: relative;
-    list-style: none;
-    display: grid;
-    place-items: center;
     width: 30px;
     height: 30px;
-    border-radius: var(--dims-radius-sm);
-    color: var(--dims-ink-muted);
-    cursor: pointer;
   }
 
-  .row-menu summary::after {
+  :global(.table-wrap .row-menu .menu-trigger::after) {
     content: '';
     position: absolute;
     left: 50%;
@@ -599,24 +589,18 @@
     transform: translate(-50%, -50%);
   }
 
-  .row-menu summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .row-menu summary:hover {
+  :global(.table-wrap .row-menu .menu-trigger:hover) {
     background: var(--dims-soft);
     color: var(--dims-ink);
   }
 
-  .row-menu-pop {
-    position: absolute;
-    right: 0;
+  :global(.table-wrap .row-menu .menu-pop) {
     top: 34px;
     z-index: 15;
     min-width: 112px;
   }
 
-  .row-menu.up .row-menu-pop {
+  :global(.table-wrap .row-menu.up .menu-pop) {
     top: auto;
     bottom: 34px;
   }

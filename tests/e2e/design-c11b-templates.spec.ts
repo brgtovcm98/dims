@@ -68,15 +68,15 @@ test('C11b templates: block template add/move/style edit saves a new version', a
   await exampleRow.getByRole('button', { name: '앞면에 추가', exact: true }).click();
   await expect(page.locator('.face-column[data-face="front"] .block-row')).toHaveCount(2);
 
-  await page.locator('summary[aria-label="예문 앞면 블록 메뉴"]').click();
-  const moveMenu = page.locator('details.block-menu[open]');
+  await page.getByRole('button', { name: '예문 앞면 블록 메뉴', exact: true }).click();
+  const moveMenu = page.locator('.block-menu .menu-pop');
   await moveMenu.getByRole('menuitem', { name: /위로 이동/ }).click();
   await expect(page.locator('.face-column[data-face="front"] .block-row').first()).toContainText(
     '예문'
   );
 
-  await page.locator('summary[aria-label="예문 앞면 블록 메뉴"]').click();
-  const styleMenu = page.locator('details.block-menu[open]');
+  await page.getByRole('button', { name: '예문 앞면 블록 메뉴', exact: true }).click();
+  const styleMenu = page.locator('.block-menu .menu-pop');
   await styleMenu.getByRole('menuitem', { name: /글자 스타일 변경/ }).click();
   await styleMenu.getByRole('menuitemradio', { name: '보조' }).click();
   await expect(page.locator('.face-column[data-face="front"] .block-row').first()).toContainText(

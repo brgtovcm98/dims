@@ -78,6 +78,7 @@ function render(
     sampleValues?: Record<string, string>;
     onLatest?: (definition: NoteTypeDefinition) => void;
     onSelect?: (templateId: string) => void;
+    externalSwap?: { show: NoteTypeDefinition; hide: NoteTypeDefinition };
   } = {}
 ): HTMLElement {
   const target = document.createElement('div');
@@ -91,7 +92,8 @@ function render(
         readonly: options.readonly ?? false,
         sampleValues: options.sampleValues,
         onLatest: options.onLatest,
-        onSelect: options.onSelect
+        onSelect: options.onSelect,
+        externalSwap: options.externalSwap
       }
     })
   );
@@ -119,14 +121,13 @@ function selectTemplate(target: HTMLElement, templateId: string): void {
 }
 
 async function openTemplateMenu(target: HTMLElement): Promise<HTMLElement> {
-  const details = target.querySelector<HTMLDetailsElement>('.template-menu');
-  if (!details) throw new Error('template menu missing');
-  const summary = details.querySelector('summary');
-  if (!summary) throw new Error('template menu summary missing');
-  fireEvent.click(summary);
-  details.open = true;
+  const root = target.querySelector<HTMLElement>('.template-menu');
+  if (!root) throw new Error('template menu missing');
+  const trigger = root.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+  if (!trigger) throw new Error('template menu trigger missing');
+  if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger);
   await flush();
-  const menu = details.querySelector<HTMLElement>('.menu-pop');
+  const menu = root.querySelector<HTMLElement>('.menu-pop');
   if (!menu) throw new Error('template menu popup missing');
   return menu;
 }
@@ -154,13 +155,11 @@ async function openBlockMenu(
   fieldName: string
 ): Promise<HTMLElement> {
   const row = blockRow(target, face, fieldName);
-  const details = row.querySelector<HTMLDetailsElement>('.block-menu');
-  const summary = details?.querySelector('summary');
-  if (!details || !summary) throw new Error(`block menu missing: ${fieldName}`);
-  fireEvent.click(summary);
-  details.open = true;
+  const trigger = row.querySelector<HTMLButtonElement>('.block-menu button[aria-haspopup="menu"]');
+  if (!trigger) throw new Error(`block menu missing: ${fieldName}`);
+  if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger);
   await flush();
-  const menu = details.querySelector<HTMLElement>('.menu-pop');
+  const menu = row.querySelector<HTMLElement>('.block-menu .menu-pop');
   if (!menu) throw new Error(`block menu popup missing: ${fieldName}`);
   return menu;
 }
@@ -341,6 +340,45 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
     expect(latest!.templates.some((template) => template.id === selected.at(-1))).toBe(true);
   });
 
+  it('clears block style submenu state when the row menu unmounts externally while the submenu is open', async () => {
+    const show = fixture();
+    const hide: NoteTypeDefinition = {
+      ...show,
+      templates: show.templates.map((template, index) =>
+        index === 0
+          ? {
+              id: template.id,
+              name: template.name,
+              mode: 'html',
+              front_html: '<div>{{용어}}</div>',
+              back_html: '<div>{{뜻}}</div>'
+            }
+          : template
+      )
+    };
+    const target = render({ externalSwap: { show, hide } });
+    await waitFor(() => target.querySelectorAll('.block-row').length === 5);
+
+    let menu = await openBlockMenu(target, 'front', '용어');
+    fireEvent.click(menuButton(menu, '글자 스타일 변경'));
+    await flush();
+    expect(blockRow(target, 'front', '용어').querySelector('.menu-heading')?.textContent).toBe(
+      '글자 스타일 변경'
+    );
+
+    const swap = target.querySelector<HTMLButtonElement>('button[data-testid="external-swap"]')!;
+    swap.click();
+    await flush();
+    expect(target.querySelectorAll('.block-row')).toHaveLength(0);
+
+    swap.click();
+    await flush();
+    await waitFor(() => target.querySelectorAll('.block-row').length === 5);
+    menu = await openBlockMenu(target, 'front', '용어');
+    expect(menu.querySelector('.menu-heading')).toBeNull();
+    expect(menuButton(menu, 'T 글자 스타일 변경')).toBeTruthy();
+  });
+
   it('shows the H 9-13 preview warning when only one direction loses its face', async () => {
     const target = render({
       sampleValues: {
@@ -478,7 +516,11 @@ describe('BlockTemplateEditor (H P09 blocks)', () => {
       button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     }
 
-    const nameInput = target.querySelector<HTMLInputElement>('input[aria-label="방향 이름"]')!;
+    const readonlyMenu = await openTemplateMenu(target);
+    const nameInput = readonlyMenu.querySelector<HTMLInputElement>(
+      'input[aria-label="방향 이름"]'
+    )!;
+    expect(nameInput.disabled).toBe(true);
     nameInput.value = '바뀐 이름';
     nameInput.dispatchEvent(new Event('input', { bubbles: true }));
 

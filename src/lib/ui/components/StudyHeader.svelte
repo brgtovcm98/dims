@@ -3,7 +3,7 @@
   import { resolve } from '$app/paths';
   import Icon from './Icon.svelte';
   import MenuItem from './MenuItem.svelte';
-  import MenuPanel from './MenuPanel.svelte';
+  import PopupMenu from './PopupMenu.svelte';
   import StatusBar from './StatusBar.svelte';
   import { studyState } from '../state/study.svelte.js';
 
@@ -17,7 +17,11 @@
     onhelp: () => void;
   } = $props();
 
-  function menuAction(action: () => void | Promise<void>): void {
+  function menuAction(
+    close: (restoreFocus?: boolean) => void,
+    action: () => void | Promise<void>
+  ): void {
+    close();
     void action();
   }
 </script>
@@ -59,30 +63,39 @@
         <Icon name="pencil" size={18} /><span class="edit-label">편집</span>
       </button>
     {/if}
-    <details class="more" bind:open={moreOpen}>
-      <summary aria-label="더보기"><Icon name="more" size={20} /></summary>
-      <div class="menu-pop">
-        <MenuPanel>
-          <MenuItem onclick={() => menuAction(() => studyState.undo())}>
-            <Icon name="undo" size={16} /> 되돌리기
-          </MenuItem>
-          <div class="menu-sep" role="separator"></div>
-          <MenuItem onclick={() => menuAction(() => studyState.buryCard())}>
-            <Icon name="bury" size={16} /> 카드 매장
-          </MenuItem>
-          <MenuItem onclick={() => menuAction(() => studyState.buryNote())}>
-            <Icon name="notes" size={16} /> 노트 매장
-          </MenuItem>
-          <MenuItem onclick={() => menuAction(() => studyState.suspendCurrent())}>
-            <Icon name="suspend" size={16} /> 보류
-          </MenuItem>
-          <div class="menu-sep" role="separator"></div>
-          <MenuItem onclick={onhelp}>
-            <Icon name="help" size={16} /> 평가 도움말
-          </MenuItem>
-        </MenuPanel>
-      </div>
-    </details>
+    <PopupMenu label="더보기" class="more" bind:open={moreOpen}>
+      {#snippet trigger()}
+        <Icon name="more" size={20} />
+      {/snippet}
+      {#snippet children({ close })}
+        <MenuItem role="menuitem" onclick={() => menuAction(close, () => studyState.undo())}>
+          <Icon name="undo" size={16} /> 되돌리기
+        </MenuItem>
+        <div class="menu-sep" role="separator"></div>
+        <MenuItem role="menuitem" onclick={() => menuAction(close, () => studyState.buryCard())}>
+          <Icon name="bury" size={16} /> 카드 매장
+        </MenuItem>
+        <MenuItem role="menuitem" onclick={() => menuAction(close, () => studyState.buryNote())}>
+          <Icon name="notes" size={16} /> 노트 매장
+        </MenuItem>
+        <MenuItem
+          role="menuitem"
+          onclick={() => menuAction(close, () => studyState.suspendCurrent())}
+        >
+          <Icon name="suspend" size={16} /> 보류
+        </MenuItem>
+        <div class="menu-sep" role="separator"></div>
+        <MenuItem
+          role="menuitem"
+          onclick={() => {
+            close();
+            onhelp();
+          }}
+        >
+          <Icon name="help" size={16} /> 평가 도움말
+        </MenuItem>
+      {/snippet}
+    </PopupMenu>
   </div>
 </header>
 
@@ -209,36 +222,21 @@
     background: var(--dims-soft);
   }
 
-  .more {
-    position: relative;
-  }
-
-  .more summary {
-    list-style: none;
-    display: grid;
-    place-items: center;
+  :global(.study-header .more .menu-trigger) {
     width: var(--dims-button-h);
     height: var(--dims-button-h);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
-    cursor: pointer;
     color: var(--dims-ink);
   }
 
-  .more summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .more summary:hover {
+  :global(.study-header .more .menu-trigger:hover) {
     background: var(--dims-soft);
   }
 
-  .menu-pop {
-    position: absolute;
-    right: 0;
+  :global(.study-header .more .menu-pop) {
     top: calc(100% + 6px);
-    z-index: 30;
     min-width: 194px;
   }
 
@@ -298,7 +296,7 @@
       display: none;
     }
 
-    .more summary {
+    :global(.study-header .more .menu-trigger) {
       width: 44px;
       height: 44px;
       border: 0;
@@ -306,7 +304,7 @@
       color: var(--dims-ink-muted);
     }
 
-    .menu-pop {
+    :global(.study-header .more .menu-pop) {
       top: calc(100% + 2px);
       min-width: 194px;
     }

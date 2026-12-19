@@ -73,11 +73,22 @@ describe('HtmlCssEditor', () => {
     expect(target.textContent).toContain('{{#필드}}');
     expect(target.querySelector('.editor-shell .editor-tabbar')).not.toBeNull();
     expect(target.querySelector('.editor-shell .issues')).not.toBeNull();
+    const codeMenuTrigger = target.querySelector<HTMLButtonElement>(
+      '.code-menu button[aria-haspopup="menu"]'
+    )!;
+    expect(codeMenuTrigger.getAttribute('aria-label')).toBe('코드 메뉴');
+    expect(target.querySelector('.code-menu [role="menu"]')).toBeNull();
+    codeMenuTrigger.click();
+    await flush();
+    expect(target.querySelector('.code-menu [role="menu"]')).not.toBeNull();
     expect(
-      [...target.querySelectorAll('details.code-menu [role="menuitem"]')].map((item) =>
+      [...target.querySelectorAll('.code-menu [role^="menuitem"]')].map((item) =>
         item.textContent?.replace(/\s+/g, ' ').trim()
       )
     ).toEqual(['시작 코드로 되돌리기', '문법 도움말']);
+    codeMenuTrigger.click();
+    await flush();
+    expect(target.querySelector('.code-menu [role="menu"]')).toBeNull();
     expect(target.querySelector('.version-notice')?.textContent).toContain(
       'CSS는 이 유형의 모든 HTML 템플릿에 적용됩니다. 스크립트는 실행하지 않습니다.'
     );

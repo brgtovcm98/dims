@@ -1087,15 +1087,15 @@ export async function rateCurrent(
 }
 
 export async function openMoreMenu(page: Page): Promise<void> {
-  const details = page.locator('details.more');
-  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
-    await page.locator('summary[aria-label="더보기"]').click();
+  const trigger = page.locator('.study-header .more .menu-trigger');
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click();
   }
 }
 
 export async function undoLast(page: Page): Promise<void> {
   await openMoreMenu(page);
-  await page.getByRole('button', { name: '되돌리기', exact: true }).click();
+  await page.getByRole('menuitem', { name: '되돌리기', exact: true }).click();
 }
 
 /** Tab until the focused element matches `pattern` (keyboard-only scenario). */
