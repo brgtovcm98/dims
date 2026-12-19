@@ -100,7 +100,9 @@ async function mountList(): Promise<HTMLElement> {
   targets.push(target);
   instances.push(mount(NoteTypeList, { target }));
   await waitFor(
-    () => target.querySelector('h1') !== null && target.querySelectorAll('.type-row').length > 1
+    () =>
+      target.querySelector('.list-actions .primary') !== null &&
+      target.querySelectorAll('.type-row').length > 1
   );
   return target;
 }
@@ -109,10 +111,15 @@ describe('NoteTypeList (C11a)', () => {
   it('separates custom and built-in sections and exposes shortcut/menu actions', async () => {
     const target = await mountList();
 
-    expect(target.querySelector('.desktop-header h1')?.textContent).toBe('노트 유형');
-    expect(target.querySelector('.mobile-top')?.textContent).toContain('노트 유형');
-    expect(target.querySelector('.mobile-top')?.textContent).toContain('설정');
-    expect(target.querySelector('.mobile-top')?.textContent).toContain('새 유형');
+    expect(target.querySelector('h1')).toBeNull();
+    expect(target.querySelector('.mobile-top')).toBeNull();
+    expect(target.querySelector('.back-settings')).toBeNull();
+    const create = target.querySelector('.list-actions .primary');
+    expect(create?.textContent).toContain('새 유형 만들기');
+    expect(create?.getAttribute('href')).toBe('/note-types/new');
+    const phoneCreate = target.querySelector('.list-actions .mobile-create');
+    expect(phoneCreate?.textContent).toContain('새 유형');
+    expect(phoneCreate?.getAttribute('href')).toBe('/note-types/new');
 
     const customSection = target.querySelector('[aria-label="사용자 정의"]')!;
     expect(customSection).not.toBeNull();

@@ -197,6 +197,34 @@ describe('NoteTypeEditor fields (P09)', () => {
     expect(buttonByLabel(target, '예문 삭제')).toBeTruthy();
   });
 
+  it('returns to the settings note types tab from the back button and missing-type link', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    instances.push(mount(NoteTypeEditor, { target, props: { typeId: 'custom' } }));
+
+    await waitFor(() => target.querySelectorAll('tbody tr').length === 2);
+    nav.goto.mockClear();
+    buttonByLabel(target, '노트 유형 목록으로').click();
+    await waitFor(() => nav.goto.mock.calls.length > 0);
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings?tab=types');
+
+    await editFieldName(target, 'Front', 'Word');
+    nav.goto.mockClear();
+    buttonByLabel(target, '노트 유형 목록으로').click();
+    await waitFor(() => document.querySelector('.dialog') !== null);
+    buttonByText(document.querySelector('.dialog') as HTMLElement, '나가기').click();
+    await waitFor(() => nav.goto.mock.calls.length > 0);
+    expect(nav.goto).toHaveBeenLastCalledWith('/settings?tab=types');
+
+    const missingTarget = document.createElement('div');
+    document.body.append(missingTarget);
+    targets.push(missingTarget);
+    instances.push(mount(NoteTypeEditor, { target: missingTarget, props: { typeId: 'missing' } }));
+    await waitFor(() => missingTarget.querySelector('a.link') !== null);
+    expect(missingTarget.querySelector('a.link')?.getAttribute('href')).toBe('/settings?tab=types');
+  });
+
   it('guards dirty internal navigation and browser back with confirmation', async () => {
     const target = document.createElement('div');
     document.body.append(target);

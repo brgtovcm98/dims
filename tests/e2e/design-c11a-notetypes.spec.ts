@@ -39,8 +39,13 @@ test('C11a note types: list sections, new type, fields table and new version con
   await waitForDeck(page, deckName);
 
   await page.goto('/note-types');
-  await expect(page.locator('.desktop-header h1')).toHaveText('노트 유형');
-  if (isPhone) await expect(page.locator('.mobile-top')).toBeVisible();
+  await expect(page).toHaveURL(/\/settings\?tab=types$/);
+  await expect(page.getByRole('heading', { name: '설정', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /노트 유형/ })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+  await expect(page.locator('.types-page h1')).toHaveCount(0);
   await expect(page.locator('section[aria-label="사용자 정의"]')).toBeVisible();
   await expect(page.locator('section[aria-label="기본 제공"]')).toBeVisible();
   await expect(page.locator('section[aria-label="기본 제공"] .builtin-row')).toHaveCount(4);
@@ -131,6 +136,11 @@ test('C11a note types: list sections, new type, fields table and new version con
   await expect(page.getByText('새 버전을 저장했습니다.', { exact: false })).toBeVisible();
 
   await page.goto('/note-types');
+  await expect(page).toHaveURL(/\/settings\?tab=types$/);
+  await expect(page.getByRole('tab', { name: /노트 유형/ })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
   const customCard = page.locator('li.type-row').filter({ hasText: typeName });
   await expect(customCard).toBeVisible();
   if (!isPhone) {

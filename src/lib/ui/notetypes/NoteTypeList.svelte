@@ -15,7 +15,6 @@
   import MenuItem from '../components/MenuItem.svelte';
   import PopupMenu from '../components/PopupMenu.svelte';
   import TextField from '../components/TextField.svelte';
-  import { hrefSuffix } from '../paths.js';
   import {
     buildNoteTypeListItems,
     builtinTypeDescription,
@@ -49,7 +48,6 @@
 
   let items = $derived(buildNoteTypeListItems({ types, versions, notes }));
   let sections = $derived(splitNoteTypeListItems(items));
-  const settingsHref = resolve(`/(local)/settings${hrefSuffix({ query: { tab: 'types' } })}`);
 
   let unsubscribe: (() => void) | null = null;
   let skeletonTimer: number | undefined;
@@ -197,27 +195,15 @@
   }
 </script>
 
-<svelte:head>
-  <title>노트 유형 · Dims</title>
-</svelte:head>
-
 <div class="types-page">
-  <header class="mobile-top">
-    <a class="mobile-back" href={settingsHref}>
-      <Icon name="chevronLeft" size={18} /> 설정
-    </a>
-    <h1 class="mobile-title">노트 유형</h1>
+  <div class="list-actions">
     <a class="mobile-create" href={resolve('/(local)/note-types/new')}>
       <Icon name="plus" size={15} /> 새 유형
     </a>
-  </header>
-
-  <header class="desktop-header">
-    <h1>노트 유형</h1>
     <a class="primary" href={resolve('/(local)/note-types/new')}>
       <Icon name="plus" size={16} /> 새 유형 만들기
     </a>
-  </header>
+  </div>
 
   {#if error}
     <p class="message error" role="alert">{error}</p>
@@ -380,12 +366,6 @@
         </ul>
       </section>
     {/if}
-
-    <div class="bottom-nav">
-      <a class="back-settings" href={settingsHref}>
-        <Icon name="back" size={16} /> 설정으로
-      </a>
-    </div>
   {/if}
 </div>
 
@@ -425,31 +405,22 @@
 <style>
   .types-page {
     width: 100%;
-    max-width: calc(var(--dims-page-w) + var(--dims-page-pad-x) * 2);
-    margin: 0 auto;
-    padding: 42px var(--dims-page-pad-x) var(--dims-space-4);
     display: grid;
     gap: var(--dims-space-3);
     min-width: 0;
   }
 
-  .mobile-top {
-    display: none;
-  }
-
-  .desktop-header {
+  .list-actions {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: var(--dims-space-2);
     padding-bottom: var(--dims-space-2);
     border-bottom: 1px solid var(--dims-line);
   }
 
-  h1 {
-    font-size: var(--dims-text-26);
-    line-height: var(--dims-leading-tight);
-    font-weight: var(--dims-font-weight-bold);
+  .mobile-create {
+    display: none;
   }
 
   .primary,
@@ -725,28 +696,7 @@
     opacity: 0.8;
   }
 
-  .bottom-nav {
-    padding-top: var(--dims-space-1);
-  }
-
-  .back-settings {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    min-height: var(--dims-button-h);
-    padding: 0 var(--dims-space-2);
-    border: 1px solid var(--dims-border);
-    border-radius: var(--dims-radius);
-    background: var(--dims-paper);
-    font-size: var(--dims-text-sm);
-    font-weight: 600;
-  }
-
   @media (min-width: 768px) and (max-width: 1023px) {
-    .types-page {
-      padding: 32px var(--dims-space-3) var(--dims-space-4);
-    }
-
     .builtin-row {
       grid-template-columns: 24px minmax(0, 1fr) auto;
       grid-template-areas:
@@ -779,48 +729,23 @@
 
   @media (max-width: 767px) {
     .types-page {
-      padding: 0 0 calc(84px + env(safe-area-inset-bottom));
       gap: var(--dims-space-2);
     }
 
-    .desktop-header,
+    .list-actions {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    .primary,
     .section-note,
-    .bottom-nav,
     .type-icon,
     .builtin-desc,
     .hint {
       display: none;
     }
 
-    .mobile-top {
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      align-items: center;
-      gap: var(--dims-space-1);
-      min-height: 56px;
-      padding: env(safe-area-inset-top) var(--dims-space-2) 0;
-      border-bottom: 1px solid var(--dims-line);
-      background: var(--dims-canvas);
-    }
-
-    .mobile-back {
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
-      color: var(--dims-ink-muted);
-      font-size: var(--dims-text-sm);
-      font-weight: 500;
-      white-space: nowrap;
-    }
-
-    .mobile-title {
-      color: var(--dims-ink);
-      font-size: var(--dims-text-16);
-      font-weight: var(--dims-font-weight-bold);
-    }
-
     .mobile-create {
-      justify-self: end;
       display: inline-flex;
       align-items: center;
       gap: 0.25rem;
@@ -835,7 +760,6 @@
     }
 
     .type-section {
-      padding: 0 var(--dims-space-2);
       gap: var(--dims-space-1);
     }
 
@@ -926,48 +850,23 @@
   }
 
   :global(html[data-device='phone']) .types-page {
-    padding: 0 0 calc(84px + env(safe-area-inset-bottom));
     gap: var(--dims-space-2);
   }
 
-  :global(html[data-device='phone']) .desktop-header,
+  :global(html[data-device='phone']) .list-actions {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  :global(html[data-device='phone']) .primary,
   :global(html[data-device='phone']) .section-note,
-  :global(html[data-device='phone']) .bottom-nav,
   :global(html[data-device='phone']) .type-icon,
   :global(html[data-device='phone']) .builtin-desc,
   :global(html[data-device='phone']) .hint {
     display: none;
   }
 
-  :global(html[data-device='phone']) .mobile-top {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: var(--dims-space-1);
-    min-height: 56px;
-    padding: env(safe-area-inset-top) var(--dims-space-2) 0;
-    border-bottom: 1px solid var(--dims-line);
-    background: var(--dims-canvas);
-  }
-
-  :global(html[data-device='phone']) .mobile-back {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    color: var(--dims-ink-muted);
-    font-size: var(--dims-text-sm);
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
-  :global(html[data-device='phone']) .mobile-title {
-    color: var(--dims-ink);
-    font-size: var(--dims-text-16);
-    font-weight: var(--dims-font-weight-bold);
-  }
-
   :global(html[data-device='phone']) .mobile-create {
-    justify-self: end;
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
@@ -982,7 +881,6 @@
   }
 
   :global(html[data-device='phone']) .type-section {
-    padding: 0 var(--dims-space-2);
     gap: var(--dims-space-1);
   }
 

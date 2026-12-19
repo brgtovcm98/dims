@@ -6,7 +6,7 @@
   import { SETTINGS_TABS, type SettingsTab } from './model.js';
   import { SettingsState } from './state.svelte.js';
   import GeneralSettingsSection from './GeneralSettingsSection.svelte';
-  import NoteTypesSection from './NoteTypesSection.svelte';
+  import NoteTypeList from '../notetypes/NoteTypeList.svelte';
   import DevicesSection from './DevicesSection.svelte';
   import McpTokensSection from './McpTokensSection.svelte';
   import DataBackupSection from './DataBackupSection.svelte';
@@ -53,26 +53,28 @@
   />
 
   <div id="settings-panel" class="panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`}>
-    {#if settingsState.legacyValuesAdjusted && settingsState.row}
-      <div class="legacy-notice">
-        <AlertBanner tone="warning" title="일부 값이 허용 범위를 벗어남">
-          저장 전에 직접 고쳐 주세요. 이 화면에서 테마를 바꾸거나 다른 화면에서 설정을 바꿀 때에도
-          허용 범위를 벗어난 값은 범위 안으로 조정되어 전송됩니다.
+    {#if tab === 'types'}
+      <NoteTypeList />
+    {:else}
+      {#if settingsState.legacyValuesAdjusted && settingsState.row}
+        <div class="legacy-notice">
+          <AlertBanner tone="warning" title="일부 값이 허용 범위를 벗어남">
+            저장 전에 직접 고쳐 주세요. 이 화면에서 테마를 바꾸거나 다른 화면에서 설정을 바꿀 때에도
+            허용 범위를 벗어난 값은 범위 안으로 조정되어 전송됩니다.
+          </AlertBanner>
+        </div>
+      {/if}
+      {#if showSkeleton && settingsState.loading && !settingsState.loadedAt}
+        <div class="skeleton-block skeleton" aria-hidden="true"></div>
+      {:else if settingsState.error && !settingsState.row}
+        <AlertBanner tone="alert" title="설정을 불러오지 못했습니다">
+          {settingsState.error}
         </AlertBanner>
-      </div>
-    {/if}
-    {#if showSkeleton && settingsState.loading && !settingsState.loadedAt}
-      <div class="skeleton-block skeleton" aria-hidden="true"></div>
-    {:else if settingsState.error && !settingsState.row}
-      <AlertBanner tone="alert" title="설정을 불러오지 못했습니다">
-        {settingsState.error}
-      </AlertBanner>
-    {:else if tab === 'types'}
-      <NoteTypesSection />
-    {:else if tab === 'tokens'}
-      <McpTokensSection />
-    {:else if tab === 'data'}
-      <DataBackupSection />
+      {:else if tab === 'tokens'}
+        <McpTokensSection />
+      {:else if tab === 'data'}
+        <DataBackupSection />
+      {/if}
     {/if}
     <GeneralSettingsSection
       {settingsState}

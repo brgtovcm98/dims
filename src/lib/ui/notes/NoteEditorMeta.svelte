@@ -4,6 +4,7 @@
   import DeckPicker from '../components/DeckPicker.svelte';
   import Icon from '../components/Icon.svelte';
   import Select from '../components/Select.svelte';
+  import { hrefSuffix } from '../paths.js';
 
   let {
     mode,
@@ -24,6 +25,8 @@
     onTypeChange: (event: Event) => void | Promise<void>;
     onDeckDirty: () => void;
   } = $props();
+
+  const settingsTypesHref = resolve(`/(local)/settings${hrefSuffix({ query: { tab: 'types' } })}`);
 </script>
 
 <div class="form-grid" class:panel={mode === 'panel'} class:page={mode !== 'panel'}>
@@ -44,7 +47,7 @@
   <div class="field-select type-field">
     <div class="label-row">
       <label for="note-type">노트 유형</label>
-      <a class="type-manage" href={resolve('/(local)/note-types')}>노트 유형 관리</a>
+      <a class="type-manage" href={settingsTypesHref}>노트 유형 관리</a>
     </div>
     <div class="type-select-wrap">
       <Select

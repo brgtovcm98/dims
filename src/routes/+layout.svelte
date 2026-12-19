@@ -32,8 +32,7 @@
   const path = $derived(page.url.pathname);
   const isLogin = $derived(path === '/login');
   const isStudy = $derived(path.startsWith('/study'));
-  // H 2절: phone P09 list uses its own top bar (bottom tabs stay); edit sub-screens hide both.
-  const isNoteTypes = $derived(path.startsWith('/note-types'));
+  // H 2절: phone P09 edit sub-screens hide the shared header and bottom tabs; the list is the settings tab.
   const isNoteTypeEdit = $derived(path.startsWith('/note-types/'));
   const showNav = $derived(mounted && !isLogin && !isStudy);
   const isHome = $derived(path === '/');
@@ -52,7 +51,7 @@
   const backupHref = resolve(
     `/(local)/settings${hrefSuffix({ query: { tab: COMMON_BANNER_LINKS.backup.tab } })}`
   );
-  const showMobileHeader = $derived(showNav && phone && !isNoteTypes);
+  const showMobileHeader = $derived(showNav && phone && !isNoteTypeEdit);
 
   function updateDevice(): void {
     phone = detectDevice() === 'phone';

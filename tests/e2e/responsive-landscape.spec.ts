@@ -78,8 +78,20 @@ test('phone landscape 844×390: home, study and note list keep bottom tabs witho
 
   await test.step('phone body screens stay on mobile rules in landscape', async () => {
     await page.goto('/note-types');
-    await expect(page.locator('.mobile-top')).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('.desktop-header')).toBeHidden();
+    await expect(page).toHaveURL(/\/settings\?tab=types$/);
+    await expect(page.locator('.settings-page')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.list-actions .mobile-create')).toBeVisible();
+    await expect(page.locator('header.mobile-header')).toBeVisible();
+    await expect(page.locator('nav.bottom')).toBeVisible();
+    await expect(page.locator('.types-page h1')).toHaveCount(0);
+    const tabsBox = await page.locator('.settings-page [role="tablist"]').boundingBox();
+    const sectionHeadBox = await page
+      .locator('.types-page .type-section .section-head')
+      .first()
+      .boundingBox();
+    const createBox = await page.locator('.types-page .list-actions .mobile-create').boundingBox();
+    expect(sectionHeadBox!.x).toBeCloseTo(tabsBox!.x, 0);
+    expect(createBox!.x + createBox!.width).toBeCloseTo(tabsBox!.x + tabsBox!.width, 0);
     await expectNoHorizontalOverflow(page);
 
     await page.goto('/note-types/basic');

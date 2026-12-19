@@ -51,7 +51,8 @@
         path === '/settings' ||
         path.startsWith('/settings/') ||
         path === '/import' ||
-        path.startsWith('/import/')
+        path.startsWith('/import/') ||
+        path.startsWith('/note-types/')
       );
     }
     return path === href;
