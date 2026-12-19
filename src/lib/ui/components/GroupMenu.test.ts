@@ -16,8 +16,7 @@ afterEach(async () => {
 });
 
 async function flush(): Promise<void> {
-  await tick();
-  await tick();
+  for (let index = 0; index < 8; index += 1) await tick();
 }
 
 function key(target: Element, name: string): void {

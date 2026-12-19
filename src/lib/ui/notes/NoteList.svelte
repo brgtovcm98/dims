@@ -41,7 +41,7 @@
   import NoteDeleteDialog from '../components/NoteDeleteDialog.svelte';
   import Tabs from '../components/Tabs.svelte';
   import MenuItem from '../components/MenuItem.svelte';
-  import MenuPanel from '../components/MenuPanel.svelte';
+  import PopupMenu from '../components/PopupMenu.svelte';
   import NoteCardList from './NoteCardList.svelte';
   import NoteEditor from './NoteEditor.svelte';
   import NoteFilterBar from './NoteFilters.svelte';
@@ -537,16 +537,22 @@
         <Icon name="plus" />
         노트 추가
       </a>
-      <details class="more-menu">
-        <summary class="more-button" aria-label="더보기" title="더보기">
+      <PopupMenu
+        label="더보기"
+        title="더보기"
+        class="notes-more-menu"
+        triggerClass="more-button"
+        menuClass="more-pop"
+      >
+        {#snippet trigger()}
           <Icon name="more" />
-        </summary>
-        <div class="more-pop">
-          <MenuPanel>
-            <MenuItem href={resolve('/(online)/import')}>임포트</MenuItem>
-          </MenuPanel>
-        </div>
-      </details>
+        {/snippet}
+        {#snippet children({ close })}
+          <MenuItem role="menuitem" href={resolve('/(online)/import')} onclick={() => close()}>
+            임포트
+          </MenuItem>
+        {/snippet}
+      </PopupMenu>
     </div>
   </header>
 
@@ -746,30 +752,16 @@
     flex: 0 0 auto;
   }
 
-  .more-menu {
-    position: relative;
-  }
-
-  .more-button {
-    list-style: none;
-    display: grid;
-    place-items: center;
+  :global(.notes-screen .notes-more-menu .menu-trigger) {
     width: 40px;
     height: 40px;
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius);
     background: var(--dims-paper);
     color: var(--dims-body);
-    cursor: pointer;
   }
 
-  .more-button::-webkit-details-marker {
-    display: none;
-  }
-
-  .more-pop {
-    position: absolute;
-    right: 0;
+  :global(.notes-screen .notes-more-menu .menu-pop) {
     top: 44px;
     z-index: 20;
     min-width: 140px;

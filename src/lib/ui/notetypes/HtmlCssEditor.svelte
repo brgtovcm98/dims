@@ -11,7 +11,7 @@
   import CardView from '../components/CardView.svelte';
   import Icon from '../components/Icon.svelte';
   import MenuItem from '../components/MenuItem.svelte';
-  import MenuPanel from '../components/MenuPanel.svelte';
+  import PopupMenu from '../components/PopupMenu.svelte';
   import Tabs from '../components/Tabs.svelte';
   import {
     analyzeTemplateCode,
@@ -274,10 +274,6 @@
     if (lineNumbersInitialized) displayedLineNumbers = activeLineNumbers;
   }
 
-  function closeCodeMenu(event: Event): void {
-    (event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
-  }
-
   function onCodeInput(tab: HtmlCssTab, event: Event): void {
     if (readonly) return;
     setCode(tab, (event.currentTarget as HTMLTextAreaElement).value);
@@ -452,34 +448,32 @@
             <Button variant="ghost" disabled={readonly} onclick={resetToStarter}>
               시작 코드로 되돌리기
             </Button>
-            <details class="code-menu">
-              <summary aria-label="코드 메뉴">
+            <PopupMenu label="코드 메뉴" class="code-menu" menuClass="code-pop">
+              {#snippet trigger()}
                 <Icon name="more" size={18} />
-              </summary>
-              <div class="menu-pop code-pop">
-                <MenuPanel role="menu">
-                  <MenuItem
-                    role="menuitem"
-                    disabled={readonly}
-                    onclick={(event) => {
-                      closeCodeMenu(event);
-                      resetToStarter();
-                    }}
-                  >
-                    <Icon name="undo" size={16} /> 시작 코드로 되돌리기
-                  </MenuItem>
-                  <MenuItem
-                    role="menuitem"
-                    onclick={(event) => {
-                      closeCodeMenu(event);
-                      helpOpen = !helpOpen;
-                    }}
-                  >
-                    <Icon name="help" size={16} /> 문법 도움말
-                  </MenuItem>
-                </MenuPanel>
-              </div>
-            </details>
+              {/snippet}
+              {#snippet children({ close })}
+                <MenuItem
+                  role="menuitem"
+                  disabled={readonly}
+                  onclick={() => {
+                    close();
+                    resetToStarter();
+                  }}
+                >
+                  <Icon name="undo" size={16} /> 시작 코드로 되돌리기
+                </MenuItem>
+                <MenuItem
+                  role="menuitem"
+                  onclick={() => {
+                    close();
+                    helpOpen = !helpOpen;
+                  }}
+                >
+                  <Icon name="help" size={16} /> 문법 도움말
+                </MenuItem>
+              {/snippet}
+            </PopupMenu>
           </div>
         </div>
 
@@ -772,35 +766,24 @@
     color: var(--dims-ink-muted);
   }
 
-  .code-menu {
-    position: relative;
+  :global(.html-css-editor .code-menu) {
     display: none;
   }
 
-  .code-menu > summary {
-    display: grid;
-    place-items: center;
+  :global(.html-css-editor .code-menu .menu-trigger) {
     width: 32px;
     height: 32px;
-    list-style: none;
     border-radius: var(--dims-radius-sm);
     color: var(--dims-ink-muted);
-    cursor: pointer;
   }
 
-  .code-menu > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .code-menu > summary:hover {
+  :global(.html-css-editor .code-menu .menu-trigger:hover) {
     background: var(--dims-soft);
     color: var(--dims-ink);
   }
 
-  .menu-pop {
-    position: absolute;
+  :global(.html-css-editor .code-menu .menu-pop) {
     top: calc(100% + 4px);
-    right: 0;
     z-index: 20;
     min-width: 194px;
   }
@@ -1211,7 +1194,7 @@
       display: none;
     }
 
-    .code-menu {
+    :global(.html-css-editor .code-menu) {
       display: block;
     }
 
@@ -1328,7 +1311,7 @@
     display: none;
   }
 
-  :global(html[data-device='phone']) .code-menu {
+  :global(html[data-device='phone'] .html-css-editor .code-menu) {
     display: block;
   }
 

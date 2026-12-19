@@ -84,12 +84,12 @@ async function openTemplatesTab(page: Page): Promise<void> {
 }
 
 async function renameTemplate(page: Page, name: string): Promise<void> {
-  const menuSummary = page.locator('summary[aria-label="템플릿 메뉴"]');
-  await menuSummary.click();
+  const menuTrigger = page.getByRole('button', { name: '템플릿 메뉴', exact: true });
+  await menuTrigger.click();
   const input = page.getByRole('textbox', { name: '방향 이름' });
   await input.fill(name);
   await expect(input).toHaveValue(name);
-  await menuSummary.click();
+  await menuTrigger.click();
 }
 
 async function paletteAddBlock(
@@ -118,11 +118,10 @@ async function blockMenuAction(
   const faceLabel = face === 'front' ? '앞면' : '뒷면';
   await page
     .locator(`.face-column[data-face="${face}"] .block-row`)
-    .filter({ has: page.locator(`summary[aria-label="${fieldName} ${faceLabel} 블록 메뉴"]`) })
-    .locator('summary')
+    .getByRole('button', { name: `${fieldName} ${faceLabel} 블록 메뉴`, exact: true })
     .click();
   await page
-    .locator('details.block-menu[open]')
+    .locator('.block-menu .menu-pop')
     .getByRole('menuitem', { name: new RegExp(action) })
     .click();
 }

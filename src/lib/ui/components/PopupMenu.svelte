@@ -7,6 +7,12 @@
     align = 'right',
     border = 'default',
     class: className = '',
+    triggerClass = '',
+    menuClass = '',
+    title,
+    open = $bindable(false),
+    onopen,
+    onclose,
     trigger,
     children
   }: {
@@ -14,28 +20,68 @@
     align?: 'right' | 'left';
     border?: 'default' | 'line';
     class?: string;
+    triggerClass?: string;
+    menuClass?: string;
+    title?: string;
+    open?: boolean;
+    onopen?: (elements: { trigger: HTMLButtonElement; menu: HTMLElement }) => void;
+    onclose?: () => void;
     trigger: Snippet;
     children: Snippet<[{ close: (restoreFocus?: boolean) => void }]>;
   } = $props();
 
-  let open = $state(false);
   let triggerEl = $state<HTMLButtonElement>();
   let menu = $state<HTMLDivElement>();
   const menuId = `popup-menu-${Math.random().toString(36).slice(2, 9)}`;
+  let openEdge: 'first' | 'last' = 'first';
+  let openSeq = 0;
+  let openActive = false;
 
   function items(): HTMLElement[] {
     if (!menu) return [];
-    return [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
+    return [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')].filter(
       (item) => !item.matches(':disabled, [aria-disabled="true"]')
     );
   }
 
-  async function showMenu(edge: 'first' | 'last' = 'first'): Promise<void> {
-    open = true;
+  async function animateOpen(): Promise<void> {
+    const seq = ++openSeq;
     await tick();
+    if (seq !== openSeq || !open) return;
+    if (triggerEl && menu) onopen?.({ trigger: triggerEl, menu });
+    await tick();
+    if (seq !== openSeq || !open) return;
     const list = items();
-    const target = edge === 'last' ? list[list.length - 1] : list[0];
+    const target = openEdge === 'last' ? list[list.length - 1] : list[0];
     target?.focus();
+  }
+
+  $effect(() => {
+    if (open) {
+      if (!openActive) {
+        openActive = true;
+        void animateOpen();
+      }
+    } else if (openActive) {
+      openActive = false;
+      openSeq += 1;
+      onclose?.();
+    }
+  });
+
+  $effect(() => {
+    return () => {
+      if (openActive) {
+        openActive = false;
+        openSeq += 1;
+        onclose?.();
+      }
+    };
+  });
+
+  function showMenu(edge: 'first' | 'last' = 'first'): void {
+    openEdge = edge;
+    open = true;
   }
 
   async function hideMenu(restoreFocus: boolean): Promise<void> {
@@ -53,20 +99,39 @@
 
   function toggleMenu(): void {
     if (open) void hideMenu(false);
-    else void showMenu();
+    else showMenu();
   }
 
   function onTriggerKeydown(event: KeyboardEvent): void {
+    if (open && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      void hideMenu(true);
+      return;
+    }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      void showMenu('first');
+      showMenu('first');
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      void showMenu('last');
+      showMenu('last');
     }
   }
 
   function onMenuKeydown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    const editable =
+      target instanceof HTMLElement &&
+      target.matches('input, textarea, select') &&
+      Boolean(menu?.contains(target));
+    if (editable) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        void hideMenu(true);
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -108,7 +173,8 @@
   function onWindowClick(event: MouseEvent): void {
     if (!open) return;
     const target = event.target as Node | null;
-    if (target && (triggerEl?.contains(target) || menu?.contains(target))) return;
+    if (!target) return;
+    if (triggerEl?.contains(target) || menu?.contains(target)) return;
     void hideMenu(false);
   }
 </script>
@@ -118,19 +184,20 @@
 <div class="popup-menu {className}">
   <button
     type="button"
-    class="menu-trigger"
+    class="menu-trigger {triggerClass}"
     bind:this={triggerEl}
     aria-haspopup="menu"
     aria-expanded={open}
     aria-controls={menuId}
     aria-label={label}
+    {title}
     onclick={toggleMenu}
     onkeydown={onTriggerKeydown}
   >
     {@render trigger()}
   </button>
   {#if open}
-    <div class="menu-pop" class:align-left={align === 'left'} bind:this={menu}>
+    <div class="menu-pop {menuClass}" class:align-left={align === 'left'} bind:this={menu}>
       <MenuPanel
         {border}
         id={menuId}

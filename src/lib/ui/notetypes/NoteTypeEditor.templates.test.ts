@@ -131,14 +131,13 @@ function selectTemplate(root: ParentNode, templateId: string): void {
 }
 
 async function openTemplateMenu(root: ParentNode): Promise<HTMLElement> {
-  const details = root.querySelector<HTMLDetailsElement>('.template-menu');
-  if (!details) throw new Error('template menu missing');
-  const summary = details.querySelector('summary');
-  if (!summary) throw new Error('template menu summary missing');
-  summary.click();
-  details.open = true;
+  const menuRoot = root.querySelector<HTMLElement>('.template-menu');
+  if (!menuRoot) throw new Error('template menu missing');
+  const trigger = menuRoot.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+  if (!trigger) throw new Error('template menu trigger missing');
+  if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
   await flush();
-  const menu = details.querySelector<HTMLElement>('.menu-pop');
+  const menu = menuRoot.querySelector<HTMLElement>('.menu-pop');
   if (!menu) throw new Error('template menu popup missing');
   return menu;
 }
@@ -161,13 +160,11 @@ async function blockMenuAction(
     (item) => item.dataset.blockFace === face && item.textContent?.includes(fieldName)
   );
   if (!row) throw new Error(`block row not found: ${face} ${fieldName}`);
-  const details = row.querySelector<HTMLDetailsElement>('.block-menu');
-  const summary = details?.querySelector('summary');
-  if (!details || !summary) throw new Error(`block menu missing: ${fieldName}`);
-  summary.click();
-  details.open = true;
+  const trigger = row.querySelector<HTMLButtonElement>('.block-menu button[aria-haspopup="menu"]');
+  if (!trigger) throw new Error(`block menu missing: ${fieldName}`);
+  if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
   await flush();
-  const menu = details.querySelector<HTMLElement>('.menu-pop');
+  const menu = row.querySelector<HTMLElement>('.block-menu .menu-pop');
   if (!menu) throw new Error(`block menu popup missing: ${fieldName}`);
   menuButton(menu, actionText).click();
   await flush();

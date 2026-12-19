@@ -103,7 +103,7 @@ test('phone landscape 844×390: home, study and note list keep bottom tabs witho
     await page.goto(`/study/${deckId}`);
     const cardArea = page.getByRole('group', { name: '학습 카드 (탭하면 정답 보기)' });
     await expect(cardArea).toBeVisible({ timeout: 20_000 });
-    await page.locator('summary[aria-label="더보기"]').click();
+    await page.locator('.study-header button[aria-label="더보기"]').click();
     await expect(page.locator('.menu-item').first()).toHaveCSS('min-height', '44px');
     await page.keyboard.press('Escape');
     await page.locator('.edit-button').first().click();

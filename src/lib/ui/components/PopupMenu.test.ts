@@ -13,8 +13,7 @@ afterEach(async () => {
 });
 
 async function flush(): Promise<void> {
-  await tick();
-  await tick();
+  for (let index = 0; index < 8; index += 1) await tick();
 }
 
 function key(target: Element, name: string): void {
@@ -28,6 +27,12 @@ function mountMenu(
     border?: 'default' | 'line';
     onaction?: (action: string) => void;
     disabledIndices?: number[];
+    itemRoles?: string[];
+    withInput?: boolean;
+    upward?: boolean;
+    onfirstfocus?: () => void;
+    onopen?: (elements: { trigger: HTMLButtonElement; menu: HTMLElement }) => void;
+    onclose?: () => void;
   } = {}
 ): HTMLElement {
   const target = document.createElement('div');
@@ -44,7 +49,7 @@ function triggerOf(target: ParentNode): HTMLButtonElement {
 }
 
 function itemsOf(target: ParentNode): HTMLElement[] {
-  return [...target.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  return [...target.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
 }
 
 describe('PopupMenu', () => {
@@ -250,6 +255,23 @@ describe('PopupMenu', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it('closes with Escape from the trigger while the menu is open with no focusable item', async () => {
+    const target = mountMenu({ disabledIndices: [0, 1, 2] });
+    await tick();
+    const trigger = triggerOf(target);
+    trigger.focus();
+    key(trigger, 'ArrowDown');
+    await flush();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(trigger);
+
+    key(trigger, 'Escape');
+    await flush();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('closes through close() when an item is activated', async () => {
     const onaction = vi.fn();
     const target = mountMenu({ onaction });
@@ -291,5 +313,183 @@ describe('PopupMenu', () => {
     triggerOf(target).click();
     await flush();
     expect(target.querySelector('.menu-pop')?.classList.contains('align-left')).toBe(true);
+  });
+
+  it('calls onopen after the menu is mounted and toggles caller placement class before focusing the first item', async () => {
+    let upAtFocus: boolean | null = null;
+    const onopen = vi.fn();
+    const onclose = vi.fn();
+    const target = mountMenu({
+      upward: true,
+      onopen,
+      onclose,
+      onfirstfocus: () => {
+        upAtFocus = target.querySelector('.harness-menu')?.classList.contains('up') ?? null;
+      }
+    });
+    await tick();
+    expect(onopen).not.toHaveBeenCalled();
+    const trigger = triggerOf(target);
+
+    trigger.click();
+    await flush();
+    expect(onopen).toHaveBeenCalledTimes(1);
+    const firstElements = onopen.mock.calls[0][0] as {
+      trigger: HTMLButtonElement;
+      menu: HTMLElement;
+    };
+    expect(firstElements.trigger).toBe(trigger);
+    expect(firstElements.menu).toBe(target.querySelector('.menu-pop'));
+    expect(firstElements.menu.isConnected).toBe(true);
+    expect(firstElements.menu.classList.contains('menu-pop')).toBe(true);
+    expect(target.querySelector('.harness-menu')?.classList.contains('up')).toBe(true);
+    expect(upAtFocus).toBe(true);
+    expect(document.activeElement).toBe(itemsOf(target)[0]);
+
+    trigger.click();
+    await flush();
+    expect(onclose).toHaveBeenCalledTimes(1);
+    expect(target.querySelector('.menu-pop')).toBeNull();
+    expect(target.querySelector('.harness-menu')?.classList.contains('up')).toBe(false);
+
+    trigger.click();
+    await flush();
+    expect(onopen).toHaveBeenCalledTimes(2);
+    expect(onopen.mock.calls[1][0].menu).not.toBe(firstElements.menu);
+    expect(upAtFocus).toBe(true);
+    expect(document.activeElement).toBe(itemsOf(target)[0]);
+  });
+
+  it('closes when an outside button removes itself during its click handler', async () => {
+    const target = mountMenu();
+    await tick();
+    const trigger = triggerOf(target);
+    trigger.click();
+    await flush();
+    const removing = target.querySelector<HTMLButtonElement>('[data-testid="outside-removing"]')!;
+    removing.click();
+    expect(removing.isConnected).toBe(false);
+    await flush();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('calls onclose once when the parent closes with bind:open and supports parent open', async () => {
+    const onopen = vi.fn();
+    const onclose = vi.fn();
+    const target = mountMenu({ onopen, onclose });
+    await tick();
+    const trigger = triggerOf(target);
+    target.querySelector<HTMLButtonElement>('[data-testid="parent-open"]')!.click();
+    await flush();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(onopen).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(itemsOf(target)[0]);
+
+    target.querySelector<HTMLButtonElement>('[data-testid="parent-close"]')!.click();
+    await flush();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls onclose once when unmounted while open', async () => {
+    const onclose = vi.fn();
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    const instance = mount(PopupMenuHarness, { target, props: { onclose } });
+    instances.push(instance);
+    await tick();
+    const trigger = triggerOf(target);
+    trigger.click();
+    await flush();
+    expect(target.querySelector('[role="menu"]')).not.toBeNull();
+
+    await unmount(instance);
+    instances.splice(instances.indexOf(instance), 1);
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it('includes menuitemradio and menuitemcheckbox in keyboard navigation', async () => {
+    const target = mountMenu({
+      itemRoles: ['menuitemradio', 'menuitem', 'menuitemcheckbox']
+    });
+    await tick();
+    const trigger = triggerOf(target);
+    trigger.focus();
+
+    key(trigger, 'ArrowDown');
+    await flush();
+    let items = itemsOf(target);
+    expect(items.map((item) => item.getAttribute('role'))).toEqual([
+      'menuitemradio',
+      'menuitem',
+      'menuitemcheckbox'
+    ]);
+    expect(document.activeElement).toBe(items[0]);
+
+    key(items[0], 'ArrowDown');
+    await flush();
+    expect(document.activeElement).toBe(items[1]);
+    key(items[1], 'ArrowDown');
+    await flush();
+    expect(document.activeElement).toBe(items[2]);
+    key(items[2], 'Home');
+    await flush();
+    expect(document.activeElement).toBe(items[0]);
+    key(items[0], 'End');
+    await flush();
+    expect(document.activeElement).toBe(items[2]);
+    key(items[2], 'Escape');
+    await flush();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    key(trigger, 'ArrowUp');
+    await flush();
+    items = itemsOf(target);
+    expect(document.activeElement).toBe(items[2]);
+    key(items[2], 'ArrowUp');
+    await flush();
+    expect(document.activeElement).toBe(items[1]);
+  });
+
+  it('leaves arrow, Home, End and Tab keys to a focused input inside the menu and closes on Escape', async () => {
+    const target = mountMenu({ withInput: true });
+    await tick();
+    const trigger = triggerOf(target);
+    trigger.click();
+    await flush();
+    const input = target.querySelector<HTMLInputElement>('input[aria-label="메뉴 입력"]')!;
+    input.focus();
+
+    for (const name of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
+      const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
+      input.dispatchEvent(event);
+      await flush();
+      expect(event.defaultPrevented).toBe(false);
+      expect(target.querySelector('[role="menu"]')).not.toBeNull();
+      expect(document.activeElement).toBe(input);
+    }
+
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    input.dispatchEvent(tab);
+    await flush();
+    expect(tab.defaultPrevented).toBe(false);
+    expect(target.querySelector('[role="menu"]')).not.toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    const escape = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true
+    });
+    input.dispatchEvent(escape);
+    await flush();
+    expect(escape.defaultPrevented).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });
