@@ -73,7 +73,7 @@ test('C11a note types: list sections, new type, fields table and new version con
   await expect(addDialog).toBeHidden();
   await expect(page.locator('table tbody tr')).toHaveCount(3);
 
-  await page.locator('summary[aria-label="예문 필드 메뉴"]').click();
+  await page.locator('button[aria-label="예문 필드 메뉴"]').click();
   await page.getByRole('menuitem', { name: '예문 위로 이동', exact: true }).click();
   await expect(page.locator('table tbody tr .field-name')).toHaveText(['단어', '예문', '뜻']);
 

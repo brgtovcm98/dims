@@ -123,10 +123,12 @@ function buttonByLabel(root: ParentNode, label: string): HTMLButtonElement {
   return button;
 }
 
-function summaryByLabel(root: ParentNode, label: string): HTMLElement {
-  const summary = root.querySelector<HTMLElement>(`summary[aria-label="${label}"]`);
-  if (!summary) throw new Error(`summary not found: ${label}`);
-  return summary;
+function fieldMenuTrigger(root: ParentNode, label: string): HTMLButtonElement {
+  const trigger = root.querySelector<HTMLButtonElement>(
+    `button[aria-haspopup="menu"][aria-label="${label}"]`
+  );
+  if (!trigger) throw new Error(`field menu trigger not found: ${label}`);
+  return trigger;
 }
 
 async function inputValue(input: HTMLInputElement, value: string): Promise<void> {
@@ -177,15 +179,21 @@ describe('NoteTypeEditor fields (P09)', () => {
     await waitFor(() => document.querySelector('.dialog') === null);
     await waitFor(() => target.querySelectorAll('tbody tr').length === 3);
 
+    fieldMenuTrigger(target, 'Front 필드 메뉴').click();
+    await flush();
     const firstRowDelete = buttonByLabel(target, 'Front 삭제');
     firstRowDelete.click();
     await waitFor(() => target.textContent?.includes('정렬 기준이라 삭제할 수 없습니다') ?? false);
     expect(target.querySelectorAll('tbody tr').length).toBe(3);
 
+    fieldMenuTrigger(target, 'Back 필드 메뉴').click();
+    await flush();
     const secondRowDelete = buttonByLabel(target, 'Back 삭제');
     secondRowDelete.click();
     await waitFor(() => target.textContent?.includes('참조하는 템플릿이 있습니다') ?? false);
     expect(target.querySelectorAll('tbody tr').length).toBe(3);
+    fieldMenuTrigger(target, '예문 필드 메뉴').click();
+    await flush();
     expect(buttonByLabel(target, '예문 삭제')).toBeTruthy();
   });
 
@@ -381,7 +389,7 @@ describe('NoteTypeEditor fields (P09)', () => {
     await waitFor(() => target.querySelectorAll('tbody tr').length === 2);
 
     await editFieldName(target, 'Front', 'Word');
-    summaryByLabel(target, 'Word 필드 메뉴').click();
+    fieldMenuTrigger(target, 'Word 필드 메뉴').click();
     await flush();
     buttonByLabel(target, 'Word 아래로 이동').click();
     await flush();
@@ -421,6 +429,53 @@ describe('NoteTypeEditor fields (P09)', () => {
     expect(nextDefinition.css).toBe(definition.css);
     expect(next.parent_id).toBe('v1');
   });
+  it('keeps the field menu as a button-driven menu, one at a time, closing on outside click and Escape', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    targets.push(target);
+    instances.push(mount(NoteTypeEditor, { target, props: { typeId: 'custom' } }));
+    await waitFor(() => target.querySelectorAll('tbody tr').length === 2);
+
+    const frontTrigger = fieldMenuTrigger(target, 'Front 필드 메뉴');
+    const backTrigger = fieldMenuTrigger(target, 'Back 필드 메뉴');
+    expect(frontTrigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(frontTrigger.getAttribute('aria-expanded')).toBe('false');
+    expect(target.querySelector('details.field-menu')).toBeNull();
+
+    frontTrigger.click();
+    await flush();
+    expect(frontTrigger.getAttribute('aria-expanded')).toBe('true');
+    expect(target.querySelectorAll('[role="menu"]')).toHaveLength(1);
+
+    backTrigger.click();
+    await flush();
+    expect(frontTrigger.getAttribute('aria-expanded')).toBe('false');
+    expect(backTrigger.getAttribute('aria-expanded')).toBe('true');
+    expect(target.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Back 삭제');
+
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
+    await flush();
+    expect(backTrigger.getAttribute('aria-expanded')).toBe('false');
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(backTrigger);
+
+    backTrigger.click();
+    await flush();
+    document.body.click();
+    await flush();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(backTrigger.getAttribute('aria-expanded')).toBe('false');
+
+    backTrigger.click();
+    await flush();
+    backTrigger.click();
+    await flush();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+  });
+
   it('shows numbered field order, Korean format labels and reorders only through the menu', async () => {
     const target = document.createElement('div');
     document.body.append(target);
@@ -450,10 +505,12 @@ describe('NoteTypeEditor fields (P09)', () => {
       '오디오'
     ]);
     expect(formatSelect.value).toBe('markdown');
-    expect(target.querySelector('button[aria-label="Front 위로 이동"]')).not.toBeNull();
+    expect(target.querySelector('button[aria-label="Front 위로 이동"]')).toBeNull();
     expect(target.textContent).not.toContain('입력 순서');
 
-    summaryByLabel(target, 'Front 필드 메뉴').click();
+    fieldMenuTrigger(target, 'Front 필드 메뉴').click();
+    await flush();
+    expect(target.querySelector('button[aria-label="Front 위로 이동"]')).not.toBeNull();
     buttonByLabel(target, 'Front 아래로 이동').click();
     await flush();
     expect(
