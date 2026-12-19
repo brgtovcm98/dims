@@ -127,8 +127,16 @@ describe('NoteTypeList (C11a)', () => {
     );
     expect(edit?.getAttribute('href')).toBe('/note-types/custom');
 
-    const menu = customSection.querySelector<HTMLDetailsElement>('details.type-menu')!;
-    expect(menu.querySelector('summary')?.getAttribute('aria-label')).toBe('Words 유형 메뉴');
+    const trigger = customSection.querySelector<HTMLButtonElement>(
+      'button[aria-label="Words 유형 메뉴"]'
+    )!;
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(customSection.querySelector('details.type-menu')).toBeNull();
+    trigger.click();
+    await flush();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const menu = customSection.querySelector<HTMLElement>('[role="menu"]')!;
     const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
     expect(items.map((item) => item.textContent?.trim())).toEqual(['이름 변경', '복제', '삭제']);
     expect(items[2]?.disabled).toBe(true);
@@ -141,8 +149,13 @@ describe('NoteTypeList (C11a)', () => {
     const runtime = getRuntime();
     const target = await mountList();
     const customSection = target.querySelector('[aria-label="사용자 정의"]')!;
-    const menu = customSection.querySelector<HTMLDetailsElement>('details.type-menu')!;
-    menu.open = true;
+    const trigger = customSection.querySelector<HTMLButtonElement>(
+      'button[aria-label="Words 유형 메뉴"]'
+    )!;
+    trigger.click();
+    await flush();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const menu = customSection.querySelector<HTMLElement>('[role="menu"]')!;
     expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(3);
 
     runtime.bus.emit(['note_type'], 'sync');
@@ -151,7 +164,7 @@ describe('NoteTypeList (C11a)', () => {
     await flush();
 
     expect(target.contains(menu)).toBe(true);
-    expect(menu.open).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(3);
   });
 

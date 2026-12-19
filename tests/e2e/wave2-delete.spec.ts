@@ -168,8 +168,8 @@ test('delete UI: P05/P04 note delete and P02 deck delete work offline and sync t
   await test.step('P02 delete deck offline with D02 counts', async () => {
     const deckRow = page.locator('tr.deck-row').filter({ hasText: deckToDeleteName });
     await expect(deckRow).toBeVisible();
-    await deckRow.locator('summary').click();
-    await deckRow.getByRole('button', { name: '덱 삭제', exact: true }).click();
+    await deckRow.getByRole('button', { name: `${deckToDeleteName} 덱 메뉴` }).click();
+    await deckRow.getByRole('menuitem', { name: '덱 삭제', exact: true }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: '덱을 삭제할까요?' })).toBeVisible();

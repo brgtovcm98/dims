@@ -62,8 +62,8 @@ test('C3 deck delete dialog shows the real note and card counts', async ({ conte
   await waitForHome(page);
   const deckRow = page.locator('tr.deck-row').filter({ hasText: deckName });
   await expect(deckRow).toBeVisible({ timeout: 20_000 });
-  await deckRow.locator('summary').click();
-  await deckRow.getByRole('button', { name: '덱 삭제', exact: true }).click();
+  await deckRow.getByRole('button', { name: `${deckName} 덱 메뉴` }).click();
+  await deckRow.getByRole('menuitem', { name: '덱 삭제', exact: true }).click();
 
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: '덱을 삭제할까요?' })).toBeVisible();

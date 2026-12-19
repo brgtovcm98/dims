@@ -3,7 +3,7 @@
   import Checkbox from '../components/Checkbox.svelte';
   import Icon from '../components/Icon.svelte';
   import MenuItem from '../components/MenuItem.svelte';
-  import MenuPanel from '../components/MenuPanel.svelte';
+  import PopupMenu from '../components/PopupMenu.svelte';
   import Radio from '../components/Radio.svelte';
   import Select from '../components/Select.svelte';
   import type { FieldKind, NoteTypeField } from '../../shared/types.js';
@@ -64,95 +64,7 @@
       cancelEditing(field);
     }
   }
-
-  let openFieldId = $state<string | null>(null);
-  let menu = $state<HTMLDivElement>();
-  let triggerEl = $state<HTMLButtonElement>();
-  const menuBase = Math.random().toString(36).slice(2, 9);
-
-  function menuIdFor(fieldId: string): string {
-    return `field-menu-${menuBase}-${fieldId}`;
-  }
-
-  function items(): HTMLElement[] {
-    return menu ? [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')] : [];
-  }
-
-  async function showMenu(
-    fieldId: string,
-    edge: 'first' | 'last' = 'first',
-    trigger?: HTMLButtonElement
-  ): Promise<void> {
-    if (trigger) triggerEl = trigger;
-    openFieldId = fieldId;
-    await tick();
-    const list = items();
-    (edge === 'last' ? list[list.length - 1] : list[0])?.focus();
-  }
-
-  async function hideMenu(fieldId: string, restoreFocus: boolean): Promise<void> {
-    if (openFieldId !== fieldId) return;
-    openFieldId = null;
-    if (restoreFocus) {
-      await tick();
-      triggerEl?.focus();
-    }
-  }
-
-  function toggleMenu(fieldId: string, trigger: HTMLButtonElement): void {
-    if (openFieldId === fieldId) void hideMenu(fieldId, false);
-    else void showMenu(fieldId, 'first', trigger);
-  }
-
-  function onTriggerKeydown(event: KeyboardEvent, fieldId: string): void {
-    const trigger = event.currentTarget as HTMLButtonElement;
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      void showMenu(fieldId, 'first', trigger);
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      void showMenu(fieldId, 'last', trigger);
-    }
-  }
-
-  function onMenuKeydown(event: KeyboardEvent, fieldId: string): void {
-    const list = items();
-    const current = list.indexOf(document.activeElement as HTMLElement);
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      list[(current + 1) % list.length]?.focus();
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      list[(current - 1 + list.length) % list.length]?.focus();
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      list[0]?.focus();
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      list[list.length - 1]?.focus();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      void hideMenu(fieldId, true);
-    } else if (event.key === 'Tab') {
-      void hideMenu(fieldId, false);
-    }
-  }
-
-  function onWindowClick(event: MouseEvent): void {
-    if (!openFieldId) return;
-    const target = event.target as Node | null;
-    if (
-      target &&
-      (menu?.contains(target) || (target instanceof Element && target.closest('.menu-trigger')))
-    ) {
-      return;
-    }
-    void hideMenu(openFieldId, false);
-  }
 </script>
-
-<svelte:window onclick={onWindowClick} />
 
 <div class="field-table-wrap dims-card">
   <table>
@@ -248,65 +160,46 @@
           </td>
           {#if !readOnly}
             <td class="menu-cell">
-              <div class="field-menu">
-                <button
-                  type="button"
-                  class="menu-trigger"
-                  data-field-menu={field.id}
-                  aria-haspopup="menu"
-                  aria-expanded={openFieldId === field.id}
-                  aria-controls={menuIdFor(field.id)}
-                  aria-label={`${field.name || '필드'} 필드 메뉴`}
-                  onclick={(event) => toggleMenu(field.id, event.currentTarget)}
-                  onkeydown={(event) => onTriggerKeydown(event, field.id)}
-                >
+              <PopupMenu label={`${field.name || '필드'} 필드 메뉴`} class="field-menu">
+                {#snippet trigger()}
                   <Icon name="more" size={18} />
-                </button>
-                {#if openFieldId === field.id}
-                  <div class="menu-pop" bind:this={menu}>
-                    <MenuPanel
-                      role="menu"
-                      id={menuIdFor(field.id)}
-                      tabindex={-1}
-                      onkeydown={(event) => onMenuKeydown(event, field.id)}
-                    >
-                      <MenuItem
-                        role="menuitem"
-                        danger
-                        aria-label={`${field.name || '필드'} 삭제`}
-                        onclick={() => {
-                          void hideMenu(field.id, false);
-                          onRemoveField(field);
-                        }}
-                      >
-                        <Icon name="trash" size={15} /> 삭제
-                      </MenuItem>
-                      <MenuItem
-                        role="menuitem"
-                        aria-label={`${field.name || '필드'} 위로 이동`}
-                        disabled={index === 0}
-                        onclick={() => {
-                          void hideMenu(field.id, false);
-                          onMoveField(index, -1);
-                        }}
-                      >
-                        ↑ 위로
-                      </MenuItem>
-                      <MenuItem
-                        role="menuitem"
-                        aria-label={`${field.name || '필드'} 아래로 이동`}
-                        disabled={index === fields.length - 1}
-                        onclick={() => {
-                          void hideMenu(field.id, false);
-                          onMoveField(index, 1);
-                        }}
-                      >
-                        ↓ 아래로
-                      </MenuItem>
-                    </MenuPanel>
-                  </div>
-                {/if}
-              </div>
+                {/snippet}
+                {#snippet children({ close })}
+                  <MenuItem
+                    role="menuitem"
+                    danger
+                    aria-label={`${field.name || '필드'} 삭제`}
+                    onclick={() => {
+                      close();
+                      onRemoveField(field);
+                    }}
+                  >
+                    <Icon name="trash" size={15} /> 삭제
+                  </MenuItem>
+                  <MenuItem
+                    role="menuitem"
+                    aria-label={`${field.name || '필드'} 위로 이동`}
+                    disabled={index === 0}
+                    onclick={() => {
+                      close();
+                      onMoveField(index, -1);
+                    }}
+                  >
+                    ↑ 위로
+                  </MenuItem>
+                  <MenuItem
+                    role="menuitem"
+                    aria-label={`${field.name || '필드'} 아래로 이동`}
+                    disabled={index === fields.length - 1}
+                    onclick={() => {
+                      close();
+                      onMoveField(index, 1);
+                    }}
+                  >
+                    ↓ 아래로
+                  </MenuItem>
+                {/snippet}
+              </PopupMenu>
             </td>
           {/if}
         </tr>
@@ -495,36 +388,23 @@
     text-align: right;
   }
 
-  .field-menu {
-    position: relative;
+  :global(.field-menu) {
     display: inline-block;
     text-align: left;
   }
 
-  .menu-trigger {
-    display: grid;
-    place-items: center;
+  :global(.field-menu .menu-trigger) {
     width: 32px;
     height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--dims-radius-sm);
-    background: transparent;
-    color: var(--dims-ink-muted);
-    cursor: pointer;
   }
 
-  .menu-trigger:hover,
-  .menu-trigger[aria-expanded='true'] {
+  :global(.field-menu .menu-trigger:hover),
+  :global(.field-menu .menu-trigger[aria-expanded='true']) {
     background: var(--dims-soft);
     color: var(--dims-ink);
   }
 
-  .menu-pop {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 4px);
-    z-index: 30;
+  :global(.field-menu .menu-pop) {
     min-width: 140px;
   }
 
@@ -575,12 +455,12 @@
       overflow-wrap: anywhere;
     }
 
-    .field-menu .menu-trigger {
+    :global(.field-menu .menu-trigger) {
       width: 28px;
       height: 28px;
     }
 
-    .menu-pop {
+    :global(.field-menu .menu-pop) {
       min-width: 128px;
     }
   }
@@ -627,12 +507,12 @@
     overflow-wrap: anywhere;
   }
 
-  :global(html[data-device='phone']) .field-menu .menu-trigger {
+  :global(html[data-device='phone'] .field-menu .menu-trigger) {
     width: 28px;
     height: 28px;
   }
 
-  :global(html[data-device='phone']) .menu-pop {
+  :global(html[data-device='phone'] .field-menu .menu-pop) {
     min-width: 128px;
   }
 </style>

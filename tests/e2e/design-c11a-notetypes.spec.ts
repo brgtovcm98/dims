@@ -143,7 +143,7 @@ test('C11a note types: list sections, new type, fields table and new version con
       `/note-types/${typeId}`
     );
   }
-  await customCard.locator(`summary[aria-label="${typeName} 유형 메뉴"]`).click();
+  await customCard.getByRole('button', { name: `${typeName} 유형 메뉴` }).click();
   const menu = customCard.locator('.menu-pop');
   await expect(menu.getByRole('menuitem')).toHaveText(['이름 변경', '복제', '삭제']);
   await expect(menu.getByRole('menuitem', { name: '삭제', exact: true })).toBeDisabled();

@@ -318,7 +318,7 @@ describe('phone 360px layout guards (H 2절, P04 overflow fix)', () => {
     );
     const noteTypeList = read('notetypes/NoteTypeList.svelte');
     expect(noteTypeList).toMatch(
-      /\.more-menu summary::after\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
+      /:global\(\.more-menu \.menu-trigger::after\)\s*\{[^}]*height:\s*max\(100%,\s*var\(--dims-field-h\)\);/s
     );
     expect(noteTypeList).toMatch(
       /\.secondary-link\s*\{[^}]*flex:\s*0 0 auto;[^}]*white-space:\s*nowrap;/s
