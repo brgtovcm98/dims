@@ -72,11 +72,10 @@
     background: var(--dims-paper);
     border: 1px solid var(--dims-border);
     border-radius: var(--dims-radius-card);
-    padding: var(--dims-space-2) 0;
   }
 
   .pane-head {
-    padding: 19px 17px 16px;
+    padding: 12px var(--dims-space-2);
   }
 
   .pane-head h3 {
@@ -100,12 +99,11 @@
 
   .field-row {
     display: flex;
-    flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 4px;
+    gap: 4px var(--dims-space-1);
     min-height: 43px;
-    padding: 6px 9px 6px var(--dims-space-2);
+    padding: 6px var(--dims-space-2);
     border-top: 1px solid var(--dims-line);
   }
 
@@ -113,14 +111,13 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    flex: 1 1 auto;
+    flex: 1 1 6rem;
     min-width: 0;
   }
 
   .field-main strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-size: var(--dims-text-sm);
   }
 
@@ -137,7 +134,9 @@
     display: flex;
     gap: 3px;
     flex: 0 0 auto;
-    flex-wrap: nowrap;
+    max-width: 100%;
+    flex-wrap: wrap;
+    margin-inline-start: auto;
   }
 
   .field-add-actions button {
@@ -168,25 +167,8 @@
       display: none;
     }
 
-    .palette-pane {
-      padding: var(--dims-space-1) 0;
-    }
-
     .field-row {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px;
       padding: 5px var(--dims-space-1);
-    }
-
-    .field-main {
-      flex: 1;
-    }
-
-    .field-add-actions {
-      flex: 0 0 auto;
-      flex-wrap: nowrap;
     }
 
     .field-add-actions button {
@@ -200,25 +182,8 @@
     display: none;
   }
 
-  :global(html[data-device='phone']) .palette-pane {
-    padding: var(--dims-space-1) 0;
-  }
-
   :global(html[data-device='phone']) .field-row {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px;
     padding: 5px var(--dims-space-1);
-  }
-
-  :global(html[data-device='phone']) .field-main {
-    flex: 1;
-  }
-
-  :global(html[data-device='phone']) .field-add-actions {
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
   }
 
   :global(html[data-device='phone']) .field-add-actions button {

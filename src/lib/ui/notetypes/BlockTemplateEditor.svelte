@@ -538,9 +538,9 @@
   .blocks-layout {
     display: grid;
     grid-template-columns:
-      minmax(168px, 0.214fr)
-      minmax(0, 0.364fr)
-      minmax(240px, 0.422fr);
+      minmax(224px, 33fr)
+      minmax(0, 25fr)
+      minmax(240px, 42fr);
     gap: 20px;
     align-items: start;
     min-width: 0;
@@ -579,11 +579,11 @@
   .faces-edit {
     display: flex;
     flex-direction: column;
-    gap: var(--dims-space-2);
+    gap: 12px;
   }
 
   .face-column {
-    padding: var(--dims-space-2);
+    padding: 12px;
     display: flex;
     flex-direction: column;
     gap: var(--dims-space-1);
@@ -637,9 +637,8 @@
   }
 
   .block-main strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .style-label {
